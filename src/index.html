@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https:; media-src 'self' file: blob: mediastream:; style-src 'self' 'unsafe-inline'">
+<title>StarkOS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="boot"><div class="logo">StarkOS</div><div class="bar"><i></i></div></div>
+<div id="wall"></div>
+<video id="live" muted autoplay playsinline hidden></video>
+<div id="bgcircle"></div>
+<div id="shade"></div>
+<main id="main">
+  <header>
+    <div class="left">
+      <span class="logo">StarkOS</span>
+      <button class="tab nav" id="tabJogos">Jogos</button>
+      <button class="tab nav" id="tabApps">Apps</button>
+      <button class="tab nav" id="tabDl">Downloads <span id="dlBadge" hidden></span></button>
+    </div>
+    <div class="right">
+      <span id="padIcon" title="Controle conectado" hidden>
+        <svg width="26" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 7h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5 2l-2-2H9l-2 2a3 3 0 0 1-5-2v-3a4 4 0 0 1 4-4z"/></svg>
+      </span>
+      <span id="netIcon" title="Internet">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/></svg>
+      </span>
+      <span id="clock">--:--</span>
+      <button class="iconbtn nav" id="btnAjustes" aria-label="Ajustes">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+      <button class="iconbtn nav" id="btnEnergia" aria-label="Energia">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+      </button>
+      <span class="avatar">J</span>
+    </div>
+  </header>
+
+  <section id="viewJogos">
+    <div id="tiles"></div>
+    <div id="hero">
+      <div id="heroName"></div>
+      <p id="heroSub"></p>
+      <div class="herobtns">
+        <button class="pill nav" id="btnJogar">Jogar</button>
+        <button class="round nav" id="btnMais" aria-label="Mais opções">···</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="viewGrid" hidden>
+    <div class="gridhead">
+      <h2 id="gridTitle"></h2>
+      <button class="pill small nav" id="btnRescan">Atualizar lista</button>
+    </div>
+    <div id="grid"></div>
+  </section>
+
+  <section id="viewDownloads" hidden>
+    <div class="gridhead"><h2>Downloads</h2><button class="pill small nav" id="btnDlClear">Limpar concluídos</button></div>
+    <div id="dlList"></div>
+  </section>
+
+  <section id="viewStore" hidden>
+    <div class="storebar">
+      <span class="storelogo"><img src="store-icon.png" alt="">Stark Store</span>
+      <button class="stab nav" data-st="home">Descobrir</button>
+      <button class="stab nav" data-st="free">Grátis para jogar</button>
+      <button class="stab nav" data-st="deals">Ofertas</button>
+      <button class="stab nav" data-st="apps">Apps</button>
+      <button class="stab nav" data-st="search">Buscar</button>
+    </div>
+    <div id="storeBody"></div>
+  </section>
+
+  <footer id="hints"></footer>
+</main>
+
+<div id="modal" hidden><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div id="mBtns"></div></div></div>
+<div id="dlScreen" hidden>
+  <div class="dlbox">
+    <div class="dlhead"><img id="dsImg" alt=""><div><div id="dsName"></div><div id="dsState"></div></div></div>
+    <div class="bar big"><i id="dsBar"></i></div>
+    <div id="dsInfo"></div>
+    <p id="dsTip"></p>
+    <div class="dlbtns">
+      <button class="pill nav" id="dsExit">Sair (continua baixando)</button>
+      <button class="round wide nav" id="dsPause">Pausar</button>
+      <button class="round wide nav danger" id="dsCancel">Cancelar</button>
+    </div>
+  </div>
+</div>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+<script src="store.js"></script>
+</body>
+</html>

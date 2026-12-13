@@ -1,0 +1,1075 @@
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, Tray, Menu, nativeImage, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { exec, execFile, spawn } = require('child_process');
+const { pathToFileURL } = require('url');
+
+// ---------- Registro de erros ----------
+function log(msg) {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'registro.txt'), new Date().toISOString() + '  ' + msg + '\n'); } catch (e) {}
+}
+process.on('uncaughtException', err => {
+  log('ERRO: ' + (err && err.stack || err));
+  try { dialog.showErrorBox('StarkOS - erro', String(err && err.stack || err)); } catch (e) {}
+});
+
+let autoUpdater = null;
+try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
+
+let win, tray;
+let windowsMode = false;   // true = usuário escolheu "Ir para o Windows"
+const ud = () => app.getPath('userData');
+const cfgFile = () => path.join(ud(), 'config.json');
+const iconFile = () => path.join(ud(), 'atalhos.json');
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
+const writeJson = (f, o) => { try { fs.writeFileSync(f, JSON.stringify(o)); } catch (e) {} };
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+app.on('second-instance', () => goStark());
+
+// ===================== Ajudante do Windows (processo separado) =====================
+// Esconde/mostra a barra, percebe quando o jogo fecha, lê o controle de Xbox no meio do jogo.
+// Se o StarkOS fechar ou travar, ele devolve a barra do Windows sozinho.
+const HELPER_PS = `
+param([int]$starkPid, [long]$hwnd, [string]$dir)
+Add-Type -TypeDefinition @'
+using System; using System.IO; using System.Text; using System.Threading; using System.Diagnostics; using System.Collections.Generic; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class StarkHelper {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string n);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte sc, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr e);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONINFO mi);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] struct MONINFO { public int size; public RECT mon, work; public uint flags; }
+  [StructLayout(LayoutKind.Sequential)] struct XPad { public ushort buttons; public byte lt, rt; public short lx, ly, rx, ry; }
+  [StructLayout(LayoutKind.Sequential)] struct XState { public uint packet; public XPad pad; }
+  [DllImport("xinput1_4.dll", EntryPoint="#100")] static extern uint XInputGetStateEx(uint i, out XState s);
+  [DllImport("xinput1_4.dll")] static extern uint XInputGetState(uint i, out XState s);
+  // ---- controle de PlayStation (lido direto do aparelho) ----
+  [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode)] static extern IntPtr SetupDiGetClassDevs(ref Guid g, IntPtr e, IntPtr h, uint f);
+  [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr s, IntPtr d, ref Guid g, uint i, ref DID did);
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr s, ref DID did, IntPtr det, uint size, out uint req, IntPtr info);
+  [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr s);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateFile(string p, uint a, uint s, IntPtr sa, uint d, uint f, IntPtr t);
+  [StructLayout(LayoutKind.Sequential)] struct DID { public int size; public Guid g; public int flags; public IntPtr res; }
+
+  // estado do controle de PS no formato do Xbox
+  static volatile int psButtons = 0, psLX = 0, psLY = 0, psRX = 0, psRY = 0; static long psTime = 0;
+  static HashSet<string> openPads = new HashSet<string>();
+
+  static void Out(string s) { try { lock (typeof(StarkHelper)) { Console.Out.WriteLine(s); Console.Out.Flush(); } } catch {} }
+  static string Cls(IntPtr h) { var b = new StringBuilder(256); GetClassName(h, b, 256); return b.ToString(); }
+  static string Title(IntPtr h) { var b = new StringBuilder(512); GetWindowText(h, b, 512); return b.ToString().Replace("|", "-"); }
+  static bool taskbarShown = true, first = true;
+  static void Taskbar(bool show) {
+    IntPtr t0 = FindWindow("Shell_TrayWnd", null);
+    if (!first && show == taskbarShown && (t0 == IntPtr.Zero || IsWindowVisible(t0) == show)) return;
+    first = false; taskbarShown = show;
+    foreach (var c in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" }) { IntPtr t = FindWindow(c, null); if (t != IntPtr.Zero) ShowWindow(t, show ? 5 : 0); }
+  }
+  static void Front(IntPtr h) {
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    if (IsIconic(h)) ShowWindow(h, 9);
+    SetForegroundWindow(h);
+  }
+  static void MakeFull(IntPtr h, bool game) {
+    const int CAP = 0x00C00000, FRAME = 0x00040000, MAXB = 0x10000, MINB = 0x20000, SYS = 0x80000;
+    int st = GetWindowLong(h, -16);
+    if ((st & CAP) != CAP) return;
+    RECT r; GetWindowRect(h, out r);
+    if (r.r - r.l < 400 || r.b - r.t < 300) return;
+    if (game) {
+      MONINFO mi = new MONINFO(); mi.size = Marshal.SizeOf(typeof(MONINFO));
+      GetMonitorInfo(MonitorFromWindow(h, 2), ref mi);
+      SetWindowLong(h, -16, st & ~(CAP | FRAME | MAXB | MINB | SYS));
+      SetWindowPos(h, IntPtr.Zero, mi.mon.l, mi.mon.t, mi.mon.r - mi.mon.l, mi.mon.b - mi.mon.t, 0x0020 | 0x0040 | 0x0004);
+    } else ShowWindow(h, 3);
+  }
+  static void KillTree(uint pid) {
+    try { var p = new ProcessStartInfo("taskkill", "/PID " + pid + " /T /F"); p.CreateNoWindow = true; p.UseShellExecute = false; Process.Start(p); } catch {}
+  }
+  static bool Alive(uint pid) { try { return !Process.GetProcessById((int)pid).HasExited; } catch { return false; } }
+  static string PName(uint pid) { try { return Process.GetProcessById((int)pid).ProcessName.ToLower(); } catch { return ""; } }
+  static void Key(byte vk, bool down) { keybd_event(vk, 0, down ? 0u : 2u, UIntPtr.Zero); }
+  static void Combo(params byte[] keys) { foreach (var k in keys) Key(k, true); for (int i = keys.Length - 1; i >= 0; i--) Key(keys[i], false); }
+
+  // ---------- leitura do controle de PS4 / PS5 ----------
+  static void ScanPads() {
+    try {
+      Guid g; HidD_GetHidGuid(out g);
+      IntPtr set = SetupDiGetClassDevs(ref g, IntPtr.Zero, IntPtr.Zero, 0x12);
+      for (uint i = 0; ; i++) {
+        DID did = new DID(); did.size = Marshal.SizeOf(typeof(DID));
+        if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref did)) break;
+        uint req; SetupDiGetDeviceInterfaceDetail(set, ref did, IntPtr.Zero, 0, out req, IntPtr.Zero);
+        IntPtr det = Marshal.AllocHGlobal((int)req + 8);
+        try {
+          Marshal.WriteInt32(det, IntPtr.Size == 8 ? 8 : 6);
+          if (!SetupDiGetDeviceInterfaceDetail(set, ref did, det, req, out req, IntPtr.Zero)) continue;
+          string path = Marshal.PtrToStringUni(new IntPtr(det.ToInt64() + 4));
+          string p = path.ToLower();
+          if (!p.Contains("vid_054c") && !p.Contains("054c")) continue;
+          bool sense = p.Contains("pid_0ce6") || p.Contains("pid_0df2") || p.Contains("&0ce6") || p.Contains("_0ce6") || p.Contains("_0df2");
+          bool ds4 = p.Contains("05c4") || p.Contains("09cc") || p.Contains("0ba0");
+          if (!sense && !ds4) continue;
+          lock (openPads) { if (openPads.Contains(p)) continue; }
+          SafeFileHandle h = CreateFile(path, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+          if (h.IsInvalid) continue;
+          lock (openPads) openPads.Add(p);
+          bool bt = p.Contains("00001124") || p.Contains("bthenum") || p.Contains("_bt");
+          string key = p; bool isSense = sense;
+          var th = new Thread(() => ReadPad(h, key, isSense, bt)); th.IsBackground = true; th.Start();
+        } finally { Marshal.FreeHGlobal(det); }
+      }
+      SetupDiDestroyDeviceInfoList(set);
+    } catch {}
+  }
+  static int Stick(byte v) { int x = (v - 128) * 256; return x > 32767 ? 32767 : x; }
+  static void ReadPad(SafeFileHandle h, string key, bool sense, bool bt) {
+    try {
+      using (var fs = new FileStream(h, FileAccess.Read, 1, false)) {
+        byte[] b = new byte[1024];
+        while (true) {
+          int n = fs.Read(b, 0, b.Length);
+          if (n <= 0) break;
+          int o, face, sh, ps;
+          if (sense) {
+            if (b[0] == 0x31) { o = 2; face = 9; sh = 10; ps = 11; }
+            else if (b[0] == 0x01 && !bt) { o = 1; face = 8; sh = 9; ps = 10; }
+            else if (b[0] == 0x01) { o = 1; face = 5; sh = 6; ps = 7; }
+            else continue;
+          } else {
+            if (b[0] == 0x11) { o = 3; face = 7; sh = 8; ps = 9; }
+            else if (b[0] == 0x01) { o = 1; face = 5; sh = 6; ps = 7; }
+            else continue;
+          }
+          int btn = 0, hat = b[face] & 0x0F, f = b[face], s2 = b[sh];
+          if (hat == 0 || hat == 1 || hat == 7) btn |= 0x1;
+          if (hat == 3 || hat == 4 || hat == 5) btn |= 0x2;
+          if (hat == 5 || hat == 6 || hat == 7) btn |= 0x4;
+          if (hat == 1 || hat == 2 || hat == 3) btn |= 0x8;
+          if ((f & 0x10) != 0) btn |= 0x4000; // quadrado = X
+          if ((f & 0x20) != 0) btn |= 0x1000; // xis = A
+          if ((f & 0x40) != 0) btn |= 0x2000; // bolinha = B
+          if ((f & 0x80) != 0) btn |= 0x8000; // triângulo = Y
+          if ((s2 & 0x01) != 0) btn |= 0x100; if ((s2 & 0x02) != 0) btn |= 0x200;
+          if ((s2 & 0x10) != 0) btn |= 0x20; if ((s2 & 0x20) != 0) btn |= 0x10;
+          if ((s2 & 0x40) != 0) btn |= 0x40; if ((s2 & 0x80) != 0) btn |= 0x80;
+          if ((b[ps] & 0x01) != 0) btn |= 0x400; // botão PS
+          psButtons = btn; psLX = Stick(b[o]); psLY = -Stick(b[o + 1]); psRX = Stick(b[o + 2]); psRY = -Stick(b[o + 3]);
+          psTime = DateTime.UtcNow.Ticks;
+        }
+      }
+    } catch {}
+    lock (openPads) openPads.Remove(key);
+    psButtons = 0;
+  }
+
+  public static void Run(int pid, long hwndVal, string dir) {
+    IntPtr me = new IntPtr(hwndVal);
+    Process proc = null; try { proc = Process.GetProcessById(pid); } catch { Taskbar(true); return; }
+    string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
+    IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
+    string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
+    bool stark = false, mine = true, fgApp = false, forceMouse = false; int prevBtn = 0; double accX = 0, accY = 0; int wheelWait = 0;
+    Out("PRONTO");
+    ScanPads();
+    while (true) {
+      try {
+        if (proc.HasExited) { Taskbar(true); return; }
+        if (tick % 33 == 0) {
+          string mode = "windows"; try { mode = File.ReadAllText(modeF).Trim(); } catch {}
+          bool alive = false; try { alive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hbF)).TotalSeconds < 12; } catch {}
+          stark = mode == "starkos" && alive;
+          Taskbar(!stark);
+        }
+        if (tick % 200 == 0) ScanPads();
+        if (tick % 6 == 0) {
+          string[] cmds = new string[0]; try { cmds = Directory.GetFiles(dir, "comando-*.txt"); Array.Sort(cmds); } catch {}
+          foreach (var cf in cmds) {
+            string cmd = ""; try { cmd = File.ReadAllText(cf).Trim(); File.Delete(cf); } catch { continue; }
+            if (cmd == "front") Front(me);
+            else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
+            else if (cmd == "mousemode|on") forceMouse = true;
+            else if (cmd == "mousemode|off") forceMouse = false;
+            else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
+            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) Front(game);
+            else if (cmd == "close" && game != IntPtr.Zero) {
+              IntPtr g = game; uint gp = gamePid;
+              if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
+              ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(2000); if (gp != 0 && Alive(gp) && PName(gp) != "explorer") KillTree(gp); });
+              game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Front(me);
+            }
+          }
+        }
+        if (tick % 20 == 0 && game != IntPtr.Zero && !IsWindow(game) && !(gamePid != 0 && Alive(gamePid))) { game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); }
+
+        if (stark) {
+          if (tick % 8 == 0) {
+            IntPtr fg = GetForegroundWindow(); uint fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
+            mine = fp == (uint)pid;
+            fgApp = false;
+            if (!mine) {
+              string c = fg == IntPtr.Zero ? "" : Cls(fg);
+              if (fg == IntPtr.Zero || c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") { Front(me); Out("FRONT"); }
+              else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && IsWindowVisible(fg)) {
+                if (pend != null && DateTime.UtcNow < pendUntil && !done.Contains(fg.ToInt64())) { done.Add(fg.ToInt64()); pidKind[fp] = pend; MakeFull(fg, pend == "game"); }
+                string pn = PName(fp), ttl = Title(fg);
+                bool steamUi = pn.StartsWith("steam"), bp = ttl.Contains("Big Picture");
+                if (fg != game && (!steamUi || bp)) { game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); }
+                string kind; pidKind.TryGetValue(fp, out kind);
+                fgApp = kind == "app" || ((c == "CabinetWClass" || c == "Chrome_WidgetWin_1" || c == "ApplicationFrameWindow") && !steamUi && kind != "game") || (steamUi && !bp);
+              }
+            }
+          }
+          // junta o controle de Xbox e o de PS
+          int btn = 0, lx = 0, ly = 0, rx = 0, ry = 0;
+          if (xi > 0) {
+            for (uint i = 0; i < 4; i++) {
+              XState st; uint r = 1;
+              try { r = xi == 2 ? XInputGetStateEx(i, out st) : XInputGetState(i, out st); }
+              catch { xi = xi == 2 ? 1 : 0; break; }
+              if (r == 0) { btn |= st.pad.buttons; if (Math.Abs((int)st.pad.lx) > Math.Abs(lx)) lx = st.pad.lx; if (Math.Abs((int)st.pad.ly) > Math.Abs(ly)) ly = st.pad.ly; if (Math.Abs((int)st.pad.ry) > Math.Abs(ry)) ry = st.pad.ry; rx = st.pad.rx; }
+            }
+          }
+          if ((DateTime.UtcNow.Ticks - psTime) < 5000000) {
+            btn |= psButtons;
+            if (Math.Abs(psLX) > Math.Abs(lx)) lx = psLX; if (Math.Abs(psLY) > Math.Abs(ly)) ly = psLY; if (Math.Abs(psRY) > Math.Abs(ry)) ry = psRY;
+          }
+          int pressed = btn & ~prevBtn, released = prevBtn & ~btn;
+
+          // botão do meio (Xbox / PS)
+          bool guide = (btn & 0x0400) != 0 || ((btn & 0x30) == 0x30);
+          if (guide && !guideDown) Out(mine ? "GUIDE" : "COMBO");
+          guideDown = guide;
+
+          // controle como mouse nos aplicativos (Edge, Arquivos...)
+          if (((!mine && fgApp) || (mine && forceMouse)) && !guide) {
+            double dz = 7000;
+            double vx = Math.Abs(lx) > dz ? (lx - Math.Sign(lx) * dz) / (32767 - dz) : 0;
+            double vy = Math.Abs(ly) > dz ? (ly - Math.Sign(ly) * dz) / (32767 - dz) : 0;
+            accX += Math.Sign(vx) * vx * vx * 26; accY += -Math.Sign(vy) * vy * vy * 26;
+            int mx = (int)accX, my = (int)accY; accX -= mx; accY -= my;
+            if (mx != 0 || my != 0) mouse_event(0x0001, mx, my, 0, UIntPtr.Zero);
+            if (Math.Abs(ry) > 9000) { if (wheelWait <= 0) { mouse_event(0x0800, 0, 0, ry > 0 ? 60 : -60, UIntPtr.Zero); wheelWait = Math.Abs(ry) > 25000 ? 2 : 5; } else wheelWait--; } else wheelWait = 0;
+            if ((pressed & 0x1000) != 0) mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            if ((released & 0x1000) != 0) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            if ((pressed & 0x4000) != 0) { mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); }
+            if ((pressed & 0x2000) != 0) Combo(0x12, 0x25);           // B = voltar
+            if ((pressed & 0x8000) != 0) {                            // Y = teclado na tela
+              bool open = false; foreach (var p in Process.GetProcessesByName("osk")) { open = true; try { p.Kill(); } catch {} }
+              if (!open) try { Process.Start("osk.exe"); } catch {}
+            }
+            if ((pressed & 0x0100) != 0) Combo(0x11, 0x10, 0x09);     // LB = aba anterior
+            if ((pressed & 0x0200) != 0) Combo(0x11, 0x09);           // RB = próxima aba
+            if ((pressed & 0x0001) != 0) Combo(0x26); if ((pressed & 0x0002) != 0) Combo(0x28);
+            if ((pressed & 0x0004) != 0) Combo(0x25); if ((pressed & 0x0008) != 0) Combo(0x27);
+            if ((pressed & 0x0010) != 0) Combo(0x0D);                 // Menu = Enter
+            if ((pressed & 0x0020) != 0) Combo(0x1B);                 // View = Esc
+          } else if ((prevBtn & 0x1000) != 0 && (fgApp || forceMouse)) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+          prevBtn = btn;
+        }
+      } catch (Exception e) { Out("ERRO|" + e.Message); }
+      Thread.Sleep(15); tick++;
+    }
+  }
+}
+'@
+[StarkHelper]::Run($starkPid, $hwnd, $dir)
+`;
+
+let appWin = null, lastActive = 'native';
+let helper = null, helperGame = null, quitting = false, rendererPing = 0, pendingLaunch = null;
+const modeFile = () => path.join(ud(), 'modo.txt');
+function setMode(m) { try { fs.writeFileSync(modeFile(), m); } catch (e) {} }
+let cmdN = 0;
+function sendCmd(c) { try { fs.writeFileSync(path.join(ud(), `comando-${Date.now()}-${String(cmdN++).padStart(4, '0')}.txt`), c); } catch (e) {} }
+
+function startHelper() {
+  try {
+    const ps1 = path.join(ud(), 'ajudante.ps1');
+    fs.writeFileSync(ps1, '﻿' + HELPER_PS, 'utf8');
+    const hwnd = win.getNativeWindowHandle().readBigInt64LE(0).toString();
+    helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud()],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let buf = '';
+    helper.stdout.on('data', d => {
+      buf += d.toString();
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { onHelper(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
+    });
+    helper.stderr.on('data', d => log('ajudante: ' + d.toString().slice(0, 300)));
+    helper.on('exit', code => {
+      log('ajudante saiu: ' + code); helper = null;
+      if (!quitting) setTimeout(() => { if (!quitting && win) startHelper(); }, 3000);
+    });
+  } catch (e) { log('ajudante não iniciou: ' + e); }
+}
+function onHelper(line) {
+  if (!line) return;
+  if (line === 'PRONTO') log('ajudante pronto');
+  else if (line === 'FRONT') bringToFront();
+  else if (line === 'COMBO') { if (helperGame) showOverlay(); else goStark(); }
+  else if (line === 'GUIDE') {
+    if (overlay && overlay.isVisible()) overlayAction('resume');
+    else if (appWin && !appWin.isDestroyed() && appWin.isFocused()) { lastActive = 'web'; showOverlay(); }
+    else if (win && win.isFocused()) win.webContents.send('overlay', gameInfo());
+  }
+  else if (line.startsWith('GAME|')) {
+    const [, pid, hwnd, ...rest] = line.split('|'); const title = rest.join('|');
+    lastActive = 'native';
+    let id = null;
+    if (pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
+    else if (helperGame && helperGame.pid === pid) id = helperGame.id;
+    helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
+    sendRunning();
+  }
+  else if (line === 'NOGAME') { helperGame = null; sendRunning(); }
+  else if (line.startsWith('ERRO|')) log('ajudante: ' + line.slice(5));
+}
+function gameInfo() {
+  const web = appWin && !appWin.isDestroyed();
+  if (web && (lastActive === 'web' || !helperGame)) return { game: true, web: true, title: appWin.__name, id: 'web:' + appWin.__key };
+  return helperGame ? { game: true, title: helperGame.name || helperGame.title, id: helperGame.id } : { game: false };
+}
+function sendRunning() { win && win.webContents.send('running', gameInfo()); }
+
+let overlay = null;
+function createOverlay() {
+  const { screen } = require('electron');
+  const b = screen.getPrimaryDisplay().bounds;
+  overlay = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, transparent: true,
+    resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false }
+  });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setMenu(null);
+  overlay.loadFile(path.join(__dirname, 'src', 'overlay.html'));
+  overlay.on('closed', () => { overlay = null; });
+}
+function showOverlay() {
+  if (!overlay) createOverlay();
+  overlay.webContents.send('overlay-info', gameInfo());
+  overlay.show(); overlay.focus();
+  try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
+}
+function overlayAction(a) {
+  if (overlay) overlay.hide();
+  const g = gameInfo();
+  if (g.web) {
+    if (a === 'resume') { appWin.show(); appWin.focus(); }
+    else if (a === 'home') goStark();
+    else if (a === 'close') appWin.close();
+    return;
+  }
+  if (a === 'resume') sendCmd('resume');
+  else if (a === 'home') goStark();
+  else if (a === 'close') { sendCmd('close'); helperGame = null; sendRunning(); goStark(); }
+}
+ipcMain.handle('overlay:action', (e, a) => overlayAction(a));
+
+function bringToFront() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.setFullScreen(true); win.focus();
+}
+function goStark() { windowsMode = false; setMode('starkos'); sendCmd('front'); bringToFront(); }
+
+// Batimento: só deixa a barra escondida enquanto a tela do StarkOS estiver respondendo
+setInterval(() => {
+  if (Date.now() - rendererPing < 8000) { try { fs.writeFileSync(path.join(ud(), 'vivo.txt'), String(Date.now())); } catch (e) {} }
+}, 2000);
+ipcMain.on('alive', () => { rendererPing = Date.now(); });
+
+// ===================== Janela =====================
+function createWin() {
+  log('criando janela');
+  win = new BrowserWindow({
+    fullscreen: true, frame: false, backgroundColor: '#0a1530', show: true, skipTaskbar: false,
+    icon: path.join(__dirname, 'src', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false }
+  });
+  win.setMenu(null);
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.webContents.on('render-process-gone', (e, d) => log('tela caiu: ' + d.reason));
+  win.on('closed', () => { win = null; });
+}
+
+// ===================== Procurar jogos e apps =====================
+const SKIP_DIR = /(administrative tools|ferramentas administrativas|accessibility|acessibilidade|windows system|sistema do windows|windows powershell|system tools|ferramentas do sistema|maintenance|manuten|^startup$|^inicializar$|windows kits|ease of access|facilidade de acesso)/i;
+const SKIP_NAME = /(uninstall|desinstal|readme|leia-me|help|ajuda|manual|licen|website|support|suporte|release notes|documenta|prompt|painel de controle|control panel|^executar$|^run$|gerenciador de tarefas|task manager|registro|regedit|event viewer|visualizador de eventos|servi[cç]os|services|limpeza|cleanup|recovery|recupera|odbc|iscsi|desempenho|performance|gerenciamento|management|desfragment|defrag|diagn[oó]stic|configura[cç][aã]o do sistema|system configuration|informa[cç][oõ]es do sistema|system information|monitor de recursos|resource monitor|fax|xps|math input|mapa de caracteres|character map|gravador de passos|steps recorder|remote desktop|[aá]rea de trabalho remota|assist[eê]ncia r[aá]pida|quick assist|nvidia|amd software|radeon|realtek|driver|updater|atualiza|setup|instalador|installer|uninst|repair|reparar|crash|report|onedrive|windows media|windows fax|powershell|ise$|^starkos$)/i;
+const GAME_NAME = /(fortnite|roblox player|minecraft|gta|grand theft|counter-strike|valorant|league of legends|free fire|rocket league|fall guys|genshin|call of duty|fifa|ea sports fc|efootball|forza|need for speed|the sims|terraria|among us|brawlhalla|apex legends|overwatch|rainbow six|pubg|dota|warzone|cyberpunk|red dead|hollow knight|stardew|asphalt|bully|resident evil|mortal kombat|tekken|euro truck|farming simulator|hogwarts|elden ring|god of war|spider-man|the last of us|batman|assassin|far cry|sonic|dead by daylight|palworld|geometry dash)/i;
+const GAME_PATH = /(\\steamapps\\common\\|\\epic games\\(?!launcher)|\\riot games\\|\\xboxgames\\|\\ubisoft game launcher\\games\\|\\ea games\\|\\gog games\\|\\games\\)/i;
+const SYS_PATH = /\\windows\\(system32|syswow64)\\/i;
+const SYS_OK = /(bloco de notas|notepad|paint|calculadora|calculator|ferramenta de captura|snipping|recorte)/i;
+
+function readdir(d) { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return []; } }
+
+function scanShortcuts(dir, out, depth) {
+  for (const it of readdir(dir)) {
+    const full = path.join(dir, it.name);
+    if (it.isDirectory()) { if (depth < 3 && !SKIP_DIR.test(it.name)) scanShortcuts(full, out, depth + 1); }
+    else if (/\.(lnk|url)$/i.test(it.name)) {
+      const name = it.name.replace(/\.(lnk|url)$/i, '').replace(/\s*-\s*(atalho|shortcut)$/i, '').replace(/\.exe$/i, '').trim();
+      if (name && !SKIP_NAME.test(name)) out.push({ name, file: full });
+    }
+  }
+}
+
+function regQuery(key, val) {
+  return new Promise(r => exec(`reg query "${key}" /v ${val}`, { windowsHide: true }, (e, so) => {
+    const m = !e && so.match(new RegExp(val + '\\s+REG_\\w+\\s+(.+)'));
+    r(m ? m[1].trim() : null);
+  }));
+}
+
+let steamLibs = [];
+async function steamGames() {
+  const out = [];
+  let root = await regQuery('HKCU\\Software\\Valve\\Steam', 'SteamPath');
+  if (!root) root = 'C:\\Program Files (x86)\\Steam';
+  root = root.replace(/\//g, '\\');
+  if (!fs.existsSync(root)) return out;
+  const libs = new Set([path.join(root, 'steamapps')]);
+  try {
+    const vdf = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8');
+    for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) libs.add(path.join(m[1].replace(/\\\\/g, '\\'), 'steamapps'));
+  } catch (e) {}
+  const cache = path.join(root, 'appcache', 'librarycache');
+  steamLibs = [...libs];
+  for (const lib of libs) {
+    for (const f of readdir(lib)) {
+      if (!/^appmanifest_\d+\.acf$/.test(f.name)) continue;
+      try {
+        const t = fs.readFileSync(path.join(lib, f.name), 'utf8');
+        const id = (t.match(/"appid"\s+"(\d+)"/) || [])[1];
+        const name = (t.match(/"name"\s+"([^"]+)"/) || [])[1];
+        if (!id || !name || /(redistributable|steamworks|proton|steamvr|steam linux runtime|dedicated server|sdk$)/i.test(name) || id === '228980') continue;
+        let art = null;
+        for (const c of [`${id}/library_600x900.jpg`, `${id}_library_600x900.jpg`, `${id}/header.jpg`, `${id}_header.jpg`]) {
+          const p = path.join(cache, c); if (fs.existsSync(p)) { art = pathToFileURL(p).href; break; }
+        }
+        if (!art) { // capas novas da Steam ficam numa pasta com nomes diferentes
+          const d = path.join(cache, id);
+          const jpg = readdir(d).map(x => x.name).find(n => /600x900/i.test(n)) || readdir(d).map(x => x.name).find(n => /header/i.test(n));
+          if (jpg) art = pathToFileURL(path.join(d, jpg)).href;
+        }
+        const installdir = ((t.match(/"installdir"\s+"([^"]+)"/) || [])[1] || '').toLowerCase();
+        let iconPath = null;
+        if (!art) {
+          const d = path.join(cache, id);
+          const imgs = readdir(d).filter(x => /\.(jpg|png)$/i.test(x.name)).map(x => path.join(d, x.name));
+          const old = path.join(cache, id + '_icon.jpg');
+          if (imgs.length) art = pathToFileURL(imgs.sort((x, y) => fs.statSync(y).size - fs.statSync(x).size)[0]).href;
+          else if (fs.existsSync(old)) art = pathToFileURL(old).href;
+        }
+        out.push({ id: 'steam:' + id, name, kind: 'game', launch: { type: 'uri', value: 'steam://rungameid/' + id }, art, installdir, iconPath });
+      } catch (e) {}
+    }
+  }
+  return out;
+}
+
+function epicGames() {
+  const out = [];
+  const dir = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data', 'Manifests');
+  for (const f of readdir(dir)) {
+    if (!/\.item$/i.test(f.name)) continue;
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, f.name), 'utf8'));
+      const cats = (j.AppCategories || []).join(',');
+      if (!/games/i.test(cats) || /plugins|engines/i.test(cats)) continue;
+      const exe = path.join(j.InstallLocation || '', j.LaunchExecutable || '');
+      out.push({
+        id: 'epic:' + j.AppName, name: j.DisplayName, kind: 'game', installLocation: j.InstallLocation, manifest: path.join(dir, f.name),
+        launch: { type: 'uri', value: `com.epicgames.launcher://apps/${j.CatalogNamespace}%3A${j.CatalogItemId}%3A${j.AppName}?action=launch&silent=true` },
+        iconPath: fs.existsSync(exe) ? exe : null
+      });
+    } catch (e) {}
+  }
+  return out;
+}
+
+function edgePath() {
+  const c = [path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe'),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe')];
+  return c.find(p => fs.existsSync(p)) || c[0];
+}
+function fixedItems() {
+  const e = edgePath(), x = path.join(process.env.windir || 'C:\\Windows', 'explorer.exe');
+  return [
+    { id: 'edge', name: 'Microsoft Edge', kind: 'app', launch: { type: 'path', value: e }, iconPath: e },
+    { id: 'explorer', name: 'Arquivos', kind: 'app', launch: { type: 'path', value: x }, iconPath: x }
+  ];
+}
+
+async function scanAll() {
+  log('procura: começando');
+  const env = process.env, sc = [];
+  [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'),
+   path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'),
+   app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop')].forEach(d => scanShortcuts(d, sc, 0));
+
+  const games = [...await steamGames(), ...epicGames()];
+  const apps = [];
+  const norm = n => String(n).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const seen = new Set(games.map(g => norm(g.name)));
+  ['Microsoft Edge', 'Explorador de Arquivos', 'File Explorer', 'Arquivos'].forEach(n => seen.add(norm(n)));
+  const similar = k => k.length >= 6 && games.some(g => { const n = norm(g.name); return n.length >= 6 && (n.startsWith(k) || k.startsWith(n)); });
+
+  const info = await shortcutInfo([...sc.map(x => x.file), ...fixedItems().map(f => f.iconPath), ...games.map(g => g.iconPath)]);
+  for (const s of sc) {
+    const key = norm(s.name);
+    if (!key || seen.has(key)) continue;
+    let target = '', isGame = GAME_NAME.test(s.name), uri = null;
+    try {
+      if (/\.lnk$/i.test(s.file)) target = (info[s.file] && info[s.file].t) || '';
+      else {
+        const t = fs.readFileSync(s.file, 'utf8');
+        uri = ((t.match(/^URL=(.+)$/mi) || [])[1] || '').trim();
+        const sid = (uri.match(/^steam:\/\/rungameid\/(\d+)/i) || [])[1];
+        if (sid) { // atalho de um jogo da Steam que já está na lista: junta os dois
+          const g = games.find(x => x.id === 'steam:' + sid);
+          if (g) { if (!g.art) g.iconPath = s.file; continue; }
+        }
+        if (/^(steam:\/\/rungameid|com\.epicgames\.launcher:\/\/apps)/i.test(uri)) isGame = true;
+        else continue; // links de sites e outros: não são apps
+      }
+    } catch (e) {}
+    if (target && !/\.exe$/i.test(target)) continue; // só programas de verdade (documentos e pastas ficam de fora)
+    const common = (target.match(/\\steamapps\\common\\([^\\]+)/i) || [])[1];
+    if (common) { const g = games.find(x => x.installdir && x.installdir === common.toLowerCase()); if (g) { if (!g.art) g.iconPath = s.file; continue; } }
+    if (games.some(g => g.iconPath && target && g.iconPath.toLowerCase() === target.toLowerCase())) continue;
+    if (GAME_PATH.test(target)) isGame = true;
+    if (isGame && similar(key)) continue;
+    if (!isGame && SYS_PATH.test(target) && !SYS_OK.test(s.name)) continue;
+    seen.add(key);
+    const item = { id: 'lnk:' + key, name: s.name, kind: isGame ? 'game' : 'app', launch: { type: 'path', value: s.file }, iconPath: s.file, target };
+    if (key === 'steam') item.launch = { type: 'uri', value: 'steam://open/bigpicture' }; // Steam no modo do controle
+    (isGame ? games : apps).push(item);
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
+  games.sort(byName); apps.sort(byName);
+  const all = [...fixedItems(), ...games, ...apps];
+  for (const i of all) if (!i.art && i.iconPath) i.icon = (info[i.iconPath] && info[i.iconPath].i) || null;
+  log(`procura: ${games.length} jogos, ${apps.length} apps`);
+  const fixed = all.slice(0, 2);
+  return { games, apps: [...fixed, ...apps], fixed };
+}
+
+// ---------- Ícones grandes (256px) por um ajudante separado ----------
+const ICON_PS = `
+param([string]$inp, [string]$out)
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System; using System.IO; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+public static class JIcon {
+  [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm); }
+  [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx; public int cy; }
+  [StructLayout(LayoutKind.Sequential)] struct BMIH { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPels, biYPels, biClrUsed, biClrImportant; }
+  [DllImport("shell32.dll", CharSet=CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string p, IntPtr b, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory o);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+  [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bm, uint s, uint n, byte[] bits, ref BMIH bi, uint u);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  public static string Get(string path, int size) {
+    Guid g = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"); IShellItemImageFactory f;
+    if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref g, out f) != 0 || f == null) return null;
+    SIZE s; s.cx = size; s.cy = size; IntPtr hb;
+    if (f.GetImage(s, 0x4, out hb) != 0) return null;
+    try {
+      IntPtr dc = GetDC(IntPtr.Zero);
+      BMIH bi = new BMIH(); bi.biSize = Marshal.SizeOf(typeof(BMIH));
+      GetDIBits(dc, hb, 0, 0, null, ref bi, 0);
+      int w = bi.biWidth, h = Math.Abs(bi.biHeight);
+      bi = new BMIH(); bi.biSize = Marshal.SizeOf(typeof(BMIH)); bi.biWidth = w; bi.biHeight = -h; bi.biPlanes = 1; bi.biBitCount = 32;
+      byte[] px = new byte[w * h * 4];
+      GetDIBits(dc, hb, 0, (uint)h, px, ref bi, 0); ReleaseDC(IntPtr.Zero, dc);
+      bool any = false; for (int i = 3; i < px.Length; i += 4) if (px[i] != 0) { any = true; break; }
+      for (int i = 0; i < px.Length; i += 4) {
+        int a = px[i + 3];
+        if (!any) { px[i + 3] = 255; continue; }
+        if (a > 0 && a < 255) { px[i] = (byte)Math.Min(255, px[i] * 255 / a); px[i+1] = (byte)Math.Min(255, px[i+1] * 255 / a); px[i+2] = (byte)Math.Min(255, px[i+2] * 255 / a); }
+      }
+      using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+        BitmapData d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        Marshal.Copy(px, 0, d.Scan0, px.Length); bmp.UnlockBits(d);
+        using (MemoryStream ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()); }
+      }
+    } finally { DeleteObject(hb); }
+  }
+}
+'@
+$sh = New-Object -ComObject WScript.Shell
+$list = Get-Content -Raw -Encoding UTF8 $inp | ConvertFrom-Json
+$res = @{}
+foreach ($p in $list) {
+  try {
+    $t = $p; $target = $p
+    if ($p -like '*.lnk') {
+      $l = $sh.CreateShortcut($p); $target = $l.TargetPath; $ic = ($l.IconLocation -split ',')[0]
+      if ($ic -and (Test-Path $ic) -and ($ic -notlike '*.ico')) { $t = $ic } elseif ($l.TargetPath -and (Test-Path $l.TargetPath)) { $t = $l.TargetPath } elseif ($ic -and (Test-Path $ic)) { $t = $ic }
+    } elseif ($p -like '*.url') {
+      $m = Select-String -Path $p -Pattern '^IconFile=(.+)$' | Select-Object -First 1
+      if ($m) { $f = $m.Matches[0].Groups[1].Value.Trim(); if (Test-Path $f) { $t = $f } }
+    }
+    $img = $null
+    try { $img = [JIcon]::Get($t, 256) } catch {}
+    if (-not $img) {
+      $i = [System.Drawing.Icon]::ExtractAssociatedIcon($t)
+      if ($i) { $ms = New-Object System.IO.MemoryStream; $i.ToBitmap().Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $img = 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray()) }
+    }
+    $res[$p] = @{ t = [string]$target; i = $img }
+  } catch {}
+}
+$res | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 $out
+`;
+
+function runIconHelper(paths) {
+  return new Promise(resolve => {
+    if (!paths.length) return resolve({});
+    try {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'starkos-'));
+      const ps1 = path.join(dir, 'icones.ps1'), inp = path.join(dir, 'lista.json'), out = path.join(dir, 'icones.json');
+      fs.writeFileSync(ps1, '\ufeff' + ICON_PS, 'utf8');
+      fs.writeFileSync(inp, JSON.stringify(paths), 'utf8');
+      execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, inp, out],
+        { timeout: 90000, windowsHide: true }, () => {
+          let r = {};
+          try { r = JSON.parse(fs.readFileSync(out, 'utf8').replace(/^\ufeff/, '')) || {}; } catch (e) { log('ícones: não deu pra ler'); }
+          try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+          resolve(r);
+        });
+    } catch (e) { log('ícones: ' + e); resolve({}); }
+  });
+}
+
+async function shortcutInfo(paths) {
+  const cache = readJson(iconFile(), {});
+  const need = [...new Set(paths.filter(p => p && !cache[p]))];
+  if (need.length) {
+    const got = await runIconHelper(need);
+    for (const k in got) cache[k] = got[k] || {};
+    writeJson(iconFile(), cache);
+  }
+  return cache;
+}
+
+// ===================== Comunicação com a tela =====================
+ipcMain.handle('config:get', () => readJson(cfgFile(), null));
+ipcMain.handle('config:set', (e, c) => { writeJson(cfgFile(), c); return true; });
+ipcMain.handle('scan', async () => { try { return await scanAll(); } catch (e) { log('procura: ' + e); return { games: [], apps: [], fixed: [] }; } });
+ipcMain.handle('version', () => app.getVersion());
+
+ipcMain.handle('launch', async (e, item) => {
+  try {
+    pendingLaunch = { id: item.id, name: item.name, at: Date.now() };
+    sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
+    const l = item.launch || {};
+    if (l.type === 'webapp') { openWebApp(l.value); return ''; }
+    if (l.type === 'uri') await shell.openExternal(l.value);
+    else { const r = await shell.openPath(l.value); if (r) return r; }
+    return '';
+  } catch (err) { return String(err); }
+});
+
+ipcMain.handle('power', (e, what) => {
+  if (what === 'desligar') exec('shutdown /s /t 0');
+  else if (what === 'reiniciar') exec('shutdown /r /t 0');
+  else if (what === 'windows') { windowsMode = true; setMode('windows'); win.minimize(); }
+  else if (what === 'sair') app.quit();
+});
+ipcMain.handle('show', () => goStark());
+
+ipcMain.handle('game:info', () => gameInfo());
+ipcMain.handle('game:resume', () => { const g = gameInfo(); if (!g.game) return false; if (g.web) { appWin.show(); appWin.focus(); } else sendCmd('resume'); return true; });
+ipcMain.handle('game:close', () => { const g = gameInfo(); if (!g.game) return false; if (g.web) appWin.close(); else { sendCmd('close'); helperGame = null; } sendRunning(); return true; });
+
+// ---------- Desinstalar (os saves ficam: eles ficam em Documentos/AppData, não na pasta do jogo) ----------
+function uninstallEntries() {
+  return new Promise(res => {
+    const ps = "$k='HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.UninstallString } | Select-Object DisplayName,UninstallString,InstallLocation,DisplayIcon | ConvertTo-Json -Compress";
+    execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps], { windowsHide: true, maxBuffer: 20e6, timeout: 30000 }, (e, so) => {
+      try { const j = JSON.parse(so); res(Array.isArray(j) ? j : [j]); } catch (er) { res([]); }
+    });
+  });
+}
+const normN = n => String(n || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+ipcMain.handle('uninstall', async (e, item) => {
+  try {
+    if (item.id.startsWith('steam:')) { await shell.openExternal('steam://uninstall/' + item.id.slice(6)); return 'steam'; }
+    if (item.id.startsWith('epic:') && item.installLocation) {
+      const q = s2 => "'" + String(s2).replace(/'/g, "''") + "'";
+      const cmd = `Remove-Item -LiteralPath ${q(item.installLocation)} -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath ${q(item.manifest)} -Force -ErrorAction SilentlyContinue`;
+      const enc = Buffer.from(cmd, 'utf16le').toString('base64');
+      spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','${enc}'`], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
+      return 'epic';
+    }
+    const list = await uninstallEntries();
+    const n = normN(item.name), tgt = String(item.target || '').toLowerCase();
+    let hit = list.find(x => normN(x.DisplayName) === n)
+      || list.find(x => x.InstallLocation && tgt && tgt.startsWith(String(x.InstallLocation).toLowerCase().replace(/\\$/, '') + '\\'))
+      || list.find(x => { const d = normN(x.DisplayName); return n.length >= 5 && d.length >= 5 && (d.startsWith(n) || n.startsWith(d)); });
+    if (!hit) return 'nada';
+    let cmd = String(hit.UninstallString).trim();
+    if (/msiexec/i.test(cmd)) cmd = cmd.replace(/\/I\s*\{/i, '/X{');
+    else if (!cmd.startsWith('"')) { const m = cmd.match(/^(.+?\.exe)(.*)$/i); if (m) cmd = '"' + m[1] + '"' + m[2]; }
+    windowsMode = true; setMode('windows'); // deixa o desinstalador aparecer
+    exec('start "" ' + cmd, { windowsHide: false });
+    return 'ok';
+  } catch (er) { log('desinstalar: ' + er); return 'erro'; }
+});
+ipcMain.handle('uninstall:done', () => goStark());
+
+ipcMain.handle('autostart:get', () => app.getLoginItemSettings().openAtLogin);
+ipcMain.handle('autostart:set', (e, on) => { app.setLoginItemSettings({ openAtLogin: !!on }); return !!on; });
+
+// Papel de parede: escolher foto ou vídeo
+ipcMain.handle('wallpaper:pick', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Escolher papel de parede do StarkOS',
+    properties: ['openFile'],
+    filters: [{ name: 'Fotos e vídeos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'mp4', 'webm', 'mov', 'mkv'] }]
+  });
+  bringToFront();
+  if (r.canceled || !r.filePaths[0]) return null;
+  const src = r.filePaths[0], ext = path.extname(src).toLowerCase();
+  const dir = path.join(ud(), 'fundo');
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+  fs.mkdirSync(dir, { recursive: true });
+  const dst = path.join(dir, 'fundo' + ext);
+  fs.copyFileSync(src, dst);
+  return { url: pathToFileURL(dst).href + '?v=' + Date.now(), video: /\.(mp4|webm|mov|mkv)$/.test(ext) };
+});
+ipcMain.handle('wallpaper:clear', () => { try { fs.rmSync(path.join(ud(), 'fundo'), { recursive: true, force: true }); } catch (e) {} return true; });
+
+
+// ===================== Apps de TV (YouTube) e páginas dentro do StarkOS =====================
+const TV_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Cobalt/25.lts.30.1034943-gold (unlike Gecko) v8/8.8.278.17-jit gles Starboard/15, Google_ATV_ARM_2023/RQ1A (Google, Chromecast, Wireless) uk.co.starkos';
+const WEBAPPS = {
+  youtube: { name: 'YouTube', url: 'https://www.youtube.com/tv', ua: TV_UA, keys: true },
+  steamstore: { name: 'Loja da Steam', url: 'https://store.steampowered.com/', mouse: true }
+};
+function openWebApp(key, url) {
+  const def = WEBAPPS[key]; if (!def) return;
+  if (appWin && !appWin.isDestroyed()) {
+    if (appWin.__key === key && !url) { appWin.show(); appWin.focus(); lastActive = 'web'; return; }
+    appWin.destroy(); appWin = null;
+  }
+  appWin = new BrowserWindow({
+    fullscreen: true, frame: false, backgroundColor: '#000000', show: true,
+    webPreferences: { preload: path.join(__dirname, 'webapp-preload.js'), partition: 'persist:starkweb', backgroundThrottling: false }
+  });
+  appWin.__key = key; appWin.__name = def.name; appWin.__keys = !!def.keys;
+  appWin.setMenu(null);
+  if (def.ua) appWin.webContents.setUserAgent(def.ua);
+  appWin.webContents.setWindowOpenHandler(({ url: u }) => { appWin.loadURL(u); return { action: 'deny' }; });
+  appWin.loadURL(url || def.url);
+  appWin.on('focus', () => { lastActive = 'web'; sendCmd('mousemode|' + (def.mouse ? 'on' : 'off')); });
+  appWin.on('blur', () => sendCmd('mousemode|off'));
+  appWin.on('closed', () => { appWin = null; sendCmd('mousemode|off'); sendRunning(); goStark(); });
+  lastActive = 'web';
+  sendRunning();
+}
+ipcMain.on('webapp:key', (e, k) => {
+  if (!appWin || appWin.isDestroyed() || !appWin.__keys) return;
+  appWin.webContents.sendInputEvent({ type: 'keyDown', keyCode: k });
+  appWin.webContents.sendInputEvent({ type: 'keyUp', keyCode: k });
+});
+ipcMain.handle('webapp:open', (e, key, url) => openWebApp(key, url));
+
+// ===================== Jogo ao vivo no fundo =====================
+ipcMain.handle('live:source', async () => {
+  try {
+    const g = gameInfo();
+    if (!g.game) return null;
+    if (g.web) return appWin.getMediaSourceId();
+    if (!helperGame || !helperGame.hwnd) return null;
+    const { desktopCapturer } = require('electron');
+    const src = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
+    const hit = src.find(x => x.id.startsWith('window:' + helperGame.hwnd + ':'));
+    return hit ? hit.id : null;
+  } catch (e) { log('ao vivo: ' + e); return null; }
+});
+
+// ===================== Stark Store: catálogo =====================
+const { net } = require('electron');
+const webCache = new Map();
+async function getJson(url, ttl) {
+  const c = webCache.get(url);
+  if (c && Date.now() - c.t < (ttl || 600000)) return c.v;
+  const r = await net.fetch(url, { headers: { 'Accept-Language': 'pt-BR,pt;q=0.9' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const v = await r.json();
+  webCache.set(url, { t: Date.now(), v });
+  return v;
+}
+const STEAM = 'https://store.steampowered.com';
+const CDN = id => 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + id + '/';
+const FREE_FALLBACK = [730, 570, 1172470, 230410, 578080, 2767030, 1085660, 440, 236390, 2073850, 1203220, 2357570];
+const APPS = [
+  ['Discord', 'Discord.Discord', 'discord.com'], ['Spotify', 'Spotify.Spotify', 'spotify.com'], ['Google Chrome', 'Google.Chrome', 'google.com/chrome'],
+  ['Mozilla Firefox', 'Mozilla.Firefox', 'mozilla.org'], ['Brave', 'Brave.Brave', 'brave.com'], ['Opera GX', 'Opera.OperaGX', 'opera.com'],
+  ['VLC', 'VideoLAN.VLC', 'videolan.org'], ['OBS Studio', 'OBSProject.OBSStudio', 'obsproject.com'], ['Telegram', 'Telegram.TelegramDesktop', 'telegram.org'],
+  ['Zoom', 'Zoom.Zoom', 'zoom.us'], ['Steam', 'Valve.Steam', 'steampowered.com'], ['Epic Games', 'EpicGames.EpicGamesLauncher', 'epicgames.com'],
+  ['EA app', 'ElectronicArts.EADesktop', 'ea.com'], ['Ubisoft Connect', 'Ubisoft.Connect', 'ubisoft.com'], ['GOG Galaxy', 'GOG.Galaxy', 'gog.com'],
+  ['Battle.net', 'Blizzard.BattleNet', 'battle.net'], ['Roblox', 'Roblox.Roblox', 'roblox.com'], ['Minecraft Launcher', 'Mojang.MinecraftLauncher', 'minecraft.net'],
+  ['Parsec', 'Parsec.Parsec', 'parsec.app'], ['Kodi', 'XBMCFoundation.Kodi', 'kodi.tv'], ['Stremio', 'Stremio.Stremio', 'stremio.com'],
+  ['7-Zip', '7zip.7zip', '7-zip.org'], ['WinRAR', 'RARLab.WinRAR', 'win-rar.com'], ['Audacity', 'Audacity.Audacity', 'audacityteam.org'],
+  ['HandBrake', 'HandBrake.HandBrake', 'handbrake.fr'], ['Blender', 'BlenderFoundation.Blender', 'blender.org'], ['Krita', 'KDE.Krita', 'krita.org'],
+  ['LibreOffice', 'TheDocumentFoundation.LibreOffice', 'libreoffice.org'], ['Notepad++', 'Notepad++.Notepad++', 'notepad-plus-plus.org'],
+  ['Visual Studio Code', 'Microsoft.VisualStudioCode', 'code.visualstudio.com'], ['AnyDesk', 'AnyDeskSoftwareGmbH.AnyDesk', 'anydesk.com'],
+  ['TeamViewer', 'TeamViewer.TeamViewer', 'teamviewer.com'], ['Malwarebytes', 'Malwarebytes.Malwarebytes', 'malwarebytes.com'],
+  ['qBittorrent', 'qBittorrent.qBittorrent', 'qbittorrent.org'], ['Microsoft Teams', 'Microsoft.Teams', 'teams.microsoft.com']
+];
+function steamItem(id, name, price, img) { return { id: String(id), name, price, img: img || CDN(id) + 'header.jpg' }; }
+function brl(c) { return c == null ? '' : c === 0 ? 'Grátis' : 'R$ ' + (c / 100).toFixed(2).replace('.', ','); }
+async function webIcon(url) {
+  const f = path.join(ud(), 'icones-web.json'); const cache = readJson(f, {});
+  if (cache[url]) return cache[url];
+  try {
+    const r = await net.fetch(url); if (!r.ok) return null;
+    const b = Buffer.from(await r.arrayBuffer());
+    const d = 'data:' + (r.headers.get('content-type') || 'image/png') + ';base64,' + b.toString('base64');
+    cache[url] = d; writeJson(f, cache); return d;
+  } catch (e) { return null; }
+}
+ipcMain.handle('web:icon', (e, url) => webIcon(url));
+
+ipcMain.handle('store:get', async (e, what, arg) => {
+  try {
+    if (what === 'featured') {
+      const j = await getJson(`${STEAM}/api/featuredcategories?cc=br&l=portuguese`);
+      const pick = k => ((j[k] && j[k].items) || []).filter(x => x.id).map(x => Object.assign(steamItem(x.id, x.name, x.final_price, x.header_image || x.large_capsule_image), { discount: x.discount_percent || 0, old: x.discounted ? brl(x.original_price) : '' }));
+      const uniq = a => a.filter((x, i) => a.findIndex(y => y.id === x.id) === i);
+      return { top: uniq(pick('top_sellers')), deals: uniq(pick('specials')), news: uniq(pick('new_releases')) };
+    }
+    if (what === 'free') {
+      try {
+        const j = await getJson(`${STEAM}/search/results/?json=1&filter=topsellers&maxprice=free&category1=998&cc=br&l=portuguese&count=30`);
+        const items = (j.items || []).map(x => { const m = String(x.logo || '').match(/apps\/(\d+)\//); return m ? steamItem(m[1], x.name, 0) : null; }).filter(Boolean);
+        if (items.length) return items;
+      } catch (er) {}
+      const out = [];
+      for (const id of FREE_FALLBACK) { try { const d = (await getJson(`${STEAM}/api/appdetails?appids=${id}&cc=br&l=portuguese&filters=basic`))[id]; if (d && d.success) out.push(steamItem(id, d.data.name, 0)); } catch (er) {} }
+      return out;
+    }
+    if (what === 'search') {
+      const j = await getJson(`${STEAM}/api/storesearch/?term=${encodeURIComponent(arg)}&l=portuguese&cc=br`, 120000);
+      return (j.items || []).filter(x => x.type === 'app' || !x.type).map(x => steamItem(x.id, x.name, x.price ? x.price.final : 0));
+    }
+    if (what === 'app') {
+      const j = await getJson(`${STEAM}/api/appdetails?appids=${arg}&cc=br&l=portuguese`);
+      const d = j[arg] && j[arg].success ? j[arg].data : null;
+      if (!d) return null;
+      return {
+        id: String(arg), name: d.name, free: !!d.is_free, price: d.is_free ? 'Grátis' : (d.price_overview ? d.price_overview.final_formatted : 'Indisponível'),
+        old: d.price_overview && d.price_overview.discount_percent ? d.price_overview.initial_formatted : '', discount: d.price_overview ? d.price_overview.discount_percent : 0,
+        desc: String(d.short_description || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&'),
+        header: d.header_image, hero: CDN(arg) + 'library_hero.jpg', bg: d.background_raw || d.background,
+        shots: (d.screenshots || []).slice(0, 8).map(x => x.path_thumbnail), genres: (d.genres || []).map(x => x.description).join(' · '),
+        dev: (d.developers || []).join(', '), date: d.release_date ? d.release_date.date : '', soon: d.release_date && d.release_date.coming_soon
+      };
+    }
+    if (what === 'apps') return APPS.map(([name, id, dom]) => ({ id, name, icon: `https://www.google.com/s2/favicons?domain=${dom}&sz=256` }));
+    if (what === 'appsearch') return await wingetSearch(arg);
+  } catch (er) { log('loja: ' + er.message); return null; }
+});
+
+function wingetSearch(term) {
+  return new Promise(res => {
+    execFile('winget', ['search', term, '--source', 'winget', '--accept-source-agreements', '--disable-interactivity'], { windowsHide: true, timeout: 40000, maxBuffer: 5e6 }, (e, so) => {
+      try {
+        const lines = String(so || '').split(/\r?\n/).map(l => l.replace(/^.*\r/, ''));
+        const hi = lines.findIndex(l => /\bId\b/.test(l) && /(Version|Vers)/.test(l));
+        if (hi < 0) return res([]);
+        const head = lines[hi], idCol = head.search(/\bId\b/), verCol = head.search(/\b(Version|Vers)/);
+        const out = [];
+        for (const l of lines.slice(hi + 2)) {
+          if (!l.trim()) continue;
+          const name = l.slice(0, idCol).trim(), id = l.slice(idCol, verCol).trim().split(/\s+/)[0];
+          if (name && id && /\./.test(id)) out.push({ id, name, icon: null });
+        }
+        res(out.slice(0, 40));
+      } catch (er) { res([]); }
+    });
+  });
+}
+
+// ===================== Downloads =====================
+const downloads = new Map();
+const pub = d => { const o = Object.assign({}, d); delete o.proc; return o; };
+function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
+function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido').map(pub)); }
+function dlDone(d) {
+  d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
+  win && win.webContents.send('dl-done', pub(d)); dlSave(); dlSend();
+}
+
+// Jogos da Steam: a Steam baixa, o StarkOS acompanha
+function readManifest(appid) {
+  for (const lib of steamLibs) {
+    try {
+      const t = fs.readFileSync(path.join(lib, `appmanifest_${appid}.acf`), 'utf8');
+      const num = k => Number((t.match(new RegExp('"' + k + '"\\s+"(\\d+)"')) || [])[1] || 0);
+      return { flags: num('StateFlags'), total: num('BytesToDownload'), done: num('BytesDownloaded'), stTotal: num('BytesToStage'), stDone: num('BytesStaged') };
+    } catch (e) {}
+  }
+  return null;
+}
+ipcMain.handle('dl:steam', async (e, g) => {
+  if (!steamLibs.length) await steamGames();
+  const id = 'steam:' + g.id;
+  if (!downloads.has(id)) downloads.set(id, { id, kind: 'steam', appid: g.id, name: g.name, img: g.img, state: 'aguardando', percent: 0, done: 0, total: 0, speed: 0, started: Date.now() });
+  await shell.openExternal('steam://install/' + g.id);
+  dlSave(); dlSend(); return true;
+});
+setInterval(() => {
+  let changed = false;
+  for (const d of downloads.values()) {
+    if (d.kind !== 'steam' || d.state === 'concluido') continue;
+    const m = readManifest(d.appid);
+    if (!m) { if (d.state === 'aguardando' && Date.now() - d.started > 20 * 60000) { downloads.delete(d.id); changed = true; } continue; }
+    const now = Date.now(), done = m.done + m.stDone, total = m.total + m.stTotal;
+    if (d.lastT) d.speed = Math.max(0, (done - d.done) / ((now - d.lastT) / 1000));
+    d.lastT = now; d.done = done; d.total = total;
+    d.percent = total ? Math.min(100, Math.floor(done / total * 100)) : 0;
+    if ((m.flags & 4) && !(m.flags & 2) && !(m.flags & 1024) && (!total || done >= total)) { dlDone(d); continue; }
+    d.state = (m.flags & 1024) || total ? 'baixando' : 'aguardando';
+    changed = true;
+  }
+  if (changed) dlSend();
+}, 2000);
+
+// Apps: o instalador oficial do Windows (winget) baixa e instala
+let wingetBusy = null;
+ipcMain.handle('dl:app', (e, a) => {
+  const id = 'app:' + a.id;
+  const d = downloads.get(id);
+  if (d && d.state !== 'erro' && d.state !== 'concluido') return true;
+  downloads.set(id, { id, kind: 'app', pkg: a.id, name: a.name, img: a.icon, state: 'na fila', percent: 0, done: 0, total: 0, speed: 0, started: Date.now() });
+  dlSave(); dlSend(); runQueue(); return true;
+});
+const toBytes = (n, u) => parseFloat(String(n).replace(',', '.')) * ({ KB: 1024, MB: 1048576, GB: 1073741824 }[u.toUpperCase()] || 1);
+function runQueue() {
+  if (wingetBusy) return;
+  const d = [...downloads.values()].find(x => x.kind === 'app' && x.state === 'na fila');
+  if (!d) return;
+  wingetBusy = d; d.state = 'baixando'; d.percent = 0; dlSend();
+  let p;
+  try {
+    p = spawn('winget', ['install', '--id', d.pkg, '-e', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'], { windowsHide: true });
+  } catch (er) { d.state = 'erro'; d.msg = 'O instalador do Windows não foi encontrado'; wingetBusy = null; dlSend(); return; }
+  d.proc = p;
+  const onData = chunk => {
+    for (const line of String(chunk).split(/[\r\n]+/)) {
+      const m = line.match(/([\d.,]+)\s*(KB|MB|GB)\s*\/\s*([\d.,]+)\s*(KB|MB|GB)/i);
+      if (m) {
+        const done = toBytes(m[1], m[2]), total = toBytes(m[3], m[4]), now = Date.now();
+        if (d.lastT && now > d.lastT) d.speed = Math.max(0, (done - d.done) / ((now - d.lastT) / 1000));
+        d.lastT = now; d.done = done; d.total = total; d.percent = total ? Math.floor(done / total * 100) : 0; d.state = 'baixando';
+      } else if (/(instal|starting package)/i.test(line) && !/instalad|installed/i.test(line)) { d.state = 'instalando'; d.percent = 100; }
+    }
+    dlSend();
+  };
+  p.stdout.on('data', onData); p.stderr.on('data', onData);
+  p.on('error', () => { d.state = 'erro'; d.msg = 'O instalador do Windows (winget) não está neste PC'; });
+  p.on('exit', code => {
+    wingetBusy = null; d.proc = null;
+    if (d.stopped === 'pause') { d.state = 'pausado'; d.stopped = null; }
+    else if (d.stopped === 'cancel') downloads.delete(d.id);
+    else if (code === 0 || code === -1978335189) dlDone(d); // -1978335189 = já estava instalado
+    else { d.state = 'erro'; d.msg = d.msg || 'A instalação não terminou (código ' + code + ')'; }
+    dlSave(); dlSend(); runQueue();
+  });
+}
+ipcMain.handle('dl:pause', (e, id) => {
+  const d = downloads.get(id); if (!d) return;
+  if (d.kind === 'steam') { shell.openExternal('steam://open/downloads'); return 'steam'; }
+  if (d.proc) { d.stopped = 'pause'; exec('taskkill /PID ' + d.proc.pid + ' /T /F', { windowsHide: true }); }
+  else if (d.state === 'na fila') { d.state = 'pausado'; dlSend(); }
+  return 'ok';
+});
+ipcMain.handle('dl:resume', (e, id) => { const d = downloads.get(id); if (d && (d.state === 'pausado' || d.state === 'erro')) { d.state = 'na fila'; d.msg = ''; dlSend(); runQueue(); } });
+ipcMain.handle('dl:cancel', (e, id) => {
+  const d = downloads.get(id); if (!d) return;
+  if (d.kind === 'steam') { if (d.state !== 'aguardando') shell.openExternal('steam://uninstall/' + d.appid); downloads.delete(id); }
+  else if (d.proc) { d.stopped = 'cancel'; exec('taskkill /PID ' + d.proc.pid + ' /T /F', { windowsHide: true }); }
+  else downloads.delete(id);
+  dlSave(); dlSend();
+});
+ipcMain.handle('dl:clear', () => { for (const [k, d] of downloads) if (d.state === 'concluido') downloads.delete(k); dlSave(); dlSend(); });
+ipcMain.handle('dl:list', () => [...downloads.values()].map(pub));
+function dlRestore() {
+  for (const d of readJson(path.join(ud(), 'downloads.json'), [])) {
+    if (d.kind === 'app' && d.state !== 'concluido') d.state = 'pausado';
+    downloads.set(d.id, d);
+  }
+}
+
+// ---------- Atualizações ----------
+function sendUpd(state, extra) { if (win) win.webContents.send('update', Object.assign({ state }, extra || {})); }
+if (autoUpdater) {
+  autoUpdater.autoDownload = false;
+  autoUpdater.on('update-available', i => sendUpd('disponivel', { version: i.version }));
+  autoUpdater.on('update-not-available', () => sendUpd('nada'));
+  autoUpdater.on('download-progress', p => sendUpd('baixando', { percent: Math.round(p.percent) }));
+  autoUpdater.on('update-downloaded', () => sendUpd('pronta'));
+  autoUpdater.on('error', e => { log('atualização: ' + (e && e.message)); sendUpd('erro'); });
+}
+ipcMain.handle('update:check', () => {
+  if (!autoUpdater || !app.isPackaged) { sendUpd('nada'); return; }
+  autoUpdater.checkForUpdates().catch(() => sendUpd('erro'));
+});
+ipcMain.handle('update:download', () => autoUpdater && autoUpdater.downloadUpdate().catch(() => sendUpd('erro')));
+ipcMain.handle('update:install', () => { quitting = true; setMode('windows'); autoUpdater && autoUpdater.quitAndInstall(true, true); });
+
+// ===================== Começo =====================
+app.whenReady().then(() => {
+  if (!gotLock) return;
+  log('StarkOS ' + app.getVersion() + ' abrindo');
+  if (!readJson(cfgFile(), null) && app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
+
+  exec('reg add HKCU\\Software\\Microsoft\\GameBar /v UseNexusForGameBarEnabled /t REG_DWORD /d 0 /f', { windowsHide: true });
+  setMode('starkos');
+  try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
+  dlRestore();
+  steamGames().catch(() => {});
+  createWin();
+  win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); });
+  globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });
+
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'src', 'icon.png')).resize({ width: 16, height: 16 }));
+    tray.setToolTip('StarkOS');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Abrir StarkOS', click: () => goStark() },
+      { label: 'Fechar StarkOS', click: () => app.quit() }
+    ]));
+    tray.on('click', () => goStark());
+  } catch (e) {}
+});
+
+app.on('before-quit', () => { quitting = true; setMode('windows'); });
+app.on('will-quit', () => { setMode('windows'); globalShortcut.unregisterAll(); });
+app.on('window-all-closed', () => { quitting = true; setMode('windows'); app.quit(); });

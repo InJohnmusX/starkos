@@ -1,0 +1,49 @@
+const { contextBridge, ipcRenderer } = require('electron');
+const call = (c, ...a) => ipcRenderer.invoke(c, ...a);
+
+contextBridge.exposeInMainWorld('stark', {
+  getConfig: () => call('config:get'),
+  setConfig: c => call('config:set', c),
+  scan: () => call('scan'),
+  version: () => call('version'),
+  launch: item => call('launch', item),
+  power: what => call('power', what),
+  show: () => call('show'),
+  gameInfo: () => call('game:info'),
+  resumeGame: () => call('game:resume'),
+  closeGame: () => call('game:close'),
+  getAutostart: () => call('autostart:get'),
+  setAutostart: on => call('autostart:set', on),
+  pickWallpaper: () => call('wallpaper:pick'),
+  clearWallpaper: () => call('wallpaper:clear'),
+  checkUpdate: () => call('update:check'),
+  downloadUpdate: () => call('update:download'),
+  installUpdate: () => call('update:install'),
+  onUpdate: fn => ipcRenderer.on('update', (e, d) => fn(d)),
+  onOverlay: fn => ipcRenderer.on('overlay', (e, d) => fn(d)),
+  onRunning: fn => ipcRenderer.on('running', (e, d) => fn(d)),
+  onOverlayInfo: fn => ipcRenderer.on('overlay-info', (e, d) => fn(d)),
+  overlayAction: a => call('overlay:action', a),
+  uninstall: item => call('uninstall', item),
+  uninstallDone: () => call('uninstall:done')
+});
+
+// Avisa que a tela está respondendo (se travar, a barra do Windows volta sozinha)
+setInterval(() => ipcRenderer.send('alive'), 2000);
+ipcRenderer.send('alive');
+
+contextBridge.exposeInMainWorld('starkStore', {
+  get: (what, arg) => ipcRenderer.invoke('store:get', what, arg),
+  icon: url => ipcRenderer.invoke('web:icon', url),
+  openWeb: (key, url) => ipcRenderer.invoke('webapp:open', key, url),
+  liveSource: () => ipcRenderer.invoke('live:source'),
+  dlSteam: g => ipcRenderer.invoke('dl:steam', g),
+  dlApp: a => ipcRenderer.invoke('dl:app', a),
+  dlPause: id => ipcRenderer.invoke('dl:pause', id),
+  dlResume: id => ipcRenderer.invoke('dl:resume', id),
+  dlCancel: id => ipcRenderer.invoke('dl:cancel', id),
+  dlClear: () => ipcRenderer.invoke('dl:clear'),
+  dlList: () => ipcRenderer.invoke('dl:list'),
+  onDownloads: fn => ipcRenderer.on('downloads', (e, d) => fn(d)),
+  onDlDone: fn => ipcRenderer.on('dl-done', (e, d) => fn(d))
+});

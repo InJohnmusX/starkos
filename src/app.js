@@ -1,0 +1,680 @@
+// ===================== StarkOS - tela inicial =====================
+const $ = id => document.getElementById(id);
+const S = window.stark;
+const ST = window.starkStore;
+const COLORS = ['#7b3fe4', '#0f7bdc', '#e09b1a', '#c0392b', '#1f8a5b', '#d6336c', '#24345e', '#5c3bd1', '#0b8f9a', '#b8572a'];
+const colorOf = name => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const MAX_TILES = 7;
+const YOUTUBE = { id: 'web:youtube', name: 'YouTube', kind: 'app', launch: { type: 'webapp', value: 'youtube' }, iconUrl: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=256' };
+
+let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true };
+let lib = null;           // { games, apps } achados no PC
+let view = 'jogos';       // jogos | apps | biblioteca | downloads | store
+let sel = 1;              // bloco escolhido (0 = Stark Store, último = Biblioteca)
+let focused = null;
+let padType = 'xbox';
+let modalOpen = false;
+let running = { game: false };
+let lastInput = 'mouse';
+let dls = [];
+
+const save = () => S.setConfig(cfg);
+
+// ===================== Sons =====================
+let ac = null;
+function beep(freqs, dur, vol, type) {
+  if (!cfg.sounds) return;
+  try {
+    ac = ac || new AudioContext();
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freqs[0], t);
+    if (freqs[1]) o.frequency.exponentialRampToValueAtTime(freqs[1], t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+const sndMove = () => beep([1250], 0.05, 0.12, 'triangle');
+const sndOk = () => beep([700, 1300], 0.12, 0.18);
+const sndBack = () => beep([700, 380], 0.12, 0.16);
+const sndMenu = () => beep([500, 800], 0.1, 0.16);
+
+// ===================== Relógio e internet =====================
+function tick() {
+  $('clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  $('netIcon').classList.toggle('off', !navigator.onLine);
+}
+setInterval(tick, 5000); tick();
+
+// ===================== Papel de parede e jogo ao vivo =====================
+function applyWallpaper() {
+  const w = $('wall'); w.innerHTML = '';
+  const wp = cfg.wallpaper;
+  document.body.classList.toggle('haswall', !!wp);
+  if (!wp) return;
+  if (wp.video) {
+    const v = document.createElement('video');
+    v.src = wp.url; v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
+    v.onerror = () => toast('Não deu pra tocar esse vídeo');
+    w.appendChild(v);
+  } else { const i = document.createElement('img'); i.src = wp.url; i.alt = ''; w.appendChild(i); }
+}
+let liveStream = null, liveBusy = false;
+async function startLive() {
+  if (liveBusy || liveStream || !cfg.liveBg || !running.game || !document.hasFocus()) return;
+  liveBusy = true;
+  try {
+    const id = await ST.liveSource();
+    if (id && running.game && document.hasFocus()) {
+      liveStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } } });
+      const v = $('live'); v.srcObject = liveStream; v.hidden = false;
+      document.body.classList.add('islive');
+    }
+  } catch (e) { stopLive(); }
+  liveBusy = false;
+}
+function stopLive() {
+  if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+  liveStream = null;
+  const v = $('live'); v.srcObject = null; v.hidden = true;
+  document.body.classList.remove('islive');
+}
+window.addEventListener('focus', () => startLive());
+window.addEventListener('blur', () => stopLive());
+
+// ===================== Ícones (cheios no bloco) =====================
+const bgCache = {}, iconCache = {};
+function prepIcon(src) {
+  if (iconCache[src]) return iconCache[src];
+  iconCache[src] = new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const W = img.naturalWidth, H = img.naturalHeight;
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, W, H).data;
+        let l = W, t = H, r = -1, b = -1, R = 0, G = 0, B = 0, n = 0;
+        for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) {
+          const k = (y * W + i) * 4;
+          if (d[k + 3] > 24) { if (i < l) l = i; if (i > r) r = i; if (y < t) t = y; if (y > b) b = y; }
+          if (d[k + 3] > 128) { R += d[k]; G += d[k + 1]; B += d[k + 2]; n++; }
+        }
+        if (r < 0) return res({ url: src, full: false, bg: null });
+        const side = Math.max(r - l + 1, b - t + 1), cx = (l + r + 1) / 2, cy = (t + b + 1) / 2;
+        const o = document.createElement('canvas'); o.width = o.height = 256;
+        const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high';
+        ox.drawImage(c, cx - side / 2, cy - side / 2, side, side, 0, 0, 256, 256);
+        const od = ox.getImageData(0, 0, 256, 256).data;
+        let opaque = 0; for (let k = 3; k < od.length; k += 16) if (od[k] > 200) opaque++;
+        const kk = 0.55;
+        res({ url: o.toDataURL('image/png'), full: opaque / (od.length / 16) > 0.82, bg: n ? `rgb(${Math.round(R / n * kk)},${Math.round(G / n * kk)},${Math.round(B / n * kk)})` : null });
+      } catch (e) { res({ url: src, full: false, bg: null }); }
+    };
+    img.onerror = () => res({ url: src, full: false, bg: null });
+    img.src = src;
+  });
+  return iconCache[src];
+}
+function picHtml(it) {
+  if (it.art) return `<img class="art" src="${esc(it.art)}" alt="">`;
+  if (it.icon) return `<img class="ico" src="${it.icon}" alt="">`;
+  return `<span class="letter">${esc((it.name || '?')[0])}</span>`;
+}
+function paintBg(el, it) {
+  if (it.art) return;
+  if (!it.icon) { el.style.background = colorOf(it.name); return; }
+  prepIcon(it.icon).then(p => {
+    const im = el.querySelector('img.ico');
+    if (im) { im.src = p.url; im.classList.toggle('full', p.full); }
+    if (p.bg) { el.style.background = p.bg; bgCache[it.icon] = p.bg; }
+    const c = cur(); if (c && c.it === it) $('bgcircle').style.background = p.bg || colorOf(it.name);
+  });
+}
+// ícone de sites (YouTube, apps da loja): baixa uma vez e guarda
+async function ensureIcon(it) {
+  if (it.icon || !it.iconUrl) return;
+  const d = await ST.icon(it.iconUrl);
+  if (d) { it.icon = d; save(); renderTiles(); }
+}
+
+// ===================== Blocos da tela inicial =====================
+const LIB_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+const tiles = () => [{ type: 'store' }, ...cfg.pinned.map(it => ({ type: 'item', it })), { type: 'lib' }];
+const cur = () => tiles()[sel];
+
+function renderTiles() {
+  const list = tiles(), t = $('tiles');
+  if (sel >= list.length) sel = list.length - 1;
+  t.innerHTML = list.map((x, i) => {
+    const c = 'tile nav' + (i === sel ? ' sel' : '');
+    if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
+    if (x.type === 'lib') return `<button class="${c} lib" data-i="${i}" aria-label="Biblioteca">${LIB_SVG}</button>`;
+    const isRun = running.game && running.id === x.it.id;
+    return `<button class="${c}${isRun ? ' running' : ''}" data-i="${i}" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
+  }).join('');
+  t.querySelectorAll('.tile').forEach(b => {
+    const i = +b.dataset.i, x = list[i];
+    if (x.type === 'item') paintBg(b, x.it);
+    b.onclick = () => { if (sel === i) openTile(i); else select(i); };
+    b.onmouseenter = () => { if (!document.body.classList.contains('pad')) select(i, true); };
+  });
+  renderHero();
+  if (!modalOpen && view === 'jogos' && (!focused || !focused.isConnected)) setFocus(t.querySelector(`.tile[data-i="${sel}"]`), true);
+}
+function openTile(i) {
+  const x = tiles()[i];
+  if (!x) return;
+  if (x.type === 'store') { sndOk(); openView('store'); }
+  else if (x.type === 'lib') { sndOk(); openView('biblioteca'); }
+  else launch(x.it);
+}
+function select(i, keepFocus) {
+  if (sel !== i) sndMove();
+  sel = i;
+  document.querySelectorAll('.tile').forEach(b => b.classList.toggle('sel', +b.dataset.i === i));
+  renderHero();
+  if (!keepFocus) setFocus(document.querySelector(`.tile[data-i="${i}"]`), true);
+}
+function renderHero() {
+  const x = cur();
+  if (!x) return;
+  if (x.type !== 'item') {
+    const store = x.type === 'store';
+    $('heroName').textContent = store ? 'Stark Store' : 'Biblioteca';
+    $('heroSub').textContent = store ? 'Jogos, ofertas e aplicativos' : 'Todos os jogos instalados no seu PC';
+    $('btnJogar').textContent = 'Abrir';
+    $('btnMais').hidden = true;
+    $('bgcircle').style.background = store ? '#1d55d6' : '#16306b';
+    return;
+  }
+  const it = x.it;
+  $('btnMais').hidden = false;
+  $('heroName').textContent = it.name;
+  const last = cfg.lastPlayed[it.id];
+  const isRun = running.game && running.id === it.id;
+  $('heroSub').textContent = isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir');
+  $('btnJogar').textContent = isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir';
+  $('bgcircle').style.background = bgCache[it.icon] || colorOf(it.name);
+}
+function quando(ts) {
+  const d = new Date(ts), hoje = new Date();
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === hoje.toDateString() ? 'hoje, ' + hora : d.toLocaleDateString('pt-BR') + ', ' + hora;
+}
+// coloca na frente (os mais recentes primeiro) e mantém no máximo 7
+function pinFront(it) {
+  cfg.pinned = [Object.assign({}, it), ...cfg.pinned.filter(p => p.id !== it.id)].slice(0, MAX_TILES);
+  sel = 1;
+}
+
+// ===================== Biblioteca e Apps =====================
+function gridItems() {
+  if (!lib) return null;
+  const h = cfg.hidden || [];
+  return (view === 'apps' ? lib.apps : lib.games).filter(x => !h.includes(x.id));
+}
+function renderGrid() {
+  const g = $('grid'), items = gridItems();
+  $('gridTitle').textContent = view === 'apps' ? 'Aplicativos' : 'Biblioteca de jogos';
+  if (!items) { g.innerHTML = '<p class="muted">Procurando no seu PC...</p>'; return; }
+  if (!items.length) { g.innerHTML = `<p class="muted">${view === 'apps' ? 'Nenhum aplicativo encontrado.' : 'Nenhum jogo encontrado.'}</p>`; return; }
+  g.innerHTML = items.map((a, i) => `<button class="card nav" data-g="${i}"><div class="pic">${picHtml(a)}</div><span>${esc(a.name)}</span></button>`).join('');
+  g.querySelectorAll('.card').forEach(b => {
+    const it = items[+b.dataset.g];
+    paintBg(b.querySelector('.pic'), it);
+    b.onclick = () => launch(it);
+  });
+  if (document.body.classList.contains('pad') && (!focused || !focused.isConnected)) setFocus(g.querySelector('.card'), true);
+}
+
+function openView(v) {
+  if (view === 'store' && v !== 'store' && window.storeLeave) storeLeave();
+  view = v;
+  $('tabJogos').classList.toggle('on', v === 'jogos' || v === 'biblioteca');
+  $('tabApps').classList.toggle('on', v === 'apps');
+  $('tabDl').classList.toggle('on', v === 'downloads');
+  $('viewJogos').hidden = v !== 'jogos';
+  $('viewGrid').hidden = !(v === 'apps' || v === 'biblioteca');
+  $('viewDownloads').hidden = v !== 'downloads';
+  $('viewStore').hidden = v !== 'store';
+  document.body.classList.toggle('instore', v === 'store');
+  if (v === 'jogos') setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+  else if (v === 'downloads') { renderDownloads(); setFocus($('dlList').querySelector('.nav') || $('btnDlClear'), true); }
+  else if (v === 'store') { if (window.storeEnter) storeEnter(); }
+  else { renderGrid(); setFocus($('grid').querySelector('.card') || $('btnRescan'), true); }
+  renderHints();
+}
+
+async function scan(showToast) {
+  if (showToast) toast('Procurando jogos e apps...');
+  const r = await S.scan();
+  r.apps = [YOUTUBE, ...r.apps.filter(a => a.id !== YOUTUBE.id)];
+  lib = r;
+  const all = [...r.games, ...r.apps];
+  cfg.pinned = cfg.pinned.map(p => { const f = all.find(a => a.id === p.id); return f ? Object.assign({}, f, p.id === YOUTUBE.id ? { icon: p.icon } : {}) : p; });
+  if (!cfg.migrated) {
+    const keep = cfg.pinned.filter(p => all.some(a => a.id === p.id && a.kind === 'game'));
+    const games = r.games.filter(g => !keep.some(k => k.id === g.id)).slice(0, Math.max(0, 4 - keep.length));
+    cfg.pinned = [...keep, ...games, ...r.fixed];
+    cfg.migrated = true;
+  }
+  if (!cfg.ytAdded) { cfg.pinned = [YOUTUBE, ...cfg.pinned.filter(p => p.id !== YOUTUBE.id)]; cfg.ytAdded = true; }
+  cfg.pinned = cfg.pinned.slice(0, MAX_TILES);
+  const yt = cfg.pinned.find(p => p.id === YOUTUBE.id) || YOUTUBE;
+  if (!yt.icon) { await ensureIcon(yt); YOUTUBE.icon = yt.icon; }
+  else YOUTUBE.icon = yt.icon;
+  save();
+  renderTiles();
+  if (view === 'apps' || view === 'biblioteca') renderGrid();
+  if (showToast) toast('Lista atualizada');
+}
+
+// ===================== Abrir jogos e apps =====================
+async function launch(it) {
+  if (!it) return;
+  sndOk();
+  if (running.game && running.id === it.id) { await S.resumeGame(); return; }
+  toast('Abrindo ' + it.name + '...');
+  cfg.lastPlayed[it.id] = Date.now();
+  pinFront(it);
+  save();
+  renderTiles();
+  const err = await S.launch(it);
+  if (err) toast('Não deu pra abrir ' + it.name);
+}
+
+// ===================== Menus =====================
+function modal(title, text, buttons) {
+  if (!modalOpen) sndMenu();
+  modalOpen = true;
+  $('mTitle').textContent = title;
+  $('mText').textContent = text || '';
+  $('mText').hidden = !text;
+  const box = $('mBtns'); box.innerHTML = '';
+  buttons.forEach(b => {
+    const el = document.createElement('button');
+    el.className = 'mbtn nav' + (b.danger ? ' danger' : '');
+    el.textContent = b.label;
+    el.onclick = () => { if (!b.keep) closeModal(true); b.fn && b.fn(); };
+    box.appendChild(el);
+  });
+  $('modal').hidden = false;
+  setFocus(box.querySelector('.mbtn'), true);
+}
+let returnFocus = null;
+function closeModal(silent) {
+  if (!modalOpen) return;
+  if (!silent) sndBack();
+  modalOpen = false; $('modal').hidden = true;
+  restoreFocus();
+}
+function restoreFocus() {
+  if (returnFocus && returnFocus.isConnected && returnFocus.offsetParent) return setFocus(returnFocus, true);
+  if (view === 'jogos') setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+  else if (view === 'store') setFocus(document.querySelector('#viewStore .nav'), true);
+  else if (view === 'downloads') setFocus($('dlList').querySelector('.nav') || $('btnDlClear'), true);
+  else setFocus($('grid').querySelector('.card') || $('btnRescan'), true);
+}
+function confirmar(q, fn, txt) { setTimeout(() => modal(q, txt || '', [{ label: 'Sim', danger: true, fn }, { label: 'Não' }]), 0); }
+
+function menuEnergia() {
+  modal('Energia', '', [
+    { label: 'Ir para o Windows', fn: () => S.power('windows') },
+    { label: 'Reiniciar o PC', fn: () => confirmar('Reiniciar o PC?', () => S.power('reiniciar')) },
+    { label: 'Desligar o PC', danger: true, fn: () => confirmar('Desligar o PC?', () => S.power('desligar')) },
+    { label: 'Fechar o StarkOS', fn: () => S.power('sair') },
+    { label: 'Cancelar' }
+  ]);
+}
+
+const FIXED = ['edge', 'explorer', YOUTUBE.id];
+function menuTile(i) {
+  const x = tiles()[i];
+  if (!x || x.type !== 'item') return false; // Stark Store e Biblioteca não saem do lugar
+  const it = x.it, p = i - 1;
+  modal(it.name, '', [
+    { label: running.game && running.id === it.id ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
+    { label: 'Remover da tela inicial', danger: true, fn: () => { cfg.pinned.splice(p, 1); if (sel > cfg.pinned.length) sel = cfg.pinned.length; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); toast(it.name + ' saiu da tela inicial'); } },
+    { label: 'Mover para a esquerda', fn: () => mover(p, -1) },
+    { label: 'Mover para a direita', fn: () => mover(p, 1) },
+    ...(FIXED.includes(it.id) ? [] : [{ label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]),
+    { label: 'Cancelar' }
+  ]);
+  return true;
+}
+function menuGrid(it) {
+  const ja = cfg.pinned.some(p => p.id === it.id);
+  modal(it.name, '', [
+    { label: it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
+    ja ? { label: 'Já está na tela inicial' } : { label: 'Colocar na tela inicial', fn: () => { pinFront(it); save(); renderTiles(); toast(it.name + ' foi pra tela inicial'); } },
+    ...(FIXED.includes(it.id) ? [] : [
+      { label: 'Esconder desta lista', fn: () => { cfg.hidden = [...(cfg.hidden || []), it.id]; save(); renderGrid(); toast(it.name + ' foi escondido'); } },
+      { label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]),
+    { label: 'Cancelar' }
+  ]);
+}
+function mover(p, d) {
+  const q = p + d;
+  if (q < 0 || q >= cfg.pinned.length) return;
+  [cfg.pinned[p], cfg.pinned[q]] = [cfg.pinned[q], cfg.pinned[p]];
+  sel = q + 1; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+}
+function desinstalar(it) {
+  confirmar(`Desinstalar ${it.name}?`, async () => {
+    const r = await S.uninstall(it);
+    if (r === 'nada' || r === 'erro') { toast('Não achei o desinstalador de ' + it.name); return; }
+    if (r === 'ok') setTimeout(() => modal('Desinstalando ' + it.name, 'Termine na janela do desinstalador que abriu.\nOs seus saves não são apagados.', [
+      { label: 'Pronto, voltar ao StarkOS', fn: () => S.uninstallDone() }
+    ]), 300);
+    else toast(r === 'steam' ? 'Confirme na janela da Steam' : 'Apagando ' + it.name + '... (confirme no aviso do Windows)');
+    vigiarRemocao(it);
+  }, 'Isso apaga o jogo do PC. Os seus saves ficam guardados.');
+}
+function vigiarRemocao(it) {
+  let n = 0;
+  const t = setInterval(async () => {
+    n++;
+    const r = await S.scan(); r.apps = [YOUTUBE, ...r.apps]; lib = r;
+    if (![...r.games, ...r.apps].some(x => x.id === it.id)) {
+      clearInterval(t);
+      cfg.pinned = cfg.pinned.filter(p => p.id !== it.id);
+      save(); renderTiles(); if (view === 'apps' || view === 'biblioteca') renderGrid();
+      toast(it.name + ' foi desinstalado');
+    }
+    if (n > 36) clearInterval(t);
+  }, 10000);
+}
+
+async function menuAjustes() {
+  const auto = await S.getAutostart();
+  const ver = await S.version();
+  const btns = [
+    { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
+    { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
+    { label: 'Jogo ao vivo no fundo: ' + (cfg.liveBg ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.liveBg = !cfg.liveBg; save(); if (!cfg.liveBg) stopLive(); menuAjustes(); } },
+    { label: 'Papel de parede: escolher foto ou vídeo', fn: async () => {
+      const r = await S.pickWallpaper();
+      if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); }
+    } }
+  ];
+  if (cfg.wallpaper) btns.push({ label: 'Tirar o papel de parede', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); } });
+  if ((cfg.hidden || []).length) btns.push({ label: 'Mostrar apps e jogos escondidos', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); } });
+  btns.push({ label: 'Verificar atualizações', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } });
+  btns.push({ label: 'Voltar' });
+  modal('Ajustes', `StarkOS versão ${ver}\nNo meio de um jogo: botão do meio do controle (Xbox ou PS), ou Ctrl + Alt + S no teclado.`, btns);
+}
+
+// Menu do botão do meio (com o StarkOS na frente)
+async function menuJogo(info) {
+  info = info || await S.gameInfo();
+  if (info) setRunning(info);
+  if (!info || !info.game) { if (modalOpen) closeModal(true); return; }
+  if (modalOpen) closeModal(true);
+  modal(info.title || 'Jogo aberto', '', [
+    { label: info.web ? 'Voltar ao app' : 'Voltar ao jogo', fn: () => S.resumeGame() },
+    { label: info.web ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(info.web ? 'Fechar o app?' : 'Fechar o jogo?', async () => { await S.closeGame(); setRunning({ game: false }); toast('Fechado'); }) },
+    { label: 'Cancelar' }
+  ]);
+}
+function setRunning(info) {
+  const was = running.game;
+  running = info || { game: false };
+  renderTiles();
+  if (!running.game) stopLive();
+  else if (!was || !liveStream) { stopLive(); startLive(); }
+}
+S.onOverlay(info => menuJogo(info));
+S.onRunning(info => setRunning(info));
+
+// ===================== Downloads =====================
+const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : (b / 1048576).toFixed(0) + ' MB';
+const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído' };
+function dlInfo(d) {
+  if (d.state === 'erro') return d.msg || 'Deu erro';
+  if (d.state === 'concluido') return 'Pronto! Já está na tela inicial';
+  if (!d.total) return STATE_TXT[d.state] || '';
+  const sp = d.speed > 0 && d.state === 'baixando' ? ' · ' + fmtB(d.speed) + '/s' : '';
+  return `${fmtB(d.done)} de ${fmtB(d.total)}${sp}`;
+}
+function renderDownloads() {
+  const box = $('dlList');
+  const active = dls.filter(d => d.state !== 'concluido').length;
+  $('dlBadge').hidden = !active; $('dlBadge').textContent = active;
+  if (view !== 'downloads') return;
+  if (!dls.length) { box.innerHTML = '<p class="muted">Nenhum download. Abra a Stark Store pra baixar jogos e apps.</p>'; return; }
+  const keep = focused && focused.dataset.dl ? focused.dataset.dl + focused.dataset.act : null;
+  box.innerHTML = dls.map(d => `
+    <div class="dlrow">
+      <div class="dlpic" style="background-image:url('${esc(d.img || '')}')"></div>
+      <div class="dlmid">
+        <div class="dlname">${esc(d.name)} <small>${esc(STATE_TXT[d.state] || '')}</small></div>
+        <div class="bar"><i style="width:${d.percent || 0}%"></i></div>
+        <div class="dlinfo">${esc(dlInfo(d))}${d.total ? ' · ' + (d.percent || 0) + '%' : ''}</div>
+      </div>
+      <div class="dlact">${d.state === 'concluido' ? '' : `
+        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
+        <button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancel">Cancelar</button>`}
+      </div>
+    </div>`).join('');
+  box.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => dlAction(b.dataset.dl, b.dataset.act));
+  if (keep) { const k = [...box.querySelectorAll('[data-dl]')].find(b => b.dataset.dl + b.dataset.act === keep); if (k) setFocus(k, true); else if (!focused || !focused.isConnected) setFocus(box.querySelector('.nav') || $('btnDlClear'), true); }
+}
+async function dlAction(id, act) {
+  if (act === 'pause') { const r = await ST.dlPause(id); if (r === 'steam') toast('A pausa dos jogos da Steam fica na tela de downloads da Steam'); }
+  else if (act === 'resume') ST.dlResume(id);
+  else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
+}
+// Tela que aparece ao começar um download
+let dsId = null;
+function showDlScreen(id) {
+  dsId = id; $('dlScreen').hidden = false; modalOpen = true;
+  updDlScreen(); setFocus($('dsExit'), true);
+}
+function hideDlScreen() { dsId = null; $('dlScreen').hidden = true; modalOpen = false; restoreFocus(); }
+function updDlScreen() {
+  if (!dsId) return;
+  const d = dls.find(x => x.id === dsId);
+  if (!d) { hideDlScreen(); return; }
+  $('dsImg').src = d.img || 'store-icon.png';
+  $('dsName').textContent = d.name;
+  $('dsState').textContent = STATE_TXT[d.state] || '';
+  $('dsBar').style.width = (d.percent || 0) + '%';
+  $('dsInfo').textContent = dlInfo(d) + (d.total ? ' · ' + (d.percent || 0) + '%' : '');
+  $('dsTip').textContent = d.state === 'aguardando' ? 'A Steam abriu uma janelinha: escolha onde instalar e aperte Instalar (dá pra usar o controle).' : 'Pode sair: o download continua enquanto você joga ou usa outros apps.';
+  $('dsPause').textContent = d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar';
+  $('dsPause').hidden = $('dsCancel').hidden = d.state === 'concluido';
+  $('dsExit').textContent = d.state === 'concluido' ? 'Pronto' : 'Sair (continua baixando)';
+}
+$('dsExit').onclick = () => { sndBack(); hideDlScreen(); };
+$('dsPause').onclick = () => { const d = dls.find(x => x.id === dsId); if (d) dlAction(d.id, d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'); };
+$('dsCancel').onclick = () => { const id = dsId; hideDlScreen(); confirmar('Cancelar o download?', () => ST.dlCancel(id)); };
+
+ST.onDownloads(list => { dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons(); });
+ST.onDlDone(async d => {
+  toast(d.name + ' terminou de baixar!');
+  sndOk();
+  await scan(false);
+  const all = [...lib.games, ...lib.apps];
+  const n = s => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const found = d.kind === 'steam' ? all.find(x => x.id === 'steam:' + d.appid) : all.find(x => n(x.name) === n(d.name)) || all.find(x => n(x.name).includes(n(d.name)) || n(d.name).includes(n(x.name)));
+  if (found) { pinFront(found); save(); renderTiles(); }
+});
+$('btnDlClear').onclick = () => ST.dlClear();
+
+let manualCheck = false;
+S.onUpdate(d => {
+  if (d.state === 'disponivel') modal('Atualização disponível', `A versão ${d.version} do StarkOS está pronta pra baixar.`, [
+    { label: 'Atualizar agora', fn: () => { toast('Baixando atualização...'); S.downloadUpdate(); } }, { label: 'Depois' }
+  ]);
+  else if (d.state === 'baixando') toast('Baixando atualização... ' + d.percent + '%');
+  else if (d.state === 'pronta') modal('Atualização baixada', 'O StarkOS vai reiniciar pra terminar.', [
+    { label: 'Reiniciar o StarkOS', fn: () => S.installUpdate() }, { label: 'Depois' }
+  ]);
+  else if (d.state === 'nada' && manualCheck) toast('O StarkOS já está atualizado');
+  else if (d.state === 'erro' && manualCheck) toast('Não deu pra procurar atualizações agora');
+  manualCheck = false;
+});
+
+let toastT;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2800);
+}
+
+// ===================== Dicas dos botões =====================
+function renderHints() {
+  const ps = padType === 'ps';
+  const A = ps ? ['✕', '#3b6fd8'] : ['A', '#2f9e44'];
+  const B = ps ? ['○', '#d6336c'] : ['B', '#d6336c'];
+  const M = ps ? ['Options', '#4a5678'] : ['☰', '#4a5678'];
+  const h = (k, t) => `<span class="hint"><b style="background:${k[1]}">${k[0]}</b>${t}</span>`;
+  $('hints').innerHTML = lastInput === 'pad' ? h(A, 'Abrir') + h(B, 'Voltar') + h(M, 'Opções') : '';
+}
+
+// ===================== Navegação =====================
+function setFocus(el, silent) {
+  if (focused) focused.classList.remove('focus');
+  focused = el || null;
+  if (!focused) return;
+  if (!modalOpen) returnFocus = focused;
+  if (document.body.classList.contains('pad')) focused.classList.add('focus');
+  focused.focus({ preventScroll: true });
+  focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  const i = focused.dataset.i;
+  if (i != null && focused.classList.contains('tile') && +i !== sel) { if (silent) sel = +i; select(+i, true); }
+  else if (!silent) sndMove();
+}
+function navRoot() { return !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : $('main'); }
+function navCandidates() { return [...navRoot().querySelectorAll('.nav')].filter(e => e.offsetParent !== null && !e.disabled); }
+function move(dir) {
+  const list = navCandidates();
+  if (!focused || !list.includes(focused)) return setFocus(list[0]);
+  const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of list) {
+    if (el === focused) continue;
+    const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+    const dx = bx - ax, dy = by - ay;
+    let main, side;
+    if (dir === 'right') { main = dx; side = dy; } else if (dir === 'left') { main = -dx; side = dy; }
+    else if (dir === 'down') { main = dy; side = dx; } else { main = -dy; side = dx; }
+    if (main <= 4) continue;
+    const score = main + Math.abs(side) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (best) setFocus(best);
+}
+function optionsFor(el) {
+  if (!el) return false;
+  if (el.classList.contains('tile')) return menuTile(+el.dataset.i);
+  if (el.dataset.g != null) { const it = gridItems()[+el.dataset.g]; if (it) { menuGrid(it); return true; } }
+  if (view === 'jogos' && (el === $('btnJogar') || el === $('btnMais'))) return menuTile(sel);
+  return false;
+}
+function press(btn) {
+  if (btn === 'a') { if (focused) { if (!focused.classList.contains('tile')) sndOk(); focused.click(); } return; }
+  if (btn === 'b') {
+    if (!$('dlScreen').hidden) { sndBack(); return hideDlScreen(); }
+    if (modalOpen) return closeModal();
+    if (view === 'store' && window.storeBack && storeBack()) return;
+    if (view !== 'jogos') { sndBack(); return openView('jogos'); }
+    return;
+  }
+  if (btn === 'start' || btn === 'y') {
+    if (!$('dlScreen').hidden) return;
+    if (modalOpen) return closeModal();
+    if (!optionsFor(focused) && btn === 'start') menuEnergia();
+    return;
+  }
+  if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
+    const order = ['jogos', 'apps', 'downloads'];
+    const i = Math.max(0, order.indexOf(view === 'biblioteca' || view === 'store' ? 'jogos' : view));
+    openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);
+  }
+}
+function usePad(src) {
+  src = src || 'pad';
+  if (src !== lastInput) { lastInput = src; renderHints(); }
+  if (!document.body.classList.contains('pad')) { document.body.classList.add('pad'); if (focused) focused.classList.add('focus'); }
+}
+function useMouse() {
+  if (lastInput !== 'mouse') { lastInput = 'mouse'; renderHints(); }
+  if (document.body.classList.contains('pad')) { document.body.classList.remove('pad'); if (focused) focused.classList.remove('focus'); }
+}
+let lastMouse = [0, 0];
+document.addEventListener('mousemove', e => {
+  if (Math.abs(e.screenX - lastMouse[0]) + Math.abs(e.screenY - lastMouse[1]) > 6) useMouse();
+  lastMouse = [e.screenX, e.screenY];
+});
+document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT' && !['ArrowUp', 'ArrowDown', 'Escape', 'Enter'].includes(e.key)) return;
+  const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+  if (map[e.key]) { e.preventDefault(); usePad('kb'); move(map[e.key]); }
+  else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); usePad('kb'); press('a'); }
+  else if (e.key === 'Escape' || (e.key === 'Backspace' && e.target.tagName !== 'INPUT')) { e.preventDefault(); usePad('kb'); press('b'); }
+});
+const held = {}; const REPEAT_FIRST = 380, REPEAT_NEXT = 120;
+function pollPads() {
+  const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
+  $('padIcon').hidden = pads.length === 0;
+  if (!pads.length) return;
+  const p = pads[0];
+  const t = /054c|playstation|dualsense|dualshock|wireless controller/i.test(p.id) ? 'ps' : 'xbox';
+  if (t !== padType) { padType = t; renderHints(); }
+  const b = i => p.buttons[i] && p.buttons[i].pressed;
+  const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+  const state = {
+    up: b(12) || ay < -0.55, down: b(13) || ay > 0.55, left: b(14) || ax < -0.55, right: b(15) || ax > 0.55,
+    a: b(0), b: b(1), y: b(3), start: b(9) && !b(8), lb: b(4), rb: b(5)
+  };
+  const now = performance.now();
+  for (const k in state) {
+    if (state[k]) {
+      if (!held[k]) { held[k] = { t: now + REPEAT_FIRST }; onPad(k); }
+      else if (['up', 'down', 'left', 'right'].includes(k) && now >= held[k].t) { held[k].t = now + REPEAT_NEXT; onPad(k); }
+    } else delete held[k];
+  }
+}
+function onPad(k) {
+  if (!document.hasFocus()) return;
+  usePad();
+  if (['up', 'down', 'left', 'right'].includes(k)) move(k); else press(k);
+}
+setInterval(pollPads, 33);
+window.addEventListener('gamepadconnected', () => toast('Controle conectado'));
+window.addEventListener('gamepaddisconnected', () => toast('Controle desconectado'));
+
+// ===================== Botões fixos =====================
+$('tabJogos').onclick = () => openView('jogos');
+$('tabApps').onclick = () => openView('apps');
+$('tabDl').onclick = () => openView('downloads');
+$('btnEnergia').onclick = menuEnergia;
+$('btnAjustes').onclick = menuAjustes;
+$('btnJogar').onclick = () => openTile(sel);
+$('btnMais').onclick = () => menuTile(sel);
+$('btnRescan').onclick = () => scan(true);
+$('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
+
+// ===================== Começo =====================
+(async function start() {
+  const saved = await S.getConfig();
+  if (saved) {
+    cfg = Object.assign(cfg, saved);
+    if (saved.v !== 2) { cfg.v = 2; cfg.migrated = false; cfg.pinned = []; cfg.lastPlayed = {}; }
+  }
+  if (cfg.liveBg == null) cfg.liveBg = true;
+  cfg.pinned = (cfg.pinned || []).slice(0, MAX_TILES);
+  applyWallpaper();
+  renderTiles();
+  openView('jogos');
+  setTimeout(() => $('boot').classList.add('out'), 700);
+  ST.dlList().then(l => { dls = l; renderDownloads(); });
+  S.gameInfo().then(setRunning);
+  if (!cfg.pinned.length) toast('Procurando seus jogos e apps...');
+  await scan(false);
+  setTimeout(() => S.checkUpdate(), 4000);
+})();
