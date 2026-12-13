@@ -76,7 +76,9 @@ S.onOverlayInfo(d => {
   $('played').textContent = info.played ? 'Tempo jogado: ' + fmtT(info.played) : '';
   $('bResume').textContent = info.web ? 'Voltar ao app' : 'Voltar ao jogo';
   $('bClose').textContent = info.web ? 'Fechar o app' : 'Fechar o jogo'; delete $('bClose').dataset.sure;
-  delete $('cAll').dataset.sure; $('aSub').textContent = 'Menos o StarkOS';
+  delete $('cAll').dataset.sure; $('aSub').textContent = '';
+  $('rVal').textContent = info.recording ? 'Parar gravação' : 'Gravar';
+  $('rSub').textContent = info.recording ? 'Gravando agora...' : 'Grava a tela com som';
   const dl = (info.downloads || [])[0];
   $('dVal').textContent = dl ? dl.name : 'Nenhum';
   $('dSub').textContent = dl ? (dl.state === 'pausado' ? 'Pausado' : (dl.percent || 0) + '%') + ((info.downloads || []).length > 1 ? ` · +${info.downloads.length - 1}` : '') : 'Tudo em dia';

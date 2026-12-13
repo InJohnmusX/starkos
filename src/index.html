@@ -34,7 +34,7 @@
       <button class="iconbtn nav" id="btnEnergia" aria-label="Energia">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
       </button>
-      <span class="avatar">J</span>
+      <button class="avatar nav" id="avatar" aria-label="Perfil">J</button>
     </div>
   </header>
 
@@ -64,7 +64,7 @@
   </section>
 
   <section id="viewShots" hidden>
-    <div class="gridhead"><h2>Capturas de tela</h2></div>
+    <div class="gridhead"><h2>Galeria</h2></div>
     <div id="shotGrid"></div>
   </section>
 
@@ -72,6 +72,7 @@
     <div class="storebar">
       <span class="storelogo"><img src="store-icon.png" alt="">Stark Store</span>
       <button class="stab nav" data-st="home">Descobrir</button>
+      <button class="stab nav" data-st="all">Todos os jogos</button>
       <button class="stab nav" data-st="free">Grátis para jogar</button>
       <button class="stab nav" data-st="deals">Ofertas</button>
       <button class="stab nav" data-st="apps">Apps</button>
@@ -97,7 +98,7 @@
     </div>
   </div>
 </div>
-<div id="viewer" hidden><img id="viewerImg" alt=""><div class="vhint">◀ ▶ trocar · B voltar · Start apagar</div></div>
+<div id="viewer" hidden><img id="viewerImg" alt=""><video id="viewerVid" controls hidden></video><div class="vhint">◀ ▶ trocar · A play/pausa · B voltar · Start apagar</div></div>
 <div id="toast" hidden></div>
 <script src="app.js"></script>
 <script src="store.js"></script>

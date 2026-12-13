@@ -136,6 +136,23 @@ public static class StarkHelper {
     return n;
   }
   static volatile int psBat = -1;
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
+  [StructLayout(LayoutKind.Sequential)] struct KI { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public KI ki; public long pad; }
+  static void TypeText(string t) {
+    var list = new List<INPUT>();
+    foreach (char ch in t) {
+      INPUT d = new INPUT(); d.type = 1; d.ki.scan = ch; d.ki.flags = 0x0004; list.Add(d);
+      INPUT u = new INPUT(); u.type = 1; u.ki.scan = ch; u.ki.flags = 0x0004 | 0x0002; list.Add(u);
+    }
+    if (list.Count > 0) SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+  }
+  // fecha também os programas que ficam escondidos perto do relógio
+  static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk" };
+  static void KillBackground() {
+    foreach (var n in BG) foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch {} }
+  }
 
   // estado do controle de PS no formato do Xbox
   static volatile int psButtons = 0, psLX = 0, psLY = 0, psRX = 0, psRY = 0; static long psTime = 0;
@@ -269,6 +286,10 @@ public static class StarkHelper {
     while (true) {
       try {
         if (proc.HasExited) { Taskbar(true); FullWorkArea(false); ShowCursor(); return; }
+        if (tick % 66 == 0 && stark) {
+          RECT wa = new RECT(); SPIRect(0x30, 0, ref wa, 0);
+          if (wa.b < GetSystemMetrics(1) || wa.t > 0 || wa.l > 0) FullWorkArea(true);
+        }
         if (tick % 33 == 0) {
           string mode = "windows"; try { mode = File.ReadAllText(modeF).Trim(); } catch {}
           bool alive = false; try { alive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hbF)).TotalSeconds < 12; } catch {}
@@ -284,7 +305,10 @@ public static class StarkHelper {
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
             else if (cmd == "overlay|off") overlayMode = false;
-            else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
+            else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
+            else if (cmd == "key|enter") Combo(0x0D);
+            else if (cmd == "key|back") Combo(0x08);
+            else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
             else if (cmd == "vol|get") VolStatus();
             else if (cmd.StartsWith("vol|")) { var v = Vol(); float f; if (v != null && float.TryParse(cmd.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) { Guid g0 = Guid.Empty; v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(1, f)), ref g0); v.SetMute(false, ref g0); } VolStatus(); }
             else if (cmd == "mute") { var v = Vol(); if (v != null) { bool m; v.GetMute(out m); Guid g0 = Guid.Empty; v.SetMute(!m, ref g0); } VolStatus(); }
@@ -318,7 +342,19 @@ public static class StarkHelper {
               string c = fg == IntPtr.Zero ? "" : Cls(fg);
               if (fg == IntPtr.Zero || c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") { Front(me); Out("FRONT"); }
               else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && IsWindowVisible(fg)) {
-                if (pend != null && DateTime.UtcNow < pendUntil && !done.Contains(fg.ToInt64())) { done.Add(fg.ToInt64()); pidKind[fp] = pend; MakeFull(fg, pend == "game"); }
+                if (!done.Contains(fg.ToInt64())) {
+                  done.Add(fg.ToInt64());
+                  if (pend != null && DateTime.UtcNow < pendUntil) { pidKind[fp] = pend; MakeFull(fg, pend == "game"); }
+                  else {
+                    // qualquer janela grande (Steam, apps...) ocupa a tela toda
+                    RECT r0; GetWindowRect(fg, out r0);
+                    int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
+                    if ((GetWindowLong(fg, -16) & 0x00C00000) == 0x00C00000 && (r0.r - r0.l) > sw / 2 && (r0.b - r0.t) > sh / 2) {
+                      if (IsZoomed(fg)) ShowWindow(fg, 9);
+                      ShowWindow(fg, 3);
+                    }
+                  }
+                }
                 string pn = PName(fp), ttl = Title(fg);
                 bool steamUi = pn.StartsWith("steam"), bp = ttl.Contains("Big Picture");
                 if (fg != game && (!steamUi || bp)) { game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); }
@@ -359,6 +395,10 @@ public static class StarkHelper {
             if ((pressed & 0x1000) != 0) Out("PAD|a");
             if ((pressed & 0x2000) != 0) Out("PAD|b");
             if ((pressed & 0x4000) != 0) Out("PAD|x");
+            if ((pressed & 0x8000) != 0) Out("PAD|y");
+            if ((pressed & 0x0010) != 0) Out("PAD|start");
+            if ((pressed & 0x0100) != 0) Out("PAD|lb");
+            if ((pressed & 0x0200) != 0) Out("PAD|rb");
             prevBtn = btn; Thread.Sleep(15); tick++; continue;
           }
 
@@ -442,10 +482,14 @@ function onHelper(line) {
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') showOverlay();
   else if (line === 'GUIDE') {
+    if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) { hideKbd(); return; }
     if (overlay && overlay.isVisible()) overlayAction(overlayFromGame ? 'resume' : 'hide');
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
   }
-  else if (line.startsWith('PAD|')) { if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4)); }
+  else if (line.startsWith('PAD|')) {
+    if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
+    else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
+  }
   else if (line.startsWith('VOL|') || line.startsWith('BAT|')) { if (overlay && overlay.isVisible()) overlay.webContents.send('status', line); }
   else if (line.startsWith('CLOSED|')) { sendRunning(); notice('Apps fechados', line.slice(7) + ' janela(s) fechada(s)'); }
   else if (line.startsWith('GAME|')) {
@@ -483,6 +527,51 @@ function notice(title, text, img) {
 }
 ipcMain.handle('notice', (e, t, x, i) => notice(t, x, i));
 
+// ---------- teclado na tela (escreve no jogo ou app que está na frente) ----------
+let kbdWin = null;
+function showKbd() {
+  const { screen } = require('electron');
+  const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.42);
+  if (!kbdWin || kbdWin.isDestroyed()) {
+    kbdWin = new BrowserWindow({ x: b.x, y: b.y + b.height - h, width: b.width, height: h, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+    kbdWin.setAlwaysOnTop(true, 'screen-saver');
+    kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
+  }
+  const go = () => { kbdWin.webContents.send('kbd-open'); kbdWin.showInactive(); sendCmd('overlay|on'); };
+  if (kbdWin.webContents.isLoading()) kbdWin.webContents.once('did-finish-load', go); else go();
+}
+function hideKbd() { if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide(); sendCmd('overlay|off'); }
+ipcMain.handle('kbd:type', (e, t) => sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')));
+ipcMain.handle('kbd:key', (e, k) => sendCmd('key|' + k));
+ipcMain.handle('kbd:close', () => hideKbd());
+ipcMain.handle('kbd:open', () => showKbd());
+
+// ---------- gravar vídeo da tela ----------
+let recWin = null, recFile = null, recStream = null;
+function toggleRec() {
+  if (recFile) { recWin && recWin.webContents.send('rec-stop'); return; }
+  const { screen, desktopCapturer } = require('electron');
+  desktopCapturer.getSources({ types: ['screen'] }).then(src => {
+    if (!src[0]) return;
+    fs.mkdirSync(shotsDir(), { recursive: true });
+    const n = new Date(), p2 = x => String(x).padStart(2, '0');
+    recFile = path.join(shotsDir(), `StarkOS ${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())} ${p2(n.getHours())}-${p2(n.getMinutes())}-${p2(n.getSeconds())}.webm`);
+    recStream = fs.createWriteStream(recFile);
+    recWin = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
+    recWin.loadFile(path.join(__dirname, 'src', 'recorder.html'));
+    recWin.webContents.once('did-finish-load', () => recWin.webContents.send('rec-start', src[0].id));
+    notice('Gravando a tela', 'Botão do meio > Parar gravação pra terminar');
+  });
+}
+ipcMain.on('rec:chunk', (e, buf) => { if (recStream) recStream.write(Buffer.from(buf)); });
+ipcMain.on('rec:end', () => {
+  if (recStream) recStream.end();
+  const f = recFile; recFile = null; recStream = null;
+  if (recWin && !recWin.isDestroyed()) recWin.destroy(); recWin = null;
+  if (f) notice('Vídeo salvo', 'Veja no app Galeria');
+});
+ipcMain.on('rec:error', (e, m) => { log('gravação: ' + m); if (recStream) recStream.end(); recFile = null; recStream = null; if (recWin && !recWin.isDestroyed()) recWin.destroy(); recWin = null; notice('Não deu pra gravar', String(m).slice(0, 80)); });
+
 // ---------- captura de tela ----------
 const shotsDir = () => path.join(app.getPath('pictures'), 'StarkOS');
 async function screenshot() {
@@ -500,7 +589,7 @@ async function screenshot() {
   } catch (e) { log('captura: ' + e); }
 }
 ipcMain.handle('shots:list', () => {
-  try { return fs.readdirSync(shotsDir()).filter(f => /\.png$/i.test(f)).map(f => path.join(shotsDir(), f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs).slice(0, 200).map(f => pathToFileURL(f).href); } catch (e) { return []; }
+  try { return fs.readdirSync(shotsDir()).filter(f => /\.(png|webm|mp4)$/i.test(f)).map(f => path.join(shotsDir(), f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs).slice(0, 200).map(f => pathToFileURL(f).href); } catch (e) { return []; }
 });
 ipcMain.handle('shots:delete', (e, url) => { try { fs.unlinkSync(require('url').fileURLToPath(url)); } catch (er) {} return true; });
 
@@ -516,9 +605,10 @@ ipcMain.handle('playtime', () => playtime);
 // ---------- perfil ----------
 function profilePhoto() { const c = readJson(cfgFile(), {}); return c && c.photo ? c.photo : null; }
 ipcMain.handle('profile:pick', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Escolher foto do perfil', properties: ['openFile'], filters: [{ name: 'Fotos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp'] }] });
+  const r = await dialog.showOpenDialog(win, { title: 'Escolher foto do perfil', properties: ['openFile'], filters: [{ name: 'Fotos e vídeos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'mp4', 'webm'] }] });
   bringToFront();
   if (r.canceled || !r.filePaths[0]) return null;
+  for (const f of fs.readdirSync(ud())) if (/^perfil\./.test(f)) try { fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   const dst = path.join(ud(), 'perfil' + path.extname(r.filePaths[0]).toLowerCase());
   fs.copyFileSync(r.filePaths[0], dst);
   return pathToFileURL(dst).href + '?v=' + Date.now();
@@ -553,7 +643,7 @@ let overlayFromGame = false;
 async function centerInfo() {
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto() };
+  return { ...g, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
 }
 async function showOverlay() {
   if (!overlay) createOverlay();
@@ -573,6 +663,8 @@ function overlayAction(a) {
   if (a === 'rest') { setTimeout(() => sendCmd('sleepscreen'), 500); return; }
   if (a === 'bt') { shell.openExternal('ms-settings:bluetooth'); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
+  if (a === 'kbd') { if (overlayFromGame) sendCmd('resume'); setTimeout(showKbd, 300); return; }
+  if (a === 'rec') { toggleRec(); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'downloads') { goStark(); win && win.webContents.send('open-view', 'downloads'); return; }
   const g = gameInfo();
   if (g.web) {
@@ -734,6 +826,7 @@ async function scanAll() {
   const norm = n => String(n).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
   const seen = new Set(games.map(g => norm(g.name)));
   ['Microsoft Edge', 'Explorador de Arquivos', 'File Explorer', 'Arquivos'].forEach(n => seen.add(norm(n)));
+  const seenTarget = new Set();
   const similar = k => k.length >= 6 && games.some(g => { const n = norm(g.name); return n.length >= 6 && (n.startsWith(k) || k.startsWith(n)); });
 
   const info = await shortcutInfo([...sc.map(x => x.file), ...fixedItems().map(f => f.iconPath), ...games.map(g => g.iconPath)]);
@@ -761,6 +854,8 @@ async function scanAll() {
     if (games.some(g => g.iconPath && target && g.iconPath.toLowerCase() === target.toLowerCase())) continue;
     if (GAME_PATH.test(target)) isGame = true;
     if (isGame && similar(key)) continue;
+    if (target && seenTarget.has(target.toLowerCase())) continue;
+    if (target) seenTarget.add(target.toLowerCase());
     if (!isGame && SYS_PATH.test(target) && !SYS_OK.test(s.name)) continue;
     seen.add(key);
     const item = { id: 'lnk:' + key, name: s.name, kind: isGame ? 'game' : 'app', launch: { type: 'path', value: s.file }, iconPath: s.file, target };
@@ -878,6 +973,17 @@ async function shortcutInfo(paths) {
 // ===================== Comunicação com a tela =====================
 ipcMain.handle('config:get', () => readJson(cfgFile(), null));
 ipcMain.handle('config:set', (e, c) => { writeJson(cfgFile(), c); return true; });
+let libT = null;
+function watchLib() {
+  const env = process.env;
+  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), ...steamLibs];
+  for (const d of dirs) {
+    try { fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
+      if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
+      clearTimeout(libT); libT = setTimeout(() => win && win.webContents.send('lib-changed'), 3000);
+    }); } catch (e) {}
+  }
+}
 ipcMain.handle('scan', async () => { try { return await scanAll(); } catch (e) { log('procura: ' + e); return { games: [], apps: [], fixed: [] }; } });
 ipcMain.handle('version', () => app.getVersion());
 
@@ -941,8 +1047,10 @@ ipcMain.handle('uninstall', async (e, item) => {
 });
 ipcMain.handle('uninstall:done', () => goStark());
 
-ipcMain.handle('autostart:get', () => app.getLoginItemSettings().openAtLogin);
-ipcMain.handle('autostart:set', (e, on) => { app.setLoginItemSettings({ openAtLogin: !!on }); return !!on; });
+function getAuto() { const c = readJson(cfgFile(), {}) || {}; return c.autostart !== false; }
+function applyAuto() { if (app.isPackaged) try { app.setLoginItemSettings({ openAtLogin: getAuto() }); } catch (e) {} }
+ipcMain.handle('autostart:get', () => getAuto());
+ipcMain.handle('autostart:set', (e, on) => { const c = readJson(cfgFile(), {}) || {}; c.autostart = !!on; writeJson(cfgFile(), c); applyAuto(); return !!on; });
 
 // Papel de parede: escolher foto ou vídeo
 ipcMain.handle('wallpaper:pick', async () => {
@@ -1080,9 +1188,25 @@ ipcMain.handle('store:get', async (e, what, arg) => {
       for (const id of FREE_FALLBACK) { try { const d = (await getJson(`${STEAM}/api/appdetails?appids=${id}&cc=br&l=portuguese&filters=basic`))[id]; if (d && d.success) out.push(steamItem(id, d.data.name, 0)); } catch (er) {} }
       return out;
     }
-    if (what === 'search') {
-      const j = await getJson(`${STEAM}/api/storesearch/?term=${encodeURIComponent(arg)}&l=portuguese&cc=br`, 120000);
-      return (j.items || []).filter(x => x.type === 'app' || !x.type).map(x => steamItem(x.id, x.name, x.price ? x.price.final : 0));
+    if (what === 'search' || what === 'browse') {
+      const o = typeof arg === 'object' ? arg : { term: arg, start: 0 };
+      const q = `${STEAM}/search/results/?infinite=1&json=1&count=50&start=${o.start || 0}&category1=998&cc=br&l=portuguese` + (o.term ? '&term=' + encodeURIComponent(o.term) : '&filter=topsellers') + (o.free ? '&maxprice=free' : '') + (o.deals ? '&specials=1' : '');
+      const j = await getJson(q, 300000);
+      const html = String(j.results_html || ''), out = [];
+      const re = /data-ds-appid="(\d+)"[\s\S]*?<span class="title">([^<]*)<\/span>([\s\S]*?)<\/a>/g;
+      let m;
+      while ((m = re.exec(html))) {
+        const block = m[3];
+        const fin = (block.match(/discount_final_price[^>]*>([^<]+)</) || [])[1];
+        const orig = (block.match(/discount_original_price[^>]*>([^<]+)</) || [])[1];
+        const pct = (block.match(/discount_pct[^>]*>-?(\d+)%/) || [])[1];
+        const free = !fin && /(gr[aá]tis|free|gratuito)/i.test(block);
+        const it = steamItem(m[1], m[2].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"'), free ? 0 : null);
+        it.price = free ? 0 : (fin ? fin.trim() : '');
+        if (pct && orig) { it.discount = +pct; it.old = orig.trim(); }
+        out.push(it);
+      }
+      return { items: out, total: j.total_count || out.length };
     }
     if (what === 'app') {
       const j = await getJson(`${STEAM}/api/appdetails?appids=${arg}&cc=br&l=portuguese`);
@@ -1128,7 +1252,7 @@ function wingetSearch(term) {
 
 // ===================== Downloads =====================
 const downloads = new Map();
-const pub = d => { const o = Object.assign({}, d); delete o.proc; return o; };
+const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
 function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido').map(pub)); }
 function dlDone(d) {
@@ -1166,6 +1290,25 @@ async function dirSize(p) {
   }
   return t;
 }
+let netBase = null;
+function netBytes() { return new Promise(r => exec('netstat -e', { windowsHide: true, timeout: 4000 }, (e, so) => { const m = String(so).match(/(\d[\d.,]*)\s+(\d[\d.,]*)\s*\r?\n/); r(m ? Number(m[1].replace(/[.,]/g, '')) : null); })); }
+function steamLog(appid) {
+  try {
+    const root = path.dirname(steamLibs[0] || '');
+    const f = path.join(root, 'logs', 'content_log.txt');
+    const st = fs.statSync(f), len = Math.min(st.size, 200000), fd = fs.openSync(f, 'r'), b = Buffer.alloc(len);
+    fs.readSync(fd, b, 0, len, st.size - len); fs.closeSync(fd);
+    const lines = b.toString('utf8').split(/\r?\n/).filter(l => l.includes('AppID ' + appid + ' '));
+    let last = null, paused = false;
+    for (const l of lines) {
+      const m = l.match(/download (\d+)\/(\d+)/);
+      if (m) last = { done: +m[1], total: +m[2], line: l };
+      if (/Suspended|canceled/i.test(l)) paused = true;
+      if (/update changed : Running Update/i.test(l) || /update started/i.test(l)) paused = false;
+    }
+    return last ? Object.assign(last, { paused }) : null;
+  } catch (e) { return null; }
+}
 let steamBusy = false;
 setInterval(async () => {
   if (steamBusy) return; steamBusy = true;
@@ -1175,14 +1318,20 @@ setInterval(async () => {
     if (d.kind !== 'steam' || d.state === 'concluido') continue;
     const m = readManifest(d.appid);
     if (!m) { if (d.state === 'aguardando' && Date.now() - d.started > 20 * 60000) { downloads.delete(d.id); changed = true; } continue; }
-    let folder = 0;
-    for (const lib of steamLibs) { const p = path.join(lib, 'downloading', String(d.appid)); if (fs.existsSync(p)) { folder = await dirSize(p); break; } }
-    const now = Date.now(), total = m.total + m.stTotal, done = Math.min(total || Infinity, Math.max(m.done + m.stDone, folder));
+    const now = Date.now();
+    const lg = steamLog(d.appid), nb = await netBytes();
+    const total = m.total || (lg && lg.total) || 0;
+    const base = Math.max(m.done, lg ? lg.done : 0);
+    if (!d.base || base > d.base.done || (lg && lg.line !== d.base.line)) d.base = { done: base, net: nb, line: lg && lg.line };
+    let done = base;
+    if (lg && lg.paused) d.state = 'pausado';
+    else { if (nb != null && d.base.net != null) done = Math.min(total || Infinity, d.base.done + Math.max(0, nb - d.base.net)); if (d.state === 'pausado') d.state = 'baixando'; }
+    if (now - (d.logT || 0) > 60000) { d.logT = now; log(`steam ${d.appid}: flags ${m.flags} manifest ${m.done}/${m.total} log ${lg ? lg.done + '/' + lg.total : '-'} mostrando ${Math.round(done)}`); }
     if (d.lastT) d.speed = Math.max(0, (done - d.done) / ((now - d.lastT) / 1000));
     d.lastT = now; d.done = done; d.total = total;
     d.percent = total ? Math.min(100, Math.floor(done / total * 100)) : 0;
     if ((m.flags & 4) && !(m.flags & 2) && !(m.flags & 1024) && (!total || done >= total)) { dlDone(d); continue; }
-    d.state = (m.flags & 1024) || total ? 'baixando' : 'aguardando';
+    if (d.state !== 'pausado') d.state = (m.flags & 1024) || total ? 'baixando' : 'aguardando';
     changed = true;
   }
   } catch (e) {}
@@ -1277,14 +1426,14 @@ ipcMain.handle('update:install', () => { quitting = true; setMode('windows'); au
 app.whenReady().then(() => {
   if (!gotLock) return;
   log('StarkOS ' + app.getVersion() + ' abrindo');
-  if (!readJson(cfgFile(), null) && app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
+  applyAuto();
 
   exec('reg add HKCU\\Software\\Microsoft\\GameBar /v UseNexusForGameBarEnabled /t REG_DWORD /d 0 /f', { windowsHide: true });
   setMode('starkos');
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
   playtime = readJson(playFile(), {});
-  steamGames().catch(() => {});
+  steamGames().catch(() => {}).then(watchLib);
   createWin();
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); });
   globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });

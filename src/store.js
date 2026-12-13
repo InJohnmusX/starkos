@@ -39,8 +39,9 @@ async function showStore(page, arg, fromTab, focusKey) {
   sPage = page; storeTabs();
   SB().scrollTop = 0;
   if (page === 'home') await pageHome();
-  else if (page === 'free') await pageList('free', 'Grátis para jogar');
-  else if (page === 'deals') await pageList('deals', 'Ofertas');
+  else if (page === 'all') await pageBrowse({}, 'Todos os jogos da Steam');
+  else if (page === 'free') await pageBrowse({ free: 1 }, 'Grátis para jogar');
+  else if (page === 'deals') await pageBrowse({ deals: 1 }, 'Ofertas');
   else if (page === 'apps') await pageApps();
   else if (page === 'search') pageSearch();
   else if (page === 'game') await pageGame(arg);
@@ -111,6 +112,33 @@ async function pageHome() {
   };
   paint();
   sHeroT = setInterval(() => { hi++; paint(); }, 8000);
+}
+// lista completa, carregando mais conforme o jogador desce
+let sBrowse = null;
+async function pageBrowse(opts, title) {
+  loading();
+  sBrowse = { opts, start: 0, items: [], total: 0, title };
+  const r = await ST.get('browse', Object.assign({ start: 0 }, opts));
+  if (!r) return offline();
+  sBrowse.items = r.items; sBrowse.total = r.total; sBrowse.start = r.items.length;
+  SB().innerHTML = `<h3 class="srowt">${esc(title)} <small class="muted">${r.total.toLocaleString('pt-BR')} jogos</small></h3><div class="sgrid" id="sAll">${r.items.map(card).join('')}</div><div class="smore"><button class="pill nav" id="sMore" data-key="more">Carregar mais</button></div>`;
+  bindCards(SB());
+  $('sMore').onclick = moreBrowse;
+  $('sMore').hidden = sBrowse.start >= sBrowse.total;
+}
+async function moreBrowse() {
+  const b = sBrowse; if (!b) return;
+  sndOk(); $('sMore').textContent = 'Carregando...';
+  const r = await ST.get('browse', Object.assign({ start: b.start }, b.opts));
+  if (!r || !r.items.length) { $('sMore').hidden = true; return; }
+  b.start += r.items.length;
+  const box = $('sAll'), tmp = document.createElement('div');
+  tmp.innerHTML = r.items.map(card).join('');
+  const first = tmp.firstElementChild;
+  while (tmp.firstChild) box.appendChild(tmp.firstChild);
+  bindCards(box);
+  $('sMore').textContent = 'Carregar mais'; $('sMore').hidden = b.start >= b.total;
+  if (first) setFocus(first, true);
 }
 async function pageList(kind, title) {
   loading();
@@ -246,9 +274,10 @@ async function doSearch(silent) {
     box.querySelectorAll('.sapp').forEach(b => { const a = r.find(x => x.id === b.dataset.appid); b.onclick = () => appClick(a); });
     appStates();
   } else {
-    const r = await ST.get('search', term);
-    if (!r || !r.length) { box.innerHTML = '<p class="muted">Nada encontrado.</p>'; return; }
-    box.innerHTML = `<div class="sgrid two">${r.map(card).join('')}</div>`;
+    const res = await ST.get('search', { term, start: 0 });
+    const r = res && res.items;
+    if (!r || !r.length) { box.innerHTML = `<p class="muted">Nada encontrado na Steam.${/minecraft/i.test(term) ? ' O Minecraft normal não é vendido na Steam: instale o "Minecraft Launcher" em Apps.' : ''}</p>`; return; }
+    box.innerHTML = `${/minecraft/i.test(term) ? '<p class="muted">O Minecraft normal não é vendido na Steam: instale o "Minecraft Launcher" na aba Apps.</p>' : ''}<div class="sgrid two">${r.map(card).join('')}</div>`;
     bindCards(box);
   }
 }

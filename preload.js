@@ -35,7 +35,17 @@ contextBridge.exposeInMainWorld('stark', {
   playtime: () => call('playtime'),
   pickPhoto: () => call('profile:pick'),
   closeAll: () => call('closeall'),
-  notice: (t, x, i) => call('notice', t, x, i)
+  notice: (t, x, i) => call('notice', t, x, i),
+  onLibChanged: fn => ipcRenderer.on('lib-changed', () => fn()),
+  kbdType: t => call('kbd:type', t),
+  kbdKey: k => call('kbd:key', k),
+  kbdClose: () => call('kbd:close'),
+  onKbdOpen: fn => ipcRenderer.on('kbd-open', () => fn()),
+  onRecStart: fn => ipcRenderer.on('rec-start', (e, id) => fn(id)),
+  onRecStop: fn => ipcRenderer.on('rec-stop', () => fn()),
+  recChunk: b => ipcRenderer.send('rec:chunk', b),
+  recEnd: () => ipcRenderer.send('rec:end'),
+  recError: m => ipcRenderer.send('rec:error', m)
 });
 
 // Avisa que a tela está respondendo (se travar, a barra do Windows volta sozinha)

@@ -6,6 +6,7 @@ const COLORS = ['#7b3fe4', '#0f7bdc', '#e09b1a', '#c0392b', '#1f8a5b', '#d6336c'
 const colorOf = name => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const MAX_TILES = 10;
+const GALERIA = { id: 'galeria', name: 'Galeria', kind: 'app', launch: { type: 'internal', value: 'galeria' }, art: 'galeria-icon.png' };
 const YOUTUBE = { id: 'web:youtube', name: 'YouTube', kind: 'app', launch: { type: 'webapp', value: 'youtube' }, iconUrl: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=256' };
 
 let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true };
@@ -66,13 +67,14 @@ function applyWallpaper() {
 }
 let liveStream = null, liveBusy = false;
 async function startLive() {
-  if (liveBusy || liveStream || !cfg.liveBg || !running.game || !document.hasFocus()) return;
+  if (liveBusy || liveStream || !running.game) return;
   liveBusy = true;
   try {
     const id = await ST.liveSource();
-    if (id && running.game && document.hasFocus()) {
+    if (id && running.game) {
       liveStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } } });
-      const v = $('live'); v.srcObject = liveStream; v.hidden = false;
+      const v = $('live'); v.srcObject = liveStream; v.hidden = false; v.play().catch(() => {});
+      liveStream.getVideoTracks()[0].onended = () => { stopLive(); };
       document.body.classList.add('islive');
     }
   } catch (e) { stopLive(); }
@@ -84,12 +86,13 @@ function stopLive() {
   const v = $('live'); v.srcObject = null; v.hidden = true;
   document.body.classList.remove('islive');
 }
-window.addEventListener('focus', () => startLive());
-window.addEventListener('blur', () => stopLive());
+// se a imagem do jogo cair (janela do jogo mudou, etc.), volta sozinha
+setInterval(() => { if (running.game && !liveStream) startLive(); }, 3000);
+window.addEventListener('focus', () => { const v = $('live'); if (liveStream) v.play().catch(() => {}); else startLive(); });
 
 function applyPhoto() {
-  const a = document.querySelector('.avatar');
-  a.innerHTML = cfg.photo ? `<img src="${esc(cfg.photo)}" alt="">` : 'J';
+  const a = $('avatar'), u = cfg.photo;
+  a.innerHTML = !u ? 'J' : /\.(mp4|webm)(\?|$)/i.test(u) ? `<video src="${esc(u)}" autoplay loop muted playsinline></video>` : `<img src="${esc(u)}" alt="">`;
 }
 
 // ===================== Ícones (cheios no bloco) =====================
@@ -282,7 +285,7 @@ function openView(v) {
 async function scan(showToast) {
   if (showToast) toast('Procurando jogos e apps...');
   const r = await S.scan();
-  r.apps = [YOUTUBE, ...r.apps.filter(a => a.id !== YOUTUBE.id)];
+  r.apps = [GALERIA, YOUTUBE, ...r.apps.filter(a => a.id !== YOUTUBE.id && a.id !== GALERIA.id)];
   lib = r;
   const all = [...r.games, ...r.apps];
   cfg.pinned = cfg.pinned.map(p => { const f = all.find(a => a.id === p.id); return f ? Object.assign({}, f, { fixo: !!p.fixo }, p.id === YOUTUBE.id ? { icon: p.icon } : {}) : p; });
@@ -308,6 +311,7 @@ async function launch(it) {
   if (!it) return;
   sndOk();
   if (running.game && running.id === it.id) { await S.resumeGame(); return; }
+  if (it.launch && it.launch.type === 'internal') { cfg.lastPlayed[it.id] = Date.now(); pinFront(it); save(); renderTiles(); openView('capturas'); return; }
   toast('Abrindo ' + it.name + '...');
   cfg.lastPlayed[it.id] = Date.now();
   pinFront(it);
@@ -361,7 +365,7 @@ function menuEnergia() {
   ]);
 }
 
-const FIXED = ['edge', 'explorer', YOUTUBE.id];
+const FIXED = ['edge', 'explorer', YOUTUBE.id, GALERIA.id];
 function menuTile(i) {
   const x = tiles()[i];
   if (!x || x.type !== 'item') return false; // Stark Store e Biblioteca não saem do lugar
@@ -409,7 +413,7 @@ function vigiarRemocao(it) {
   let n = 0;
   const t = setInterval(async () => {
     n++;
-    const r = await S.scan(); r.apps = [YOUTUBE, ...r.apps]; lib = r;
+    const r = await S.scan(); r.apps = [GALERIA, YOUTUBE, ...r.apps]; lib = r;
     if (![...r.games, ...r.apps].some(x => x.id === it.id)) {
       clearInterval(t);
       cfg.pinned = cfg.pinned.filter(p => p.id !== it.id);
@@ -426,20 +430,24 @@ async function menuAjustes() {
   const btns = [
     { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
     { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
-    { label: 'Jogo ao vivo no fundo: ' + (cfg.liveBg ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.liveBg = !cfg.liveBg; save(); if (!cfg.liveBg) stopLive(); menuAjustes(); } },
-    { label: 'Papel de parede: escolher foto ou vídeo', fn: async () => {
+    { label: 'Papel de parede', fn: async () => {
       const r = await S.pickWallpaper();
       if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); }
     } }
   ];
   if (cfg.wallpaper) btns.push({ label: 'Tirar o papel de parede', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); } });
   if ((cfg.hidden || []).length) btns.push({ label: 'Mostrar apps e jogos escondidos', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); } });
-  btns.push({ label: 'Foto do perfil', fn: async () => { const u = await S.pickPhoto(); if (u) { cfg.photo = u; save(); applyPhoto(); toast('Foto trocada'); } } });
-  btns.push({ label: 'Capturas de tela', fn: () => openView('capturas') });
-  btns.push({ label: 'Fechar todos os apps abertos', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando os apps...'); }, 'Só o StarkOS fica aberto. Coisas não salvas podem ser perdidas.') });
+  btns.push({ label: 'Fechar todos os apps abertos', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando tudo...'); }, 'Coisas que não foram salvas podem ser perdidas.') });
   btns.push({ label: 'Verificar atualizações', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } });
   btns.push({ label: 'Voltar' });
-  modal('Ajustes', `StarkOS versão ${ver}\nBotão do meio do controle (Xbox ou PS): central de controle. No teclado: Ctrl + Alt + S.`, btns);
+  modal('Ajustes', `StarkOS versão ${ver}`, btns);
+}
+function menuPerfil() {
+  modal('Perfil', '', [
+    { label: 'Mudar foto de perfil', fn: async () => { const u = await S.pickPhoto(); if (u) { cfg.photo = u; save(); applyPhoto(); toast('Foto trocada'); } } },
+    ...(cfg.photo ? [{ label: 'Tirar a foto', fn: () => { cfg.photo = null; save(); applyPhoto(); } }] : []),
+    { label: 'Voltar' }
+  ]);
 }
 
 // Menu do botão do meio (com o StarkOS na frente)
@@ -463,6 +471,8 @@ function setRunning(info) {
 }
 S.onOverlay(info => menuJogo(info));
 S.onRunning(info => setRunning(info));
+let libBusy = false;
+S.onLibChanged(async () => { if (libBusy) return; libBusy = true; await scan(false); libBusy = false; });
 S.onOpenView(v => { if (modalOpen) closeModal(true); openView(v); });
 
 // ===================== Capturas de tela =====================
@@ -470,12 +480,18 @@ let shots = [], shotIdx = -1;
 async function renderShots() {
   shots = await S.shots();
   const g = $('shotGrid');
-  g.innerHTML = shots.length ? shots.map((u, i) => `<button class="shot nav" data-s="${i}"><img src="${esc(u)}" alt=""></button>`).join('') : '<p class="muted">Nenhuma captura ainda. Aperte o botão do meio do controle e escolha "Captura de tela".</p>';
+  const isVid = u => /\.(webm|mp4)$/i.test(u);
+  g.innerHTML = shots.length ? shots.map((u, i) => `<button class="shot nav" data-s="${i}">${isVid(u) ? `<video src="${esc(u)}" muted preload="metadata"></video><span class="play">▶</span>` : `<img src="${esc(u)}" alt="">`}</button>`).join('') : '<p class="muted">Nada aqui ainda. Aperte o botão do meio do controle e escolha "Captura de tela" ou "Gravar vídeo".</p>';
   g.querySelectorAll('.shot').forEach(b => b.onclick = () => openShot(+b.dataset.s));
   setFocus(g.querySelector('.nav'), true);
 }
-function openShot(i) { shotIdx = i; $('viewer').hidden = false; $('viewerImg').src = shots[i]; modalOpen = true; sndOk(); }
-function closeShot() { $('viewer').hidden = true; modalOpen = false; shotIdx = -1; restoreFocus(); }
+function showShot(i) {
+  const u = shots[i], v = $('viewerVid'), im = $('viewerImg');
+  if (/\.(webm|mp4)$/i.test(u)) { im.hidden = true; v.hidden = false; v.src = u; v.play().catch(() => {}); }
+  else { v.pause(); v.hidden = true; im.hidden = false; im.src = u; }
+}
+function openShot(i) { shotIdx = i; $('viewer').hidden = false; showShot(i); modalOpen = true; sndOk(); }
+function closeShot() { $('viewerVid').pause(); $('viewer').hidden = true; modalOpen = false; shotIdx = -1; restoreFocus(); }
 
 // ===================== Downloads =====================
 const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : (b / 1048576).toFixed(0) + ' MB';
@@ -625,8 +641,9 @@ function optionsFor(el) {
 function press(btn) {
   if (shotIdx >= 0) {
     if (btn === 'b') { sndBack(); return closeShot(); }
-    if (btn === 'left' || btn === 'right') { const n = shotIdx + (btn === 'right' ? 1 : -1); if (n >= 0 && n < shots.length) { shotIdx = n; $('viewerImg').src = shots[n]; sndMove(); } return; }
-    if (btn === 'start' || btn === 'y') { const u = shots[shotIdx]; closeShot(); confirmar('Apagar esta captura?', async () => { await S.deleteShot(u); renderShots(); }); }
+    if (btn === 'left' || btn === 'right') { const n = shotIdx + (btn === 'right' ? 1 : -1); if (n >= 0 && n < shots.length) { shotIdx = n; showShot(n); sndMove(); } return; }
+    if (btn === 'a') { const v = $('viewerVid'); if (!v.hidden) { if (v.paused) v.play(); else v.pause(); } return; }
+    if (btn === 'start' || btn === 'y') { const u = shots[shotIdx]; closeShot(); confirmar('Apagar?', async () => { await S.deleteShot(u); renderShots(); }); }
     return;
   }
   if (btn === 'a') { if (focused) { if (!focused.classList.contains('tile')) sndOk(); focused.click(); } return; }
@@ -709,6 +726,7 @@ $('tabApps').onclick = () => openView('apps');
 $('tabDl').onclick = () => openView('downloads');
 $('btnEnergia').onclick = menuEnergia;
 $('btnAjustes').onclick = menuAjustes;
+$('avatar').onclick = menuPerfil;
 $('btnJogar').onclick = () => openTile(sel);
 $('btnMais').onclick = () => menuTile(sel);
 $('btnRescan').onclick = () => scan(true);

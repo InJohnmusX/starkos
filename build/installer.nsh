@@ -17,5 +17,8 @@
   System::Call 'user32::FindWindow(t "Shell_TrayWnd", p 0) p.r0'
   System::Call 'user32::ShowWindow(p r0, i 5)'
   System::Call 'user32::SystemParametersInfo(i 0x57, i 0, p 0, i 0)'
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.StarkOS"
+  ; só tira o "abrir ao ligar o PC" quando desinstala de verdade (não na atualização)
+  ${ifNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.StarkOS"
+  ${endIf}
 !macroend
