@@ -5,7 +5,7 @@ const ST = window.starkStore;
 const COLORS = ['#7b3fe4', '#0f7bdc', '#e09b1a', '#c0392b', '#1f8a5b', '#d6336c', '#24345e', '#5c3bd1', '#0b8f9a', '#b8572a'];
 const colorOf = name => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const MAX_TILES = 7;
+const MAX_TILES = 10;
 const YOUTUBE = { id: 'web:youtube', name: 'YouTube', kind: 'app', launch: { type: 'webapp', value: 'youtube' }, iconUrl: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=256' };
 
 let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true };
@@ -18,6 +18,8 @@ let modalOpen = false;
 let running = { game: false };
 let lastInput = 'mouse';
 let dls = [];
+let playtime = {};
+const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 
 const save = () => S.setConfig(cfg);
 
@@ -84,6 +86,11 @@ function stopLive() {
 }
 window.addEventListener('focus', () => startLive());
 window.addEventListener('blur', () => stopLive());
+
+function applyPhoto() {
+  const a = document.querySelector('.avatar');
+  a.innerHTML = cfg.photo ? `<img src="${esc(cfg.photo)}" alt="">` : 'J';
+}
 
 // ===================== Ícones (cheios no bloco) =====================
 const bgCache = {}, iconCache = {};
@@ -154,7 +161,7 @@ function renderTiles() {
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
     if (x.type === 'lib') return `<button class="${c} lib" data-i="${i}" aria-label="Biblioteca">${LIB_SVG}</button>`;
     const isRun = running.game && running.id === x.it.id;
-    return `<button class="${c}${isRun ? ' running' : ''}" data-i="${i}" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
+    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
   }).join('');
   t.querySelectorAll('.tile').forEach(b => {
     const i = +b.dataset.i, x = list[i];
@@ -196,7 +203,8 @@ function renderHero() {
   $('heroName').textContent = it.name;
   const last = cfg.lastPlayed[it.id];
   const isRun = running.game && running.id === it.id;
-  $('heroSub').textContent = isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir');
+  const pt = playtime[it.id] ? ' · Tempo jogado: ' + fmtT(playtime[it.id]) : '';
+  $('heroSub').textContent = (isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir')) + (it.kind === 'game' ? pt : '');
   $('btnJogar').textContent = isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir';
   $('bgcircle').style.background = bgCache[it.icon] || colorOf(it.name);
 }
@@ -206,9 +214,29 @@ function quando(ts) {
   return d.toDateString() === hoje.toDateString() ? 'hoje, ' + hora : d.toLocaleDateString('pt-BR') + ', ' + hora;
 }
 // coloca na frente (os mais recentes primeiro) e mantém no máximo 7
+// os fixados ficam sempre na frente e nunca saem; os outros: o mais recente primeiro
 function pinFront(it) {
-  cfg.pinned = [Object.assign({}, it), ...cfg.pinned.filter(p => p.id !== it.id)].slice(0, MAX_TILES);
-  sel = 1;
+  const ex = cfg.pinned.find(p => p.id === it.id);
+  if (ex && ex.fixo) { sel = cfg.pinned.indexOf(ex) + 1; return; }
+  const fixed = cfg.pinned.filter(p => p.fixo), rest = cfg.pinned.filter(p => !p.fixo && p.id !== it.id);
+  cfg.pinned = [...fixed, ...[Object.assign({}, it, { fixo: false }), ...rest].slice(0, Math.max(0, MAX_TILES - fixed.length))];
+  sel = fixed.length + 1;
+}
+function toggleFix(it) {
+  const p = cfg.pinned.find(x => x.id === it.id);
+  if (p && p.fixo) { p.fixo = false; toast(it.name + ' não está mais fixado'); }
+  else {
+    const fixed = cfg.pinned.filter(x => x.fixo);
+    if (fixed.length >= MAX_TILES) { toast('Já tem ' + MAX_TILES + ' blocos fixados'); return; }
+    const item = Object.assign({}, p || it, { fixo: true });
+    const rest = cfg.pinned.filter(x => !x.fixo && x.id !== it.id);
+    cfg.pinned = [...fixed, item, ...rest].slice(0, MAX_TILES);
+    toast(it.name + ' foi fixado na tela inicial');
+  }
+  const order = [...cfg.pinned.filter(x => x.fixo), ...cfg.pinned.filter(x => !x.fixo)];
+  cfg.pinned = order;
+  sel = Math.max(1, cfg.pinned.findIndex(x => x.id === it.id) + 1);
+  save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
 }
 
 // ===================== Biblioteca e Apps =====================
@@ -240,11 +268,13 @@ function openView(v) {
   $('viewJogos').hidden = v !== 'jogos';
   $('viewGrid').hidden = !(v === 'apps' || v === 'biblioteca');
   $('viewDownloads').hidden = v !== 'downloads';
+  $('viewShots').hidden = v !== 'capturas';
   $('viewStore').hidden = v !== 'store';
   document.body.classList.toggle('instore', v === 'store');
   if (v === 'jogos') setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
   else if (v === 'downloads') { renderDownloads(); setFocus($('dlList').querySelector('.nav') || $('btnDlClear'), true); }
   else if (v === 'store') { if (window.storeEnter) storeEnter(); }
+  else if (v === 'capturas') renderShots();
   else { renderGrid(); setFocus($('grid').querySelector('.card') || $('btnRescan'), true); }
   renderHints();
 }
@@ -255,7 +285,7 @@ async function scan(showToast) {
   r.apps = [YOUTUBE, ...r.apps.filter(a => a.id !== YOUTUBE.id)];
   lib = r;
   const all = [...r.games, ...r.apps];
-  cfg.pinned = cfg.pinned.map(p => { const f = all.find(a => a.id === p.id); return f ? Object.assign({}, f, p.id === YOUTUBE.id ? { icon: p.icon } : {}) : p; });
+  cfg.pinned = cfg.pinned.map(p => { const f = all.find(a => a.id === p.id); return f ? Object.assign({}, f, { fixo: !!p.fixo }, p.id === YOUTUBE.id ? { icon: p.icon } : {}) : p; });
   if (!cfg.migrated) {
     const keep = cfg.pinned.filter(p => all.some(a => a.id === p.id && a.kind === 'game'));
     const games = r.games.filter(g => !keep.some(k => k.id === g.id)).slice(0, Math.max(0, 4 - keep.length));
@@ -335,12 +365,12 @@ const FIXED = ['edge', 'explorer', YOUTUBE.id];
 function menuTile(i) {
   const x = tiles()[i];
   if (!x || x.type !== 'item') return false; // Stark Store e Biblioteca não saem do lugar
-  const it = x.it, p = i - 1;
+  const it = x.it, p = i - 1, isRun = running.game && running.id === it.id;
   modal(it.name, '', [
-    { label: running.game && running.id === it.id ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
+    { label: isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
+    ...(isRun ? [{ label: running.web || it.kind !== 'game' ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', async () => { await S.closeGame(); setRunning({ game: false }); toast(it.name + ' foi fechado'); }) }] : []),
+    { label: it.fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     { label: 'Remover da tela inicial', danger: true, fn: () => { cfg.pinned.splice(p, 1); if (sel > cfg.pinned.length) sel = cfg.pinned.length; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); toast(it.name + ' saiu da tela inicial'); } },
-    { label: 'Mover para a esquerda', fn: () => mover(p, -1) },
-    { label: 'Mover para a direita', fn: () => mover(p, 1) },
     ...(FIXED.includes(it.id) ? [] : [{ label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]),
     { label: 'Cancelar' }
   ]);
@@ -351,6 +381,7 @@ function menuGrid(it) {
   modal(it.name, '', [
     { label: it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
     ja ? { label: 'Já está na tela inicial' } : { label: 'Colocar na tela inicial', fn: () => { pinFront(it); save(); renderTiles(); toast(it.name + ' foi pra tela inicial'); } },
+    { label: (cfg.pinned.find(p => p.id === it.id) || {}).fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     ...(FIXED.includes(it.id) ? [] : [
       { label: 'Esconder desta lista', fn: () => { cfg.hidden = [...(cfg.hidden || []), it.id]; save(); renderGrid(); toast(it.name + ' foi escondido'); } },
       { label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]),
@@ -403,9 +434,12 @@ async function menuAjustes() {
   ];
   if (cfg.wallpaper) btns.push({ label: 'Tirar o papel de parede', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); } });
   if ((cfg.hidden || []).length) btns.push({ label: 'Mostrar apps e jogos escondidos', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); } });
+  btns.push({ label: 'Foto do perfil', fn: async () => { const u = await S.pickPhoto(); if (u) { cfg.photo = u; save(); applyPhoto(); toast('Foto trocada'); } } });
+  btns.push({ label: 'Capturas de tela', fn: () => openView('capturas') });
+  btns.push({ label: 'Fechar todos os apps abertos', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando os apps...'); }, 'Só o StarkOS fica aberto. Coisas não salvas podem ser perdidas.') });
   btns.push({ label: 'Verificar atualizações', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } });
   btns.push({ label: 'Voltar' });
-  modal('Ajustes', `StarkOS versão ${ver}\nNo meio de um jogo: botão do meio do controle (Xbox ou PS), ou Ctrl + Alt + S no teclado.`, btns);
+  modal('Ajustes', `StarkOS versão ${ver}\nBotão do meio do controle (Xbox ou PS): central de controle. No teclado: Ctrl + Alt + S.`, btns);
 }
 
 // Menu do botão do meio (com o StarkOS na frente)
@@ -429,6 +463,19 @@ function setRunning(info) {
 }
 S.onOverlay(info => menuJogo(info));
 S.onRunning(info => setRunning(info));
+S.onOpenView(v => { if (modalOpen) closeModal(true); openView(v); });
+
+// ===================== Capturas de tela =====================
+let shots = [], shotIdx = -1;
+async function renderShots() {
+  shots = await S.shots();
+  const g = $('shotGrid');
+  g.innerHTML = shots.length ? shots.map((u, i) => `<button class="shot nav" data-s="${i}"><img src="${esc(u)}" alt=""></button>`).join('') : '<p class="muted">Nenhuma captura ainda. Aperte o botão do meio do controle e escolha "Captura de tela".</p>';
+  g.querySelectorAll('.shot').forEach(b => b.onclick = () => openShot(+b.dataset.s));
+  setFocus(g.querySelector('.nav'), true);
+}
+function openShot(i) { shotIdx = i; $('viewer').hidden = false; $('viewerImg').src = shots[i]; modalOpen = true; sndOk(); }
+function closeShot() { $('viewer').hidden = true; modalOpen = false; shotIdx = -1; restoreFocus(); }
 
 // ===================== Downloads =====================
 const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : (b / 1048576).toFixed(0) + ' MB';
@@ -576,6 +623,12 @@ function optionsFor(el) {
   return false;
 }
 function press(btn) {
+  if (shotIdx >= 0) {
+    if (btn === 'b') { sndBack(); return closeShot(); }
+    if (btn === 'left' || btn === 'right') { const n = shotIdx + (btn === 'right' ? 1 : -1); if (n >= 0 && n < shots.length) { shotIdx = n; $('viewerImg').src = shots[n]; sndMove(); } return; }
+    if (btn === 'start' || btn === 'y') { const u = shots[shotIdx]; closeShot(); confirmar('Apagar esta captura?', async () => { await S.deleteShot(u); renderShots(); }); }
+    return;
+  }
   if (btn === 'a') { if (focused) { if (!focused.classList.contains('tile')) sndOk(); focused.click(); } return; }
   if (btn === 'b') {
     if (!$('dlScreen').hidden) { sndBack(); return hideDlScreen(); }
@@ -592,7 +645,7 @@ function press(btn) {
   }
   if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
     const order = ['jogos', 'apps', 'downloads'];
-    const i = Math.max(0, order.indexOf(view === 'biblioteca' || view === 'store' ? 'jogos' : view));
+    const i = Math.max(0, order.indexOf(view === 'biblioteca' || view === 'store' || view === 'capturas' ? 'jogos' : view));
     openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);
   }
 }
@@ -613,6 +666,7 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT' && !['ArrowUp', 'ArrowDown', 'Escape', 'Enter'].includes(e.key)) return;
   const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+  if (map[e.key] && shotIdx >= 0) { e.preventDefault(); return press(map[e.key]); }
   if (map[e.key]) { e.preventDefault(); usePad('kb'); move(map[e.key]); }
   else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); usePad('kb'); press('a'); }
   else if (e.key === 'Escape' || (e.key === 'Backspace' && e.target.tagName !== 'INPUT')) { e.preventDefault(); usePad('kb'); press('b'); }
@@ -642,6 +696,7 @@ function pollPads() {
 function onPad(k) {
   if (!document.hasFocus()) return;
   usePad();
+  if (shotIdx >= 0 && (k === 'left' || k === 'right')) return press(k);
   if (['up', 'down', 'left', 'right'].includes(k)) move(k); else press(k);
 }
 setInterval(pollPads, 33);
@@ -669,6 +724,9 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   if (cfg.liveBg == null) cfg.liveBg = true;
   cfg.pinned = (cfg.pinned || []).slice(0, MAX_TILES);
   applyWallpaper();
+  applyPhoto();
+  playtime = await S.playtime();
+  setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 60000);
   renderTiles();
   openView('jogos');
   setTimeout(() => $('boot').classList.add('out'), 700);

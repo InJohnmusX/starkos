@@ -1,5 +1,6 @@
 // ===================== Stark Store =====================
 const SB = () => $('storeBody');
+let sAppTab = 'pad';
 let sPage = 'home', sHist = [], sData = {}, sGame = null, sHeroT = null, sMode = 'jogos', sQuery = '';
 
 const installedSteam = id => lib && lib.games.some(g => g.id === 'steam:' + id);
@@ -62,7 +63,14 @@ function card(g) {
 function fixImgs(root) {
   root.querySelectorAll('img[data-fb]').forEach(i => {
     const fb = i.dataset.fb; i.removeAttribute('data-fb');
-    const fail = () => { i.onerror = null; if (fb) i.src = fb; else i.style.visibility = 'hidden'; };
+    const card = i.closest('[data-gid]'), gid = card && card.dataset.gid;
+    const fail = async () => {
+      i.onerror = null;
+      if (fb) { i.src = fb; i.onerror = () => { i.onerror = null; real(); }; return; }
+      real();
+    };
+    // a Steam mudou o endereço das imagens de alguns jogos: pergunta o endereço certo
+    const real = async () => { const u = gid && await ST.get('img', gid); if (u) i.src = u; else i.style.visibility = 'hidden'; };
     if (i.complete && i.naturalWidth === 0 && i.src) fail(); else i.onerror = fail;
   });
 }
@@ -163,13 +171,20 @@ function gameButtons() {
 // ---------- Apps ----------
 async function pageApps(list, title) {
   loading();
-  const apps = list || (sData.apps = sData.apps || await ST.get('apps'));
-  if (!apps) return offline();
-  SB().innerHTML = `<div class="gridhead"><h3 class="srowt">${esc(title || 'Aplicativos')}</h3><button class="pill small nav" id="sMoreApps" data-key="moreapps">Buscar outros apps</button></div><div class="sapps">${apps.map(a => `
+  const all = list || (sData.apps = sData.apps || await ST.get('apps'));
+  if (!all) return offline();
+  const apps = all.filter(a => sAppTab === 'pad' ? a.pad : !a.pad);
+  SB().innerHTML = `<div class="gridhead"><h3 class="srowt">${esc(title || 'Aplicativos')}</h3>
+    <button class="stab nav ${sAppTab === 'pad' ? 'on' : ''}" data-apptab="pad" data-key="tpad">Funcionam com controle</button>
+    <button class="stab nav ${sAppTab === 'mouse' ? 'on' : ''}" data-apptab="mouse" data-key="tmouse">Mouse e teclado</button>
+    <button class="pill small nav" id="sMoreApps" data-key="moreapps">Buscar outros apps</button></div>
+    <p class="muted stip">${sAppTab === 'pad' ? 'Estes apps foram feitos pra usar com controle de videogame.' : 'Estes funcionam melhor com mouse e teclado. No StarkOS dá pra usar o controle como mouse.'}</p>
+    <div class="sapps">${apps.map(a => `
     <button class="sapp nav" data-appid="${esc(a.id)}" data-key="a${esc(a.id)}">
       <div class="saico">${a.icon && a.icon.startsWith('data:') ? `<img src="${a.icon}" alt="">` : `<span>${esc(a.name[0])}</span>`}</div>
       <div class="saname">${esc(a.name)}</div><div class="sastate"></div></button>`).join('')}</div>`;
   $('sMoreApps').onclick = () => { sndOk(); sMode = 'apps'; go('search'); };
+  SB().querySelectorAll('[data-apptab]').forEach(b => b.onclick = () => { sndOk(); sAppTab = b.dataset.apptab; pageApps().then(() => setFocus(SB().querySelector(`[data-apptab="${sAppTab}"]`), true)); });
   SB().querySelectorAll('.sapp').forEach(b => {
     const a = apps.find(x => x.id === b.dataset.appid);
     b.onclick = () => appClick(a);

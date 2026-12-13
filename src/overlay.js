@@ -1,69 +1,102 @@
-// Menu que aparece por cima do jogo (botão do meio do controle)
+// Central de controle (botão do meio do controle)
 const S = window.stark;
-const btns = [...document.querySelectorAll('.b')];
-let idx = 0, ps = false, busy = false;
+let focused = null, info = {}, vol = 50, busy = false;
+const $ = id => document.getElementById(id);
 
-function beep(f1, f2, vol) {
+function beep(f1, f2, v) {
   try {
     const ac = beep.ac || (beep.ac = new AudioContext());
     const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
     o.frequency.setValueAtTime(f1, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + 0.1);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.12);
   } catch (e) {}
 }
-function focusBtn(i, silent) {
-  idx = (i + btns.length) % btns.length;
-  btns.forEach((b, k) => b.classList.toggle('focus', k === idx));
-  btns[idx].focus();
+const navs = () => [...document.querySelectorAll('.nav')].filter(e => e.offsetParent !== null);
+function setFocus(el, silent) {
+  if (focused) focused.classList.remove('focus');
+  focused = el; if (!el) return;
+  el.classList.add('focus'); el.focus({ preventScroll: true });
   if (!silent) beep(1250, 0, 0.12);
 }
+function move(dir) {
+  if (dir === 'left' || dir === 'right') { if (focused && focused.id === 'cVol') return setVol(vol + (dir === 'right' ? 5 : -5)); }
+  const list = navs();
+  if (!focused || !list.includes(focused)) return setFocus(list[0]);
+  const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let best = null, bs = Infinity;
+  for (const el of list) {
+    if (el === focused) continue;
+    const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
+    const m = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy, sd = dir === 'right' || dir === 'left' ? dy : dx;
+    if (m <= 4) continue;
+    const sc = m + Math.abs(sd) * 2.5; if (sc < bs) { bs = sc; best = el; }
+  }
+  if (best) setFocus(best);
+}
+function setVol(v) { vol = Math.max(0, Math.min(100, v)); showVol(vol, false); beep(1000, 0, 0.1); S.overlayAction('vol|' + (vol / 100).toFixed(2)); }
+function showVol(v, muted) { $('vVal').textContent = muted ? 'Mudo' : v + '%'; $('vBar').style.width = (muted ? 0 : v) + '%'; }
+
 function act(a) {
-  if (busy) return; busy = true; setTimeout(() => busy = false, 400);
-  if (a === 'close' && !btns[2].dataset.sure) { btns[2].dataset.sure = '1'; btns[2].textContent = 'Tem certeza? Aperte de novo pra fechar'; beep(500, 800, 0.16); return; }
+  if (busy) return;
+  if (a === 'vol') { beep(700, 1300, 0.18); return S.overlayAction('mute'); }
+  if (a === 'bat' || a === 'wifi') { beep(700, 1300, 0.18); return S.overlayAction('bat'); }
+  if (a === 'close' && !$('bClose').dataset.sure) { $('bClose').dataset.sure = 1; $('bClose').textContent = (info.web ? 'Fechar o app' : 'Fechar o jogo') + '? Aperte de novo'; beep(500, 800, 0.16); return; }
+  if (a === 'closeall' && !$('cAll').dataset.sure) { $('cAll').dataset.sure = 1; $('aSub').textContent = 'Tem certeza? Aperte de novo'; beep(500, 800, 0.16); return; }
+  busy = true; setTimeout(() => busy = false, 400);
   beep(700, 1300, 0.18);
   S.overlayAction(a);
 }
-function reset() { btns[2].textContent = 'Fechar o jogo'; delete btns[2].dataset.sure; focusBtn(0, true); }
-btns.forEach((b, k) => { b.onclick = () => act(b.dataset.a); b.onmouseenter = () => { document.body.classList.remove('pad'); focusBtn(k, true); }; });
-
-function hints() {
-  const A = ps ? ['✕', '#3b6fd8'] : ['A', '#2f9e44'], B = ps ? ['○', '#d6336c'] : ['B', '#d6336c'];
-  document.getElementById('hints').innerHTML = `<span><b style="background:${A[1]}">${A[0]}</b>Escolher</span><span><b style="background:${B[1]}">${B[0]}</b>Voltar ao jogo</span>`;
+document.querySelectorAll('.nav').forEach(b => {
+  b.onclick = () => act(b.dataset.a);
+  b.onmouseenter = () => { document.body.classList.remove('pad'); setFocus(b, true); };
+});
+function onKey(k) {
+  document.body.classList.add('pad');
+  if (['up', 'down', 'left', 'right'].includes(k)) move(k);
+  else if (k === 'a') { if (focused) act(focused.dataset.a); }
+  else if (k === 'b') { beep(700, 380, 0.16); S.overlayAction(info.game ? 'resume' : 'hide'); }
 }
-S.onOverlayInfo(info => {
-  document.getElementById('title').textContent = (info && info.title) || 'Jogo aberto';
-  reset(); hints();
-});
-
+S.onPad(onKey);
 document.addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown') focusBtn(idx + 1);
-  else if (e.key === 'ArrowUp') focusBtn(idx - 1);
-  else if (e.key === 'Enter' || e.key === ' ') act(btns[idx].dataset.a);
-  else if (e.key === 'Escape' || e.key === 'Backspace') act('resume');
-  else return;
-  e.preventDefault();
+  const m = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', ' ': 'a', Escape: 'b', Backspace: 'b' }[e.key];
+  if (m) { e.preventDefault(); onKey(m); }
 });
+document.addEventListener('mousemove', () => document.body.classList.remove('pad'));
 
-const held = {};
-setInterval(() => {
-  if (!document.hasFocus()) return;
-  const p = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
-  if (!p) return;
-  const isPs = /054c|playstation|dualsense|dualshock|wireless controller/i.test(p.id);
-  if (isPs !== ps) { ps = isPs; hints(); }
-  const b = i => p.buttons[i] && p.buttons[i].pressed, ay = p.axes[1] || 0;
-  const st = { up: b(12) || ay < -0.55, down: b(13) || ay > 0.55, a: b(0), b: b(1) };
-  const now = performance.now();
-  for (const k in st) {
-    if (st[k]) {
-      if (!held[k] || ((k === 'up' || k === 'down') && now > held[k])) {
-        held[k] = now + (held[k] ? 120 : 380);
-        document.body.classList.add('pad');
-        if (k === 'up') focusBtn(idx - 1); else if (k === 'down') focusBtn(idx + 1);
-        else if (k === 'a' && held[k]) act(btns[idx].dataset.a); else if (k === 'b') act('resume');
-      }
-    } else delete held[k];
+function hints(ps) {
+  const A = ps ? ['✕', '#3b6fd8'] : ['A', '#2f9e44'], B = ps ? ['○', '#d6336c'] : ['B', '#d6336c'];
+  $('hints').innerHTML = `<span><b style="background:${A[1]}">${A[0]}</b>Escolher</span><span><b style="background:${B[1]}">${B[0]}</b>${info.game ? 'Voltar ao jogo' : 'Fechar'}</span>`;
+}
+const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+S.onOverlayInfo(d => {
+  info = d || {};
+  $('game').hidden = !info.game;
+  $('title').textContent = info.title || '';
+  $('played').textContent = info.played ? 'Tempo jogado: ' + fmtT(info.played) : '';
+  $('bResume').textContent = info.web ? 'Voltar ao app' : 'Voltar ao jogo';
+  $('bClose').textContent = info.web ? 'Fechar o app' : 'Fechar o jogo'; delete $('bClose').dataset.sure;
+  delete $('cAll').dataset.sure; $('aSub').textContent = 'Menos o StarkOS';
+  const dl = (info.downloads || [])[0];
+  $('dVal').textContent = dl ? dl.name : 'Nenhum';
+  $('dSub').textContent = dl ? (dl.state === 'pausado' ? 'Pausado' : (dl.percent || 0) + '%') + ((info.downloads || []).length > 1 ? ` · +${info.downloads.length - 1}` : '') : 'Tudo em dia';
+  const w = info.wifi || {};
+  $('wVal').textContent = !w.online ? 'Sem internet' : w.ssid ? 'Wi-Fi' : 'Conectado';
+  $('wSub').textContent = w.ssid ? `${w.ssid}${w.signal != null ? ' · sinal ' + w.signal + '%' : ''}` : (w.online ? 'Pelo cabo' : 'Confira a conexão');
+  $('bVal').textContent = '--'; $('bSub').textContent = 'Procurando...';
+  hints(false);
+  document.body.classList.add('pad');
+  setFocus(info.game ? $('bResume') : $('cVol'), true);
+});
+S.onStatus(line => {
+  const p = line.split('|');
+  if (p[0] === 'VOL') { vol = +p[1]; showVol(vol, p[2] === '1'); }
+  if (p[0] === 'BAT') {
+    if (p[1] === 'xbox') {
+      const lv = +p[2], wired = p[3] === '1';
+      $('bVal').textContent = wired ? 'Com fio' : ['Vazia', 'Baixa', 'Média', 'Cheia'][lv] || '--';
+      $('bSub').textContent = 'Controle de Xbox' + (wired ? '' : ' · bateria'); hints(false);
+    } else if (p[1] === 'ps') { $('bVal').textContent = p[2] + '%'; $('bSub').textContent = 'Controle de PlayStation · bateria'; hints(true); }
+    else { $('bVal').textContent = 'Nenhum'; $('bSub').textContent = 'Nenhum controle sem fio'; }
   }
-}, 33);
-reset(); hints();
+});

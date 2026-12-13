@@ -5,6 +5,7 @@
   nsExec::Exec 'taskkill /F /IM StarkOS.exe'
   System::Call 'user32::FindWindow(t "Shell_TrayWnd", p 0) p.r0'
   System::Call 'user32::ShowWindow(p r0, i 5)'
+  System::Call 'user32::SystemParametersInfo(i 0x57, i 0, p 0, i 0)'
 !macroend
 !macro customInstall
   ; tira o desinstalador antigo (das versões 1.0 a 1.4)
@@ -15,5 +16,6 @@
   nsExec::Exec 'taskkill /F /IM StarkOS.exe'
   System::Call 'user32::FindWindow(t "Shell_TrayWnd", p 0) p.r0'
   System::Call 'user32::ShowWindow(p r0, i 5)'
+  System::Call 'user32::SystemParametersInfo(i 0x57, i 0, p 0, i 0)'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.StarkOS"
 !macroend

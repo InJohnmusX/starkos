@@ -25,7 +25,17 @@ contextBridge.exposeInMainWorld('stark', {
   onOverlayInfo: fn => ipcRenderer.on('overlay-info', (e, d) => fn(d)),
   overlayAction: a => call('overlay:action', a),
   uninstall: item => call('uninstall', item),
-  uninstallDone: () => call('uninstall:done')
+  uninstallDone: () => call('uninstall:done'),
+  onPad: fn => ipcRenderer.on('pad', (e, d) => fn(d)),
+  onStatus: fn => ipcRenderer.on('status', (e, d) => fn(d)),
+  onNotice: fn => ipcRenderer.on('notice', (e, d) => fn(d)),
+  onOpenView: fn => ipcRenderer.on('open-view', (e, d) => fn(d)),
+  shots: () => call('shots:list'),
+  deleteShot: u => call('shots:delete', u),
+  playtime: () => call('playtime'),
+  pickPhoto: () => call('profile:pick'),
+  closeAll: () => call('closeall'),
+  notice: (t, x, i) => call('notice', t, x, i)
 });
 
 // Avisa que a tela está respondendo (se travar, a barra do Windows volta sozinha)

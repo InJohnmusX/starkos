@@ -2,30 +2,58 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
-<title>StarkOS - menu</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https:; style-src 'self' 'unsafe-inline'">
+<title>StarkOS - central de controle</title>
 <style>
-html,body{margin:0;height:100%;background:rgba(3,8,24,.62);color:#fff;font-family:"Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:rgba(3,8,24,.72);color:#fff;font-family:"Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
 body.pad,body.pad *{cursor:none!important}
-.wrap{position:absolute;left:4.4vw;top:50%;transform:translateY(-50%);width:440px;background:#13214a;border-radius:20px;padding:30px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
-.logo{font-weight:700;letter-spacing:1px;color:#9fb6ff;font-size:15px;margin-bottom:6px}
-h1{margin:0 0 20px;font-size:26px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.b{display:block;width:100%;min-height:54px;margin-top:10px;border-radius:12px;border:0;background:#1f3270;color:#fff;font:17px "Segoe UI",system-ui,sans-serif;text-align:left;padding:0 20px;cursor:pointer}
+.wrap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(1100px,92vw)}
+.game{background:#13214a;border-radius:22px;padding:26px 30px;margin-bottom:18px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.kick{font-size:13px;letter-spacing:2px;color:#9fb6ff;text-transform:uppercase}
+h1{margin:6px 0 4px;font-size:32px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{color:#c9d5f5;font-size:15px}
+.row{display:flex;gap:12px;margin-top:18px}
+button{font-family:inherit;color:#fff;cursor:pointer}
+button:focus{outline:none}
+.b{min-height:56px;border-radius:14px;border:0;background:#1f3270;font-size:17px;padding:0 24px;flex:1}
 .b.danger{background:#7a1f2e}
-.b.focus,.b:hover{box-shadow:0 0 0 4px #fff}
-.b:focus{outline:none}
-.hints{position:absolute;right:4.4vw;bottom:3vh;display:flex;gap:26px;font-size:16px;color:#c9d5f5}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.c{border:0;border-radius:18px;background:#13214a;padding:18px;text-align:left;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.c .ct{font-size:13px;color:#9fb6ff;letter-spacing:1px;text-transform:uppercase}
+.c .cv{font-size:20px;font-weight:700;margin-top:8px}
+.c .cs{font-size:13px;color:#c9d5f5;margin-top:4px}
+.c.danger{background:#4a1520}
+.vol{height:10px;border-radius:5px;background:#0b1636;margin-top:12px;overflow:hidden}
+.vol i{display:block;height:100%;background:#fff;border-radius:5px;width:0}
+.focus{box-shadow:0 0 0 4px #fff,0 0 24px 6px rgba(120,170,255,.55)!important}
+.hints{position:absolute;left:50%;transform:translateX(-50%);bottom:3vh;display:flex;gap:26px;font-size:16px;color:#c9d5f5}
 .hints span{display:flex;align-items:center;gap:8px}
-.hints b{min-width:28px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:13px}
+.hints b{min-width:28px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:13px;padding:0 6px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="logo">StarkOS</div>
-  <h1 id="title">Jogo</h1>
-  <button class="b" data-a="resume">Voltar ao jogo</button>
-  <button class="b" data-a="home">Ir para a tela inicial (o jogo continua aberto)</button>
-  <button class="b danger" data-a="close">Fechar o jogo</button>
+  <div class="game" id="game">
+    <div class="kick">Aberto agora</div>
+    <h1 id="title">Jogo</h1>
+    <div class="sub" id="played"></div>
+    <div class="row">
+      <button class="b nav" data-a="resume" id="bResume">Voltar ao jogo</button>
+      <button class="b nav" data-a="home">Ir para a tela inicial</button>
+      <button class="b danger nav" data-a="close" id="bClose">Fechar o jogo</button>
+    </div>
+  </div>
+  <div class="cards">
+    <button class="c nav" data-a="vol" id="cVol"><div><div class="ct">Volume</div><div class="cv" id="vVal">--</div></div><div class="vol"><i id="vBar"></i></div><div class="cs">◀ ▶ muda · A deixa mudo</div></button>
+    <button class="c nav" data-a="bat"><div class="ct">Controle</div><div><div class="cv" id="bVal">--</div><div class="cs" id="bSub">Bateria</div></div></button>
+    <button class="c nav" data-a="bt"><div class="ct">Bluetooth</div><div><div class="cv">Conectar</div><div class="cs">Controle, fone, caixa de som</div></div></button>
+    <button class="c nav" data-a="downloads"><div class="ct">Downloads</div><div><div class="cv" id="dVal">Nenhum</div><div class="cs" id="dSub"></div></div></button>
+    <button class="c nav" data-a="wifi"><div class="ct">Internet</div><div><div class="cv" id="wVal">--</div><div class="cs" id="wSub"></div></div></button>
+    <button class="c nav" data-a="shot"><div class="ct">Captura de tela</div><div><div class="cv">Capturar</div><div class="cs">Salva uma foto da tela</div></div></button>
+    <button class="c nav" data-a="rest"><div class="ct">Modo descanso</div><div><div class="cv">Desligar a tela</div><div class="cs">Os downloads continuam</div></div></button>
+    <button class="c danger nav" data-a="closeall" id="cAll"><div class="ct">Fechar tudo</div><div><div class="cv">Fechar todos os apps</div><div class="cs" id="aSub">Menos o StarkOS</div></div></button>
+  </div>
 </div>
 <div class="hints" id="hints"></div>
 <script src="overlay.js"></script>
