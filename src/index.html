@@ -48,6 +48,7 @@
         <button class="round nav" id="btnMais" aria-label="Mais opções">···</button>
       </div>
     </div>
+    <div id="stats" hidden></div>
   </section>
 
   <section id="viewGrid" hidden>
@@ -66,6 +67,11 @@
   <section id="viewShots" hidden>
     <div class="gridhead"><h2>Galeria</h2></div>
     <div id="shotGrid"></div>
+  </section>
+
+  <section id="viewStars" hidden>
+    <div class="gridhead"><h2 id="starsTitle">Estrelas</h2><div id="lvl"></div></div>
+    <div id="starsBody"></div>
   </section>
 
   <section id="viewStore" hidden>
@@ -106,6 +112,7 @@
   <div class="edhint">◀ ▶ anda 1 s · LB/RB anda 10 s · A marca o começo · X marca o fim · Y assiste o trecho · Start salva · B sai</div></div>
 </div>
 <div id="toast" hidden></div>
+<script src="estrela-svg.js"></script>
 <script src="app.js"></script>
 <script src="store.js"></script>
 </body>

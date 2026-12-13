@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const { exec, execFile, spawn } = require('child_process');
 const { pathToFileURL } = require('url');
+const estrelas = require('./estrelas');
 
 // ---------- Registro de erros ----------
 function log(msg) {
@@ -588,6 +589,7 @@ function showKbd() {
     kbdWin.setAlwaysOnTop(true, 'screen-saver');
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
+  estrelas.event('kbd');
   const go = () => {
     kbdWin.webContents.send('kbd-open'); kbdWin.show(); kbdWin.focus(); sendCmd('overlay|on');
     try { sendCmd('fronthwnd|' + kbdWin.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
@@ -634,7 +636,7 @@ ipcMain.on('rec:end', () => {
   if (recStream) recStream.end();
   const f = recFile; recFile = null; recStream = null;
   if (recWin && !recWin.isDestroyed()) recWin.destroy(); recWin = null;
-  if (f) notice('Vídeo salvo', 'Veja no app Galeria');
+  if (f) { notice('Vídeo salvo', 'Veja no app Galeria'); estrelas.event('video'); }
 });
 ipcMain.on('rec:error', (e, m) => { log('gravação: ' + m); if (recStream) recStream.end(); recFile = null; recStream = null; if (recWin && !recWin.isDestroyed()) recWin.destroy(); recWin = null; notice('Não deu pra gravar', String(m).slice(0, 80)); });
 
@@ -651,6 +653,7 @@ async function screenshot() {
     const n = new Date(), p2 = x => String(x).padStart(2, '0');
     const file = path.join(shotsDir(), `StarkOS ${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())} ${p2(n.getHours())}-${p2(n.getMinutes())}-${p2(n.getSeconds())}.png`);
     fs.writeFileSync(file, src[0].thumbnail.toPNG());
+    estrelas.event('shot');
     notice('Captura de tela salva', 'Veja em Ajustes > Capturas de tela', src[0].thumbnail.resize({ width: 160 }).toDataURL());
   } catch (e) { log('captura: ' + e); }
 }
@@ -662,6 +665,7 @@ ipcMain.handle('shots:save', (e, url, bytes) => {
     const src = require('url').fileURLToPath(url);
     const dst = src.replace(/(\.\w+)$/, ' (cortado)$1').replace(/\.mp4$/i, '.webm');
     fs.writeFileSync(dst, Buffer.from(bytes));
+    estrelas.event('cut');
     return pathToFileURL(dst).href;
   } catch (er) { log('salvar corte: ' + er); return null; }
 });
@@ -673,6 +677,7 @@ let playtime = {};
 setInterval(() => {
   const g = gameInfo();
   if (g.game && g.id) { playtime[g.id] = (playtime[g.id] || 0) + 30; writeJson(playFile(), playtime); }
+  try { estrelas.tick(g); } catch (e) { log('estrelas: ' + e); }
 }, 30000);
 ipcMain.handle('playtime', () => playtime);
 
@@ -685,6 +690,7 @@ ipcMain.handle('profile:pick', async () => {
   for (const f of fs.readdirSync(ud())) if (/^perfil\./.test(f)) try { fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   const dst = path.join(ud(), 'perfil' + path.extname(r.filePaths[0]).toLowerCase());
   fs.copyFileSync(r.filePaths[0], dst);
+  estrelas.event('photo');
   return pathToFileURL(dst).href + '?v=' + Date.now();
 });
 
@@ -1064,6 +1070,7 @@ ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('launch', async (e, item) => {
   try {
     pendingLaunch = { id: item.id, name: item.name, at: Date.now() };
+    try { estrelas.launched(item); } catch (e) {}
     sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
     const l = item.launch || {};
     if (l.type === 'webapp') { openWebApp(l.value); return ''; }
@@ -1225,6 +1232,7 @@ ipcMain.handle('wallpaper:pick', async () => {
   fs.mkdirSync(dir, { recursive: true });
   const dst = path.join(dir, 'fundo' + ext);
   fs.copyFileSync(src, dst);
+  estrelas.event('wallpaper');
   return { url: pathToFileURL(dst).href + '?v=' + Date.now(), video: /\.(mp4|webm|mov|mkv)$/.test(ext) };
 });
 ipcMain.handle('wallpaper:clear', () => { try { fs.rmSync(path.join(ud(), 'fundo'), { recursive: true, force: true }); } catch (e) {} return true; });
@@ -1416,6 +1424,7 @@ function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.v
 function dlDone(d) {
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
   notice('Download concluído', d.name + ' já está na tela inicial', d.img);
+  estrelas.event('store');
   win && win.webContents.send('dl-done', pub(d)); dlSave(); dlSend();
 }
 
@@ -1628,6 +1637,7 @@ app.whenReady().then(() => {
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
   playtime = readJson(playFile(), {});
+  estrelas.init({ ud, sendCmd, front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);
   createWin();
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });
