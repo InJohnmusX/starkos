@@ -84,7 +84,7 @@
   <footer id="hints"></footer>
 </main>
 
-<div id="modal" hidden><div class="box"><h3 id="mTitle"></h3><p id="mText"></p><div id="mBtns"></div></div></div>
+<div id="modal" hidden><div class="box"><div id="mMedia" hidden></div><h3 id="mTitle"></h3><p id="mText"></p><div id="mBtns"></div></div></div>
 <div id="dlScreen" hidden>
   <div class="dlbox">
     <div class="dlhead"><img id="dsImg" alt=""><div><div id="dsName"></div><div id="dsState"></div></div></div>
@@ -99,6 +99,12 @@
   </div>
 </div>
 <div id="viewer" hidden><img id="viewerImg" alt=""><video id="viewerVid" controls hidden></video><div class="vhint">◀ ▶ trocar · A play/pausa · B voltar · Start apagar</div></div>
+<div id="editor" hidden>
+  <video id="edVid" playsinline></video>
+  <div class="edbar"><div class="edtrack"><div id="edSel"></div><div id="edHead"></div></div>
+  <div id="edInfo"></div>
+  <div class="edhint">◀ ▶ anda 1 s · LB/RB anda 10 s · A marca o começo · X marca o fim · Y assiste o trecho · Start salva · B sai</div></div>
+</div>
 <div id="toast" hidden></div>
 <script src="app.js"></script>
 <script src="store.js"></script>

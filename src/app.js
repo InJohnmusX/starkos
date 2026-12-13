@@ -164,7 +164,7 @@ function renderTiles() {
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
     if (x.type === 'lib') return `<button class="${c} lib" data-i="${i}" aria-label="Biblioteca">${LIB_SVG}</button>`;
     const isRun = running.game && running.id === x.it.id;
-    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
+    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
   }).join('');
   t.querySelectorAll('.tile').forEach(b => {
     const i = +b.dataset.i, x = list[i];
@@ -192,6 +192,8 @@ function select(i, keepFocus) {
 function renderHero() {
   const x = cur();
   if (!x) return;
+  const hero = $('hero'), key = x.type + (x.it ? x.it.id : '');
+  if (hero.dataset.k !== key) { hero.dataset.k = key; hero.classList.remove('swap'); void hero.offsetWidth; hero.classList.add('swap'); }
   if (x.type !== 'item') {
     const store = x.type === 'store';
     $('heroName').textContent = store ? 'Stark Store' : 'Biblioteca';
@@ -272,6 +274,8 @@ function openView(v) {
   $('viewGrid').hidden = !(v === 'apps' || v === 'biblioteca');
   $('viewDownloads').hidden = v !== 'downloads';
   $('viewShots').hidden = v !== 'capturas';
+  const shown = { jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
+  if (shown) { const el = $(shown); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
   $('viewStore').hidden = v !== 'store';
   document.body.classList.toggle('instore', v === 'store');
   if (v === 'jogos') setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
@@ -322,9 +326,13 @@ async function launch(it) {
 }
 
 // ===================== Menus =====================
-function modal(title, text, buttons) {
+function modal(title, text, buttons, media) {
   if (!modalOpen) sndMenu();
   modalOpen = true;
+  const mm = $('mMedia');
+  mm.innerHTML = !media ? '' : /\.(mp4|webm)(\?|$)/i.test(media) ? `<video src="${esc(media)}" autoplay loop muted playsinline></video>` : `<img src="${esc(media)}" alt="">`;
+  mm.hidden = !media;
+  const bx = document.querySelector('#modal .box'); bx.classList.remove('pop'); void bx.offsetWidth; bx.classList.add('pop');
   $('mTitle').textContent = title;
   $('mText').textContent = text || '';
   $('mText').hidden = !text;
@@ -402,6 +410,7 @@ function desinstalar(it) {
   confirmar(`Desinstalar ${it.name}?`, async () => {
     const r = await S.uninstall(it);
     if (r === 'nada' || r === 'erro') { toast('Não achei o desinstalador de ' + it.name); return; }
+    if (r === 'silencioso') { toast('Desinstalando ' + it.name + '...'); vigiarRemocao(it); return; }
     if (r === 'ok') setTimeout(() => modal('Desinstalando ' + it.name, 'Termine na janela do desinstalador que abriu.\nOs seus saves não são apagados.', [
       { label: 'Pronto, voltar ao StarkOS', fn: () => S.uninstallDone() }
     ]), 300);
@@ -437,6 +446,14 @@ async function menuAjustes() {
   ];
   if (cfg.wallpaper) btns.push({ label: 'Tirar o papel de parede', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); } });
   if ((cfg.hidden || []).length) btns.push({ label: 'Mostrar apps e jogos escondidos', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); } });
+  const adm = await S.adminReady();
+  btns.push({ label: 'Instalar e desinstalar sem perguntar: ' + (adm ? 'Sim' : 'Não'), keep: true, fn: async () => {
+    if (adm) { await S.adminRemove(); menuAjustes(); return; }
+    modal('Permitir uma vez', 'O Windows vai mostrar o aviso "Deseja permitir...".\nAperte Sim com o mouse (ou Alt + S no teclado).\nDepois disso, o StarkOS instala e desinstala sem perguntar de novo.', [
+      { label: 'Continuar', fn: async () => { toast('Responda o aviso do Windows'); const ok = await S.adminSetup(); toast(ok ? 'Pronto! Não vai perguntar mais' : 'A permissão não foi dada'); } },
+      { label: 'Voltar' }
+    ]);
+  } });
   btns.push({ label: 'Fechar todos os apps abertos', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando tudo...'); }, 'Coisas que não foram salvas podem ser perdidas.') });
   btns.push({ label: 'Verificar atualizações', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } });
   btns.push({ label: 'Voltar' });
@@ -444,10 +461,11 @@ async function menuAjustes() {
 }
 function menuPerfil() {
   modal('Perfil', '', [
+    ...(cfg.photo ? [{ label: 'Ver em tela cheia', fn: () => { shots = [cfg.photo]; openShot(0); } }] : []),
     { label: 'Mudar foto de perfil', fn: async () => { const u = await S.pickPhoto(); if (u) { cfg.photo = u; save(); applyPhoto(); toast('Foto trocada'); } } },
     ...(cfg.photo ? [{ label: 'Tirar a foto', fn: () => { cfg.photo = null; save(); applyPhoto(); } }] : []),
     { label: 'Voltar' }
-  ]);
+  ], cfg.photo);
 }
 
 // Menu do botão do meio (com o StarkOS na frente)
@@ -493,6 +511,59 @@ function showShot(i) {
 function openShot(i) { shotIdx = i; $('viewer').hidden = false; showShot(i); modalOpen = true; sndOk(); }
 function closeShot() { $('viewerVid').pause(); $('viewer').hidden = true; modalOpen = false; shotIdx = -1; restoreFocus(); }
 
+// ===================== Editor: cortar vídeo =====================
+let ed = null;
+function openEditor(url) {
+  const v = $('edVid');
+  ed = { url, a: 0, b: 0, saving: false };
+  v.src = url; v.currentTime = 0;
+  v.onloadedmetadata = () => {
+    // vídeos gravados às vezes não dizem a duração: descobre pulando pro fim
+    if (!isFinite(v.duration)) { v.currentTime = 1e9; v.ontimeupdate = () => { v.ontimeupdate = edDraw; ed.b = v.duration; v.currentTime = 0; edDraw(); }; }
+    else { ed.b = v.duration; edDraw(); }
+  };
+  v.ontimeupdate = edDraw;
+  $('editor').hidden = false; modalOpen = true; sndOk();
+}
+function closeEditor() { $('edVid').pause(); $('editor').hidden = true; ed = null; modalOpen = false; restoreFocus(); }
+const fmtS = t => { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); };
+function edDraw() {
+  if (!ed) return;
+  const v = $('edVid'), d = ed.b && isFinite(v.duration) ? v.duration : ed.b || 1;
+  $('edSel').style.left = (ed.a / d * 100) + '%'; $('edSel').style.width = ((ed.b - ed.a) / d * 100) + '%';
+  $('edHead').style.left = (v.currentTime / d * 100) + '%';
+  $('edInfo').textContent = ed.saving ? 'Salvando o trecho... ' + Math.floor((v.currentTime - ed.a) / Math.max(0.1, ed.b - ed.a) * 100) + '%' : `Trecho: ${fmtS(ed.a)} até ${fmtS(ed.b)} (${fmtS(ed.b - ed.a)}) · agora ${fmtS(v.currentTime)}`;
+}
+function edKey(k) {
+  const v = $('edVid'); if (!ed || ed.saving) return;
+  const step = k === 'lb' || k === 'rb' ? 10 : 1;
+  if (k === 'left' || k === 'lb') { v.pause(); v.currentTime = Math.max(0, v.currentTime - step); }
+  else if (k === 'right' || k === 'rb') { v.pause(); v.currentTime = Math.min(ed.b || v.duration, v.currentTime + step); }
+  else if (k === 'a') { ed.a = Math.min(v.currentTime, ed.b - 0.5); sndOk(); toast('Começo marcado'); }
+  else if (k === 'x') { ed.b = Math.max(v.currentTime, ed.a + 0.5); sndOk(); toast('Fim marcado'); }
+  else if (k === 'y') { v.currentTime = ed.a; v.play(); const stop = () => { if (ed && v.currentTime >= ed.b) { v.pause(); v.removeEventListener('timeupdate', stop); } }; v.addEventListener('timeupdate', stop); }
+  else if (k === 'start') saveClip();
+  else if (k === 'b') { sndBack(); closeEditor(); }
+  edDraw();
+}
+// grava o trecho escolhido num vídeo novo (o original continua)
+function saveClip() {
+  const v = $('edVid'); ed.saving = true; sndOk();
+  v.currentTime = ed.a; v.muted = false;
+  const stream = v.captureStream();
+  const type = ['video/webm;codecs=h264,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 16000000 }), parts = [];
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  rec.onstop = async () => {
+    const buf = new Uint8Array(await new Blob(parts, { type }).arrayBuffer());
+    const u = await S.saveClip(ed.url, buf);
+    closeEditor(); toast(u ? 'Vídeo cortado salvo na Galeria' : 'Não deu pra salvar'); renderShots();
+  };
+  v.onseeked = () => { v.onseeked = null; rec.start(500); v.play(); };
+  const tick = () => { if (!ed) return; edDraw(); if (v.currentTime >= ed.b || v.ended) { v.pause(); rec.stop(); } else requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
 // ===================== Downloads =====================
 const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : (b / 1048576).toFixed(0) + ' MB';
 const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído' };
@@ -528,7 +599,7 @@ function renderDownloads() {
 }
 async function dlAction(id, act) {
   if (act === 'pause') { const r = await ST.dlPause(id); if (r === 'steam') toast('A pausa dos jogos da Steam fica na tela de downloads da Steam'); }
-  else if (act === 'resume') ST.dlResume(id);
+  else if (act === 'resume') { const r = await ST.dlResume(id); if (r === 'steam') toast('Aperte "Continuar" na tela de downloads da Steam'); }
   else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
 }
 // Tela que aparece ao começar um download
@@ -631,19 +702,31 @@ function move(dir) {
   }
   if (best) setFocus(best);
 }
+function menuShot(i) {
+  const u = shots[i], vid = /\.(webm|mp4)$/i.test(u);
+  if (shotIdx >= 0) closeShot();
+  modal(vid ? 'Vídeo' : 'Captura', '', [
+    ...(vid ? [{ label: 'Editar (cortar o vídeo)', fn: () => openEditor(u) }] : []),
+    { label: vid ? 'Excluir vídeo' : 'Excluir foto', danger: true, fn: () => confirmar('Excluir?', async () => { await S.deleteShot(u); renderShots(); toast('Excluído'); }) },
+    { label: 'Cancelar' }
+  ], u);
+  return true;
+}
 function optionsFor(el) {
   if (!el) return false;
+  if (el.dataset.s != null) return menuShot(+el.dataset.s);
   if (el.classList.contains('tile')) return menuTile(+el.dataset.i);
   if (el.dataset.g != null) { const it = gridItems()[+el.dataset.g]; if (it) { menuGrid(it); return true; } }
   if (view === 'jogos' && (el === $('btnJogar') || el === $('btnMais'))) return menuTile(sel);
   return false;
 }
 function press(btn) {
+  if (ed) return edKey(btn);
   if (shotIdx >= 0) {
     if (btn === 'b') { sndBack(); return closeShot(); }
     if (btn === 'left' || btn === 'right') { const n = shotIdx + (btn === 'right' ? 1 : -1); if (n >= 0 && n < shots.length) { shotIdx = n; showShot(n); sndMove(); } return; }
     if (btn === 'a') { const v = $('viewerVid'); if (!v.hidden) { if (v.paused) v.play(); else v.pause(); } return; }
-    if (btn === 'start' || btn === 'y') { const u = shots[shotIdx]; closeShot(); confirmar('Apagar?', async () => { await S.deleteShot(u); renderShots(); }); }
+    if (btn === 'start' || btn === 'y') { if (shots[shotIdx] !== cfg.photo) menuShot(shotIdx); else closeShot(); }
     return;
   }
   if (btn === 'a') { if (focused) { if (!focused.classList.contains('tile')) sndOk(); focused.click(); } return; }
@@ -683,7 +766,7 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT' && !['ArrowUp', 'ArrowDown', 'Escape', 'Enter'].includes(e.key)) return;
   const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
-  if (map[e.key] && shotIdx >= 0) { e.preventDefault(); return press(map[e.key]); }
+  if (map[e.key] && (shotIdx >= 0 || ed)) { e.preventDefault(); return press(map[e.key]); }
   if (map[e.key]) { e.preventDefault(); usePad('kb'); move(map[e.key]); }
   else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); usePad('kb'); press('a'); }
   else if (e.key === 'Escape' || (e.key === 'Backspace' && e.target.tagName !== 'INPUT')) { e.preventDefault(); usePad('kb'); press('b'); }
@@ -700,7 +783,7 @@ function pollPads() {
   const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
   const state = {
     up: b(12) || ay < -0.55, down: b(13) || ay > 0.55, left: b(14) || ax < -0.55, right: b(15) || ax > 0.55,
-    a: b(0), b: b(1), y: b(3), start: b(9) && !b(8), lb: b(4), rb: b(5)
+    a: b(0), b: b(1), x: b(2), y: b(3), start: b(9) && !b(8), lb: b(4), rb: b(5)
   };
   const now = performance.now();
   for (const k in state) {
@@ -713,7 +796,8 @@ function pollPads() {
 function onPad(k) {
   if (!document.hasFocus()) return;
   usePad();
-  if (shotIdx >= 0 && (k === 'left' || k === 'right')) return press(k);
+  if (ed || (shotIdx >= 0 && (k === 'left' || k === 'right'))) return press(k);
+  if (k === 'x') return;
   if (['up', 'down', 'left', 'right'].includes(k)) move(k); else press(k);
 }
 setInterval(pollPads, 33);

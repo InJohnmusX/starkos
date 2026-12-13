@@ -20,9 +20,10 @@ function press() {
   else { write(label(k)); if (shift) shift = false; }
   draw();
 }
-function write(t) { typed += t; S.kbdType(t); beep(900); }
-function back() { typed = typed.slice(0, -1); S.kbdKey('back'); beep(600); draw(); }
-function send() { S.kbdKey('enter'); typed = ''; beep(1300); S.kbdClose(); }
+// o texto fica aqui; ao enviar, o StarkOS volta pro jogo e escreve tudo de uma vez
+function write(t) { typed += t; beep(900); }
+function back() { typed = typed.slice(0, -1); beep(600); draw(); }
+function send() { const t = typed; typed = ''; beep(1300); S.kbdSend(t); }
 function mv(dr, dc) {
   r = (r + dr + ROWS.length) % ROWS.length;
   c = Math.min(ROWS[r].length - 1, Math.max(0, dc ? (c + dc + ROWS[r].length) % ROWS[r].length : Math.round(c * ROWS[r].length / ROWS[(r - dr + ROWS.length) % ROWS.length].length)));

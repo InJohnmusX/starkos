@@ -20,5 +20,9 @@
   ; só tira o "abrir ao ligar o PC" quando desinstala de verdade (não na atualização)
   ${ifNot} ${isUpdated}
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.StarkOS"
+    ; devolve a área de trabalho normal do Windows
+    DeleteRegValue HKCU "Software\Microsoft\Windows NT\CurrentVersion\Winlogon" "Shell"
+    nsExec::Exec 'schtasks /delete /tn StarkOS-Admin /f'
+    Exec '"$WINDIR\explorer.exe"'
   ${endIf}
 !macroend
