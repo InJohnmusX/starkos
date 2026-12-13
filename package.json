@@ -1,7 +1,7 @@
 {
   "name": "starkos",
   "productName": "StarkOS",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "StarkOS - tela inicial estilo console",
   "author": "João",
   "main": "main.js",
@@ -13,8 +13,7 @@
   },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
-    "resedit": "^2.0.3"
+    "electron-builder": "^25.1.8"
   },
   "build": {
     "appId": "br.com.starkos",
@@ -27,7 +26,6 @@
     ],
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false,
       "artifactName": "StarkOS-Instalador-${version}.${ext}",
       "icon": "build/icon.ico"
     },
@@ -38,13 +36,15 @@
       "createDesktopShortcut": true,
       "shortcutName": "StarkOS",
       "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico"
+      "uninstallerIcon": "build/icon.ico",
+      "include": "build/installer.nsh"
     },
     "publish": [
       {
         "provider": "github",
         "owner": "InJohnmusX",
-        "repo": "starkos"
+        "repo": "starkos",
+        "releaseType": "release"
       }
     ],
     "directories": {
