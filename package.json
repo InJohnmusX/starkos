@@ -52,5 +52,6 @@
       "output": "dist"
     },
     "npmRebuild": false
-  }
+  },
+  "homepage": "https://github.com/InJohnmusX/starkos"
 }
