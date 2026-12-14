@@ -115,12 +115,7 @@ public class BarraService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= 30) { lpc.setFitInsetsTypes(0); lpc.setFitInsetsSides(0); } // em cima da barra de cima do Android, não embaixo dela
         if (Build.VERSION.SDK_INT >= 28) lpc.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         try { wm.addView(cima, lpc); } catch (Exception e) {}
-        // tela cheia (vídeo, jogo): quando o Android esconde as barras dele, as do StarkOS somem junto
-        if (Build.VERSION.SDK_INT >= 30) barra.setOnApplyWindowInsetsListener((v, ins) -> {
-            navVisivel = ins.isVisible(android.view.WindowInsets.Type.navigationBars());
-            topoVisivel = ins.isVisible(android.view.WindowInsets.Type.statusBars());
-            h.post(this::atualiza); return ins;
-        });
+        // (o jeito de saber se o Android escondeu as barras dele não funciona pra estas janelas: escondia a barra do StarkOS sempre)
         android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_TIME_TICK); f.addAction(Intent.ACTION_BATTERY_CHANGED);
         registerReceiver(relogio, f);
         criaSom();
@@ -152,8 +147,8 @@ public class BarraService extends AccessibilityService {
     void atualiza() {
         if (barra == null) return;
         boolean deitado = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        barra.setVisibility(deitado || escondidaJogo || !navVisivel ? View.GONE : View.VISIBLE);
-        if (cima != null) cima.setVisibility(deitado || escondidaJogo || !topoVisivel || starkNaFrente ? View.GONE : View.VISIBLE);
+        barra.setVisibility(deitado || escondidaJogo ? View.GONE : View.VISIBLE);
+        if (cima != null) cima.setVisibility(deitado || escondidaJogo || starkNaFrente ? View.GONE : View.VISIBLE);
     }
     final android.content.BroadcastReceiver relogio = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
