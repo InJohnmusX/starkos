@@ -7,6 +7,12 @@ const colorOf = name => { let h = 0; for (const c of String(name)) h = (h * 31 +
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const MAX_TILES = 10;
 const GALERIA = { id: 'galeria', name: 'Galeria', kind: 'app', launch: { type: 'internal', value: 'galeria' }, art: 'galeria-icon.png' };
+const TVAPPS = [
+  { id: 'web:twitch', name: 'Twitch', kind: 'app', launch: { type: 'webapp', value: 'twitch' }, iconUrl: 'https://www.google.com/s2/favicons?domain=twitch.tv&sz=256' },
+  { id: 'web:plutotv', name: 'Pluto TV', kind: 'app', launch: { type: 'webapp', value: 'plutotv' }, iconUrl: 'https://www.google.com/s2/favicons?domain=pluto.tv&sz=256' },
+  { id: 'web:ytmusic', name: 'YouTube Music', kind: 'app', launch: { type: 'webapp', value: 'ytmusic' }, iconUrl: 'https://www.google.com/s2/favicons?domain=music.youtube.com&sz=256' },
+  { id: 'web:kick', name: 'Kick', kind: 'app', launch: { type: 'webapp', value: 'kick' }, iconUrl: 'https://www.google.com/s2/favicons?domain=kick.com&sz=256' }
+];
 const YOUTUBE = { id: 'web:youtube', name: 'YouTube', kind: 'app', launch: { type: 'webapp', value: 'youtube' }, iconUrl: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=256' };
 
 let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true };
@@ -198,6 +204,7 @@ function renderHero() {
   if (hero.dataset.k !== key) { hero.dataset.k = key; hero.classList.remove('swap'); void hero.offsetWidth; hero.classList.add('swap'); }
   if (x.type !== 'item') {
     loadStats(null);
+    updateMusic();
     const store = x.type === 'store';
     $('heroName').textContent = store ? 'Stark Store' : 'Biblioteca';
     $('heroSub').textContent = store ? 'Jogos, ofertas e aplicativos' : 'Todos os jogos instalados no seu PC';
@@ -209,6 +216,7 @@ function renderHero() {
   const it = x.it;
   $('btnMais').hidden = false;
   loadStats(it);
+  updateMusic();
   $('heroName').textContent = it.name;
   const last = cfg.lastPlayed[it.id];
   const isRun = running.game && running.id === it.id;
@@ -324,7 +332,8 @@ function openView(v) {
 async function scan(showToast) {
   if (showToast) toast('Procurando jogos e apps...');
   const r = await S.scan();
-  r.apps = [GALERIA, YOUTUBE, ...r.apps.filter(a => a.id !== YOUTUBE.id && a.id !== GALERIA.id)];
+  for (const t of TVAPPS) if (!t.icon) { const d = await ST.icon(t.iconUrl); if (d) t.icon = d; }
+  r.apps = [GALERIA, YOUTUBE, ...TVAPPS, ...r.apps.filter(a => a.id !== YOUTUBE.id && a.id !== GALERIA.id && !TVAPPS.some(t => t.id === a.id))];
   lib = r;
   const all = [...r.games, ...r.apps];
   cfg.pinned = cfg.pinned.map(p => { const f = all.find(a => a.id === p.id); return f ? Object.assign({}, f, { fixo: !!p.fixo }, p.id === YOUTUBE.id ? { icon: p.icon } : {}) : p; });
@@ -408,7 +417,7 @@ function menuEnergia() {
   ]);
 }
 
-const FIXED = ['edge', 'explorer', YOUTUBE.id, GALERIA.id];
+const FIXED = ['edge', 'explorer', YOUTUBE.id, GALERIA.id, ...TVAPPS.map(t => t.id)];
 function menuTile(i) {
   const x = tiles()[i];
   if (!x || x.type !== 'item') return false; // Stark Store e Biblioteca não saem do lugar
@@ -417,6 +426,7 @@ function menuTile(i) {
     { label: isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
     ...(isRun ? [{ label: running.web || it.kind !== 'game' ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', async () => { await S.closeGame(); setRunning({ game: false }); toast(it.name + ' foi fechado'); }) }] : []),
     { label: 'Ver estrelas do jogo', fn: () => { starsGame = it.id; openView('estrelas'); } },
+    ...(it.kind === 'game' ? [{ label: cfg.musicas && cfg.musicas[it.id] ? 'Trocar a música do jogo' : 'Escolher música do jogo', fn: async () => { const u = await S.pickMusic(); if (u) { cfg.musicas = Object.assign({}, cfg.musicas, { [it.id]: u }); save(); musicKey = null; updateMusic(); toast('Música escolhida'); } } }] : []),
     ...(it.id.startsWith('epic:') ? [{ label: 'Ver conquistas na Epic', fn: () => { S.achEpic(); toast('Abra o jogo na biblioteca da Epic pra ver as conquistas'); } }] : []),
     { label: it.fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     { label: 'Remover da tela inicial', danger: true, fn: () => { cfg.pinned.splice(p, 1); if (sel > cfg.pinned.length) sel = cfg.pinned.length; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); toast(it.name + ' saiu da tela inicial'); } },
@@ -459,7 +469,7 @@ function vigiarRemocao(it) {
   let n = 0;
   const t = setInterval(async () => {
     n++;
-    const r = await S.scan(); r.apps = [GALERIA, YOUTUBE, ...r.apps]; lib = r;
+    const r = await S.scan(); r.apps = [GALERIA, YOUTUBE, ...TVAPPS, ...r.apps]; lib = r;
     if (![...r.games, ...r.apps].some(x => x.id === it.id)) {
       clearInterval(t);
       cfg.pinned = cfg.pinned.filter(p => p.id !== it.id);
@@ -476,6 +486,7 @@ async function menuAjustes() {
   const btns = [
     { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
     { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
+    { label: 'Música na tela inicial: ' + (cfg.music === false ? 'Não' : 'Sim'), keep: true, fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); menuAjustes(); } },
     { label: 'Papel de parede', fn: async () => {
       const r = await S.pickWallpaper();
       if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); }
@@ -524,6 +535,7 @@ async function menuJogo(info) {
 function setRunning(info) {
   const was = running.game;
   running = info || { game: false };
+  musicKey = null; updateMusic();
   renderTiles();
   if (!running.game) stopLive();
   else if (!was || !liveStream) { stopLive(); startLive(); }
@@ -533,6 +545,100 @@ S.onRunning(info => setRunning(info));
 let libBusy = false;
 S.onLibChanged(async () => { if (libBusy) return; libBusy = true; await scan(false); libBusy = false; });
 S.onOpenView(v => { if (modalOpen) closeModal(true); openView(v); });
+
+// ===================== Música de fundo =====================
+// Com um jogo aberto: a música do jogo (o som do jogo fica mudo). Sem jogo: a música do jogo selecionado.
+// Jogos da Steam: música do trailer oficial. Outros: a música que o jogador escolheu, ou a música do StarkOS.
+const bgm = new Audio(); bgm.loop = true; bgm.volume = 0;
+const steamMusicCache = {};
+let musicKey = null, musicT = null, fadeT = null, synth = null;
+function fadeTo(v, done) {
+  clearInterval(fadeT);
+  fadeT = setInterval(() => {
+    const d = v - bgm.volume;
+    if (Math.abs(d) < 0.03) { bgm.volume = v; clearInterval(fadeT); if (done) done(); }
+    else bgm.volume = Math.max(0, Math.min(1, bgm.volume + Math.sign(d) * 0.03));
+  }, 60);
+}
+function startSynth() {
+  if (synth) return;
+  try {
+    const a = new AudioContext(), out = a.createGain(), lp = a.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 1100; out.gain.value = 0; out.connect(a.destination); lp.connect(out);
+    out.gain.linearRampToValueAtTime(0.05, a.currentTime + 3);
+    const chords = [[220, 261.6, 329.6], [174.6, 220, 261.6], [261.6, 329.6, 392], [196, 246.9, 293.7]];
+    let i = 0;
+    const play = () => {
+      const t = a.currentTime;
+      for (const f of chords[i++ % chords.length]) for (const det of [-3, 3]) {
+        const o = a.createOscillator(), g = a.createGain();
+        o.type = 'triangle'; o.frequency.value = f; o.detune.value = det;
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.18, t + 1.5); g.gain.linearRampToValueAtTime(0.0001, t + 5.2);
+        o.connect(g).connect(lp); o.start(t); o.stop(t + 5.4);
+      }
+    };
+    play();
+    synth = { a, out, t: setInterval(play, 4500) };
+  } catch (e) {}
+}
+function stopSynth() {
+  if (!synth) return;
+  const x = synth; synth = null;
+  try { x.out.gain.linearRampToValueAtTime(0.0001, x.a.currentTime + 1); } catch (e) {}
+  setTimeout(() => { clearInterval(x.t); x.a.close().catch(() => {}); }, 1200);
+}
+function stopMusic() { musicKey = null; fadeTo(0, () => bgm.pause()); stopSynth(); }
+function musicItem() {
+  const all = [...cfg.pinned, ...(lib ? [...lib.games, ...lib.apps] : [])];
+  if (running.game && running.id) { const r = all.find(x => x.id === running.id); if (r && r.kind === 'game') return r; }
+  const c = cur();
+  return c && c.type === 'item' && c.it.kind === 'game' ? c.it : null;
+}
+function updateMusic() {
+  clearTimeout(musicT);
+  musicT = setTimeout(async () => {
+    if (cfg.music === false || !document.hasFocus() || view === 'capturas' || ed) return stopMusic();
+    const it = musicItem();
+    const key = it ? it.id : 'starkos';
+    if (key === musicKey) return;
+    musicKey = key;
+    let url = it && cfg.musicas && cfg.musicas[it.id];
+    if (!url && it && it.id.startsWith('steam:')) {
+      const id = it.id.slice(6);
+      if (!(id in steamMusicCache)) steamMusicCache[id] = await ST.steamMusic(id);
+      url = steamMusicCache[id];
+    }
+    if (musicKey !== key) return;
+    if (url) {
+      stopSynth();
+      fadeTo(0, () => { bgm.src = url; bgm.currentTime = 0; bgm.play().then(() => fadeTo(0.35)).catch(() => { startSynth(); }); });
+    } else { fadeTo(0, () => bgm.pause()); startSynth(); }
+  }, 700);
+}
+window.addEventListener('blur', stopMusic);
+window.addEventListener('focus', () => { musicKey = null; updateMusic(); });
+
+// ===================== Tela de boas-vindas =====================
+let welcomeOn = false;
+async function showWelcome() {
+  const w = $('welcome'); welcomeOn = true;
+  const h = new Date().getHours();
+  const name = steamUser && steamUser.name ? steamUser.name : 'João';
+  $('wHi').textContent = (h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', ' + name;
+  const tickW = () => { const d = new Date(); $('wClock').textContent = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); const ds = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); $('wDate').textContent = ds[0].toUpperCase() + ds.slice(1); };
+  tickW(); const ti = setInterval(tickW, 1000);
+  const info = [];
+  try { const a = await S.achGet(); info.push(`${starSvg('dourada', 22)} Nível ${a.level.level} · ${esc(a.level.name)}`); } catch (e) {}
+  const top = Object.entries(playtime).sort((a, b) => b[1] - a[1])[0];
+  if (top) { const g = cfg.pinned.find(p => p.id === top[0]); if (g) info.push(`🎮 Mais jogado: ${esc(g.name)} · ${fmtT(top[1])}`.replace('🎮 ', '')); }
+  $('wInfo').innerHTML = info.map(x => `<span>${x}</span>`).join('');
+  if (steamUser) S.friends().then(r => { if (r && r.list.length && welcomeOn) { const on = r.list.filter(f => f.state !== 'offline').length; $('wInfo').insertAdjacentHTML('beforeend', `<span>${on} amigo(s) online</span>`); } });
+  w.hidden = false; w.classList.add('in');
+  beep([392, 523, 659, 784], 0.6, 0.12, 'triangle');
+  const close = () => { if (!welcomeOn) return; welcomeOn = false; clearInterval(ti); w.classList.add('out'); setTimeout(() => { w.hidden = true; w.classList.remove('in', 'out'); }, 600); updateMusic(); };
+  showWelcome.close = close;
+  setTimeout(close, 9000);
+}
 
 // ===================== Amigos (Steam) =====================
 let friendId = null, frTimer = null;
@@ -802,6 +908,7 @@ function setFocus(el, silent) {
 function navRoot() { return !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : $('main'); }
 function navCandidates() { return [...navRoot().querySelectorAll('.nav')].filter(e => e.offsetParent !== null && !e.disabled); }
 function move(dir) {
+  if (welcomeOn) return;
   const list = navCandidates();
   if (!focused || !list.includes(focused)) return setFocus(list[0]);
   const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
@@ -838,6 +945,7 @@ function optionsFor(el) {
   return false;
 }
 function press(btn) {
+  if (welcomeOn) { sndOk(); return showWelcome.close(); }
   if (ed) return edKey(btn);
   if (shotIdx >= 0) {
     if (btn === 'b') { sndBack(); return closeShot(); }
@@ -952,7 +1060,7 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 60000);
   renderTiles();
   openView('jogos');
-  setTimeout(() => $('boot').classList.add('out'), 700);
+  setTimeout(() => { $('boot').classList.add('out'); showWelcome(); }, 700);
   ST.dlList().then(l => { dls = l; renderDownloads(); });
   S.gameInfo().then(setRunning);
   if (!cfg.pinned.length) toast('Procurando seus jogos e apps...');

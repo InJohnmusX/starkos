@@ -137,6 +137,29 @@ public static class StarkHelper {
     return n;
   }
   static volatile int psBat = -1;
+  [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessMgr2 { int N1(); int N2(); [PreserveSig] int GetSessionEnumerator(out ISessEnum e); }
+  [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessEnum { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, out ISessCtl2 s); }
+  [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessCtl2 { int C1(); int C2(); int C3(); int C4(); int C5(); int C6(); int C7(); int C8(); int C9(); int C10(); int C11(); [PreserveSig] int GetProcessId(out uint pid); }
+  [Guid("87CE5498-68D6-44E5-9215-6F7D4B9B8E8D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISimpleVol { int S1(); int S2(); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+  static HashSet<uint> mutedPids = new HashSet<uint>();
+  static void MuteGame(uint gamePid, bool mute) {
+    try {
+      var en = (IMMEnum)(new MMEnum()); IMMDev dev; if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0) return;
+      Guid iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"); object o; dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+      var mgr = (ISessMgr2)o; ISessEnum se; mgr.GetSessionEnumerator(out se); int n; se.GetCount(out n);
+      string gname = gamePid != 0 ? PName(gamePid) : "";
+      for (int i = 0; i < n; i++) {
+        ISessCtl2 c; se.GetSession(i, out c); uint p; c.GetProcessId(out p);
+        var v = (ISimpleVol)c; Guid g0 = Guid.Empty;
+        if (mute) {
+          if (p == 0 || (p != gamePid && (gname == "" || PName(p) != gname))) continue;
+          bool m; v.GetMute(out m); if (m) continue;
+          v.SetMute(true, ref g0); mutedPids.Add(p);
+        } else if (mutedPids.Contains(p)) v.SetMute(false, ref g0);
+      }
+      if (!mute) mutedPids.Clear();
+    } catch {}
+  }
   static Dictionary<uint, bool> gameCache = new Dictionary<uint, bool>();
   static bool IsGameProc(uint pid, string cls) {
     bool g;
@@ -333,6 +356,8 @@ public static class StarkHelper {
               Out(r);
             }
             else if (cmd == "sleepscreen") { ShowCursor(); PostMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); }
+            else if (cmd == "gamemute|on") MuteGame(gamePid, true);
+            else if (cmd == "gamemute|off") MuteGame(0, false);
             else if (cmd == "mousemode|on") forceMouse = true;
             else if (cmd == "mousemode|off") forceMouse = false;
             else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
@@ -516,7 +541,7 @@ function onHelper(line) {
     helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
     sendRunning();
   }
-  else if (line === 'NOGAME') { helperGame = null; sendRunning(); }
+  else if (line === 'NOGAME') { helperGame = null; sendRunning(); sendCmd('gamemute|off'); }
   else if (line.startsWith('ERRO|')) log('ajudante: ' + line.slice(5));
 }
 function gameInfo() {
@@ -775,6 +800,11 @@ ipcMain.on('alive', () => { rendererPing = Date.now(); });
 // ===================== Janela =====================
 function createWin() {
   log('criando janela');
+  setTimeout(() => {
+    if (!win) return;
+    win.on('focus', () => { if (helperGame) sendCmd('gamemute|on'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(true); });
+    win.on('blur', () => { sendCmd('gamemute|off'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(false); });
+  }, 0);
   win = new BrowserWindow({
     fullscreen: true, frame: false, backgroundColor: '#0a1530', show: true, skipTaskbar: false,
     icon: path.join(__dirname, 'src', 'icon.png'),
@@ -1243,6 +1273,10 @@ const TV_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like G
 const WEBAPPS = {
   youtube: { name: 'YouTube', url: 'https://www.youtube.com/tv', ua: TV_UA, keys: true },
   steamstore: { name: 'Loja da Steam', url: 'https://store.steampowered.com/', mouse: true },
+  twitch: { name: 'Twitch', url: 'https://www.twitch.tv/', mouse: true },
+  plutotv: { name: 'Pluto TV', url: 'https://pluto.tv/br/live-tv', mouse: true },
+  ytmusic: { name: 'YouTube Music', url: 'https://music.youtube.com/', mouse: true },
+  kick: { name: 'Kick', url: 'https://kick.com/', mouse: true },
   steamedit: { name: 'Foto de perfil da Steam', url: 'https://steamcommunity.com/my/edit/avatar', mouse: true }
 };
 function openWebApp(key, url) {
@@ -1336,6 +1370,23 @@ async function webIcon(url) {
   } catch (e) { return null; }
 }
 ipcMain.handle('web:icon', (e, url) => webIcon(url));
+ipcMain.handle('music:steam', async (e, appid) => {
+  try {
+    const j = await getJson(`${STEAM}/api/appdetails?appids=${appid}&cc=br&l=portuguese&filters=movies`, 86400000);
+    const mv = (j[appid] && j[appid].success && j[appid].data.movies) || [];
+    for (const m of mv) { const u = (m.mp4 && (m.mp4['480'] || m.mp4.max)) || (m.webm && (m.webm['480'] || m.webm.max)); if (u) return u; }
+  } catch (er) {}
+  return null;
+});
+ipcMain.handle('music:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Escolher música do jogo', properties: ['openFile'], filters: [{ name: 'Músicas', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'webm', 'mp4'] }] });
+  bringToFront();
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = path.join(ud(), 'musicas'); fs.mkdirSync(dir, { recursive: true });
+  const dst = path.join(dir, Date.now() + path.extname(r.filePaths[0]).toLowerCase());
+  fs.copyFileSync(r.filePaths[0], dst);
+  return pathToFileURL(dst).href;
+});
 
 ipcMain.handle('store:get', async (e, what, arg) => {
   try {

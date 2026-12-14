@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld('stark', {
   friends: () => call('steam:friends'),
   friend: id => call('steam:friend', id),
   editAvatar: () => call('steam:editAvatar'),
+  steamMusic: id => call('music:steam', id),
+  pickMusic: () => call('music:pick'),
   onAchChanged: fn => ipcRenderer.on('ach-changed', () => fn()),
   onEstrela: fn => ipcRenderer.on('estrela', (e, o) => fn(o)),
   adminReady: () => call('admin:ready'),
