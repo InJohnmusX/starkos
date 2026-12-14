@@ -685,8 +685,8 @@ async function wifiConnect(n) {
   setCache.net = null; renderSetPanel(true);
 }
 async function loadSetInfo() {
-  const [auto, ver, uacFree, autoLog, adm] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady()]);
-  setInfo = { auto, ver, uacFree, autoLog, adm };
+  const [auto, ver, uacFree, autoLog, adm, gh] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady(), S.ghGet()]);
+  setInfo = { auto, ver, uacFree, autoLog, adm, gh };
 }
 function setRows(cat) {
   const I = setInfo, yes = v => v ? 'Sim' : 'Não';
@@ -749,8 +749,25 @@ function setRows(cat) {
       if (!r) return toast('Não deu pra salvar o relatório agora');
       modal('Relatório salvo', 'O arquivo "' + r.name + '" foi salvo na pasta Downloads do PC.\n\nPra me mandar: na conversa comigo, aperte o clipe (anexar) e escolha esse arquivo. Pode mandar junto com o vídeo ou a foto do problema.\n\nO relatório não tem senhas nem nada pessoal: só o que o StarkOS fez e os erros que aconteceram.', [{ label: 'Abrir a pasta Downloads', fn: () => S.openDownloads() }, { label: 'OK' }]);
     } },
+    { t: 'Enviar relatórios sozinho', d: 'Quando algo der errado, o relatório vai direto pro GitHub do StarkOS (você só me fala "deu problema")', v: I.gh ? 'Ligado' : 'Desligado', fn: () => menuGh() },
     { t: 'Botão de emergência', d: 'Se algo travar, segure o botão do meio do controle por 10 segundos: o StarkOS reinicia sozinho', v: '', fn: null }
   ];
+}
+async function menuGh() {
+  const on = await S.ghGet();
+  const save = async key => {
+    toast('Conferindo a chave...');
+    const r = await S.ghSet(key);
+    if (r === 'ok') { toast('Pronto! Os relatórios vão sozinhos pro GitHub'); setInfo.gh = true; renderSetPanel(true); }
+    else if (r === 'formato') modal('Chave inválida', 'Isso não parece uma chave do GitHub. Ela começa com "github_pat_". Copie de novo e tente outra vez.', [{ label: 'OK' }]);
+    else if (r === 'recusada') modal('Chave recusada', 'O GitHub não aceitou essa chave. Confira se escolheu o projeto "starkos" e a permissão "Issues: Read and write".', [{ label: 'OK' }]);
+    else toast('Não deu pra guardar a chave');
+  };
+  modal('Enviar relatórios sozinho', (on ? 'Está ligado: quando algo der errado, o relatório vai sozinho pro GitHub.\n\n' : 'Pra ligar, crie uma chave no GitHub (a conversa com o Claude tem o passo a passo), copie ela e escolha "Colar a chave que copiei".\n\n') + 'A chave fica guardada só neste PC.', [
+    { label: 'Colar a chave que copiei', fn: async () => { const k = await S.ghClip(); if (!k) return toast('Nada copiado. Copie a chave no GitHub primeiro'); save(k); } },
+    { label: 'Digitar a chave', fn: async () => { const k = await askText('Chave do GitHub', ''); if (k) save(k); } },
+    ...(on ? [{ label: 'Enviar um relatório agora', fn: async () => { toast('Enviando...'); toast(await S.ghSendNow() ? 'Relatório enviado!' : 'Não deu pra enviar agora'); } }, { label: 'Desligar', fn: async () => { await S.ghSet(''); setInfo.gh = false; renderSetPanel(true); toast('Envio automático desligado'); } }] : []),
+    { label: 'Cancelar' }]);
 }
 function renderSetCats() {
   $('setCats').innerHTML = SET_CATS.map(c => `<button class="scat nav${c.id === setCat ? ' on' : ''}" data-c="${c.id}"><span class="sico">${c.ico}</span>${esc(c.name)}</button>`).join('');

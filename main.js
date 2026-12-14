@@ -2965,6 +2965,42 @@ async function makeReport(reason, folder) {
     return { name };
   } catch (e) { log('relatório: ' + e); return null; }
 }
+// ===== Envio automático dos relatórios pro GitHub (lista de problemas do projeto StarkOS) =====
+// a chave fica só neste PC, guardada pelo Windows (nunca vai pro código do StarkOS)
+const GH_REPO = 'InJohnmusX/starkos';
+function ghKeyFile() { return path.join(ud(), 'github-chave.bin'); }
+function ghKey() { try { const { safeStorage } = require('electron'); return safeStorage.decryptString(fs.readFileSync(ghKeyFile())); } catch (e) { return null; } }
+async function ghCheck(key) {
+  try { const r = await net.fetch('https://api.github.com/repos/' + GH_REPO + '/issues?per_page=1', { headers: { Authorization: 'Bearer ' + key, 'User-Agent': 'StarkOS', Accept: 'application/vnd.github+json' } }); return r.ok; } catch (e) { return false; }
+}
+let ghSentToday = { day: '', n: 0 };
+async function ghSend(title, body) {
+  const key = ghKey(); if (!key) return false;
+  const day = new Date().toDateString(); if (ghSentToday.day !== day) ghSentToday = { day, n: 0 };
+  if (ghSentToday.n >= 20) return false; // no máximo 20 por dia
+  try {
+    const r = await net.fetch('https://api.github.com/repos/' + GH_REPO + '/issues', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'User-Agent': 'StarkOS', Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '[Relatório automático] ' + String(title).slice(0, 180), body: '```\n' + String(body).replace(/```/g, "'''").slice(-60000) + '\n```' }) });
+    if (r.ok) { ghSentToday.n++; log('relatório enviado pro GitHub'); return true; }
+    log('GitHub recusou o relatório: ' + r.status);
+  } catch (e) { log('relatório não foi pro GitHub: ' + e); }
+  return false;
+}
+ipcMain.handle('gh:get', () => !!ghKey());
+ipcMain.handle('gh:set', async (e, key) => {
+  if (!key) { try { fs.unlinkSync(ghKeyFile()); } catch (er) {} return 'off'; }
+  key = String(key).trim();
+  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(key)) return 'formato';
+  if (!(await ghCheck(key))) return 'recusada';
+  try { const { safeStorage } = require('electron'); fs.writeFileSync(ghKeyFile(), safeStorage.encryptString(key)); } catch (er) { return 'erro'; }
+  return 'ok';
+});
+ipcMain.handle('gh:clip', () => { try { return require('electron').clipboard.readText().trim(); } catch (e) { return ''; } });
+ipcMain.handle('gh:sendNow', async () => {
+  const folder = path.join(app.getPath('downloads'), 'StarkOS-relatorios');
+  const r = await makeReport('enviado pelo usuário', folder); if (!r) return false;
+  return ghSend('Relatório enviado pelo João', fs.readFileSync(path.join(folder, r.name), 'utf8'));
+});
 // ===== Perceber problemas sozinho: salva o relatório e avisa na tela =====
 const lastProblem = {}; let lastProblemNotice = 0;
 async function problem(what, detail) {
@@ -2979,7 +3015,9 @@ async function problem(what, detail) {
     const r = await makeReport(what, folder);
     // guarda só os 10 relatórios mais novos
     try { fs.readdirSync(folder).filter(x => x.startsWith('StarkOS-relatorio')).sort().reverse().slice(10).forEach(x => fs.unlinkSync(path.join(folder, x))); } catch (e) {}
-    if (r && now - lastProblemNotice > 2 * 60000) { lastProblemNotice = now; notice('Algo deu errado', what + '. O relatório já foi salvo em Downloads > StarkOS-relatorios: é só me mandar.'); }
+    let sent = false;
+    if (r) { try { sent = await ghSend(what, fs.readFileSync(path.join(folder, r.name), 'utf8')); } catch (e) {} }
+    if (r && now - lastProblemNotice > 2 * 60000) { lastProblemNotice = now; notice('Algo deu errado', sent ? what + '. O relatório já foi enviado sozinho: é só me falar "deu problema".' : what + '. O relatório já foi salvo em Downloads > StarkOS-relatorios.'); }
   } catch (e) {}
 }
 ipcMain.handle('problem', (e, what, detail) => problem(String(what || 'Erro na tela do StarkOS'), detail));
