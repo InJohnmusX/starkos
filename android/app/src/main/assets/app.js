@@ -21,11 +21,14 @@ let recentes = le('recentes', []), fixos = le('fixos', []);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const vibra = () => { try { S.vibrar ? S.vibrar(10) : navigator.vibrate(8); } catch (e) {} };
 
-function aviso(t) {
+function aviso(t, ms) {
   const a = $('aviso'); a.textContent = t; a.hidden = false;
-  clearTimeout(aviso.t); aviso.t = setTimeout(() => a.hidden = true, 2600);
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => a.hidden = true, ms || 2600);
 }
 window.aviso = aviso;
+// erro na tela: mostra em vez de travar
+function erroTela(m) { try { $('boot').classList.add('fora'); aviso('Erro: ' + String(m).slice(0, 140), 9000); } catch (e) {} }
+window.addEventListener('error', e => erroTela(e.message));
 
 function carregaApps() {
   try { apps = JSON.parse(S.apps()); } catch (e) { apps = []; }
@@ -415,7 +418,10 @@ document.addEventListener('keydown', e => {
 });
 
 // começa
-carregaApps(); desenhaInicio(); relogio(); status(); papelMudou();
-setInterval(relogio, 10000); setInterval(status, 30000);
+// começa: cada parte separada — se uma der erro, o resto abre do mesmo jeito (antes a tela podia ficar presa no logo)
+const passo = (n, f) => { try { f(); } catch (e) { erroTela(n + ': ' + (e && e.message || e)); } };
+passo('apps', carregaApps); passo('início', desenhaInicio); passo('relógio', relogio); passo('status', status); passo('papel', papelMudou);
+setInterval(() => passo('relógio', relogio), 10000); setInterval(() => passo('status', status), 30000);
 setTimeout(() => $('boot').classList.add('fora'), 700);
+try { const ue = S.ultimoErro && S.ultimoErro(); if (ue) setTimeout(() => aviso('O StarkOS fechou sozinho da última vez. Se acontecer de novo, mande um print desta mensagem: ' + ue.split('\n').slice(0, 2).join(' ').slice(0, 160), 12000), 1500); } catch (e) {}
 if (Date.now() - le('ultimaProcura', 0) > 6 * 3600e3) { guarda('ultimaProcura', Date.now()); setTimeout(() => procuraAtualizacao(false), 4000); }

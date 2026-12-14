@@ -85,12 +85,18 @@ public class MainActivity extends Activity {
         }
     };
 
+    File erroFile() { return new File(getFilesDir(), "ultimo-erro.txt"); }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // se o StarkOS fechar sozinho, guarda o motivo pra mostrar na próxima vez
+        final Thread.UncaughtExceptionHandler antes = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try (FileOutputStream o = new FileOutputStream(erroFile())) { o.write(android.util.Log.getStackTraceString(e).getBytes("UTF-8")); } catch (Exception x) {}
+            if (antes != null) antes.uncaughtException(t, e);
+        });
         Window w = getWindow();
         w.setStatusBarColor(0xff05091a); w.setNavigationBarColor(0xff05091a);
-        if (Build.VERSION.SDK_INT >= 28) { WindowManager.LayoutParams lp = w.getAttributes(); lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; w.setAttributes(lp); }
-        telaCheia();
+        try { if (Build.VERSION.SDK_INT >= 28) { WindowManager.LayoutParams lp = w.getAttributes(); lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; w.setAttributes(lp); } } catch (Exception e) {}
         web = new WebView(this);
         web.setBackgroundColor(0xff05091a);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -126,6 +132,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        telaCheia();
         web.loadUrl("https://" + HOST + "/index.html");
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED); f.addAction(Intent.ACTION_PACKAGE_REMOVED); f.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -159,6 +166,7 @@ public class MainActivity extends Activity {
     };
 
     void telaCheia() { // só a tela do StarkOS: sem a barra preta de cima (puxando de cima ela aparece por um tempo)
+      try {
         Window w = getWindow();
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
@@ -167,6 +175,7 @@ public class MainActivity extends Activity {
         } else {
             w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }
+      } catch (Exception e) {}
     }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) telaCheia(); }
 
@@ -305,6 +314,9 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String versao() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+        }
+        @JavascriptInterface public String ultimoErro() {
+            try { File f = erroFile(); if (!f.exists()) return ""; byte[] d = new byte[(int) Math.min(f.length(), 4000)]; try (FileInputStream in = new FileInputStream(f)) { in.read(d); } f.delete(); return new String(d, "UTF-8"); } catch (Exception e) { return ""; }
         }
         @JavascriptInterface public void virarPadrao() { // pede pro Android deixar o StarkOS como tela inicial
             ui.post(() -> {
