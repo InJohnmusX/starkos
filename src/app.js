@@ -92,7 +92,7 @@ async function startLive() {
       liveStream.getVideoTracks()[0].onended = () => { stopLive(); };
       document.body.classList.add('islive');
     }
-  } catch (e) { stopLive(); }
+  } catch (e) { stopLive(); if (running.game && !running.web) useSnap(true); } // o Windows não deixou gravar a janela: usa as fotos
   liveBusy = false;
 }
 // Plano B do fundo ao vivo: o StarkOS tira fotos seguidas da janela do jogo (funciona com qualquer jogo)
@@ -100,14 +100,13 @@ let snapMode = false;
 function useSnap(on) {
   if (snapMode === on) return;
   snapMode = on; ST.liveSnap(on);
-  $('liveImg').hidden = !on;
-  if (on) { $('live').hidden = true; document.body.classList.add('islive'); }
-  else if (!liveStream) document.body.classList.remove('islive');
+  if (!on) { $('liveImg').hidden = true; $('liveImg').removeAttribute('src'); if (!liveStream) document.body.classList.remove('islive'); }
+  else $('live').hidden = true;
 }
 ST.onLiveSnap(f => {
   if (!snapMode || !running.game) return;
   const u = 'file:///' + f.replace(/\\/g, '/') + '?' + Date.now(), im = new Image();
-  im.onload = () => { if (snapMode) $('liveImg').src = u; };
+  im.onload = () => { if (!snapMode) return; const li = $('liveImg'); li.src = u; if (li.hidden) { li.hidden = false; document.body.classList.add('islive'); } };
   im.src = u;
 });
 function stopLive() {

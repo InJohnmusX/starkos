@@ -683,7 +683,7 @@ function onHelper(line) {
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
   }
   else if (line === 'PADUSE') lastPadTime = Date.now();
-  else if (line.startsWith('SNAP|')) { if (win && win.isFocused()) win.webContents.send('live-snap', line.slice(5)); }
+  else if (line.startsWith('SNAP|')) { if (!snapLogged) { snapLogged = true; log('fundo ao vivo: fotos do jogo funcionando'); } if (win && win.isVisible() && !win.isMinimized()) win.webContents.send('live-snap', line.slice(5)); }
   else if (line.startsWith('PAD|')) {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
     else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
@@ -1638,7 +1638,8 @@ ipcMain.on('webapp:key', (e, k) => {
 ipcMain.handle('webapp:open', (e, key, url) => openWebApp(key, url));
 
 // ===================== Jogo ao vivo no fundo =====================
-ipcMain.handle('live:snap', (e, on) => sendCmd('snap|' + (on ? 'on' : 'off')));
+let snapLogged = false;
+ipcMain.handle('live:snap', (e, on) => { log('fundo ao vivo: fotos ' + (on ? 'ligadas' : 'desligadas')); sendCmd('snap|' + (on ? 'on' : 'off')); });
 ipcMain.handle('live:source', async () => {
   try {
     const g = gameInfo();
@@ -1648,6 +1649,7 @@ ipcMain.handle('live:source', async () => {
     const { desktopCapturer } = require('electron');
     const src = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
     const hit = src.find(x => x.id.startsWith('window:' + helperGame.hwnd + ':'));
+    if (!hit) log('fundo ao vivo: janela do jogo não encontrada (' + helperGame.hwnd + ')');
     return hit ? hit.id : null;
   } catch (e) { log('ao vivo: ' + e); return null; }
 });
