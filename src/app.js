@@ -545,11 +545,27 @@ function vigiarRemocao(it) {
   }, 10000);
 }
 
+// O aviso "Deseja permitir que este app faça alterações?" fica numa tela protegida do Windows:
+// nenhum programa (nem o controle) consegue clicar nela. Dá pra escolher o Windows liberar sozinho.
+function menuUac(free) {
+  if (free) return modal('Pedidos de permissão do Windows', 'Voltar a perguntar? O Windows vai mostrar de novo o aviso "Deseja permitir...", e nele só funciona o mouse de verdade.', [
+    { label: 'Voltar a perguntar', fn: async () => { toast('Mudando...'); await uacApply(false); } }, { label: 'Cancelar' }]);
+  modal('Pedidos de permissão do Windows', 'O aviso "Deseja permitir que este app faça alterações?" é uma tela protegida do Windows: nenhum programa consegue clicar nela, nem o controle. Se você liberar, o Windows para de perguntar e deixa os programas instalarem direto. Atenção: isso vale pra qualquer programa, então só baixe coisas de sites que você confia.', [
+    { label: 'Liberar sozinho (sem perguntar)', fn: async () => { toast('Mudando...'); await uacApply(true); } }, { label: 'Deixar como está' }]);
+}
+async function uacApply(free) {
+  let r = await S.uacSet(free);
+  if (r === 'semadmin') { toast('Confirme com o mouse a permissão do StarkOS (só dessa vez)'); if (await S.adminSetup()) r = await S.uacSet(free); }
+  const now = await S.uacGet();
+  toast(now === free ? (free ? 'Pronto: o Windows não vai mais perguntar' : 'Pronto: o Windows volta a perguntar') : 'Não deu pra mudar agora');
+}
 async function menuAjustes() {
   const auto = await S.getAutostart();
   const ver = await S.version();
+  const uacFree = await S.uacGet();
   const btns = [
     { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
+    { label: 'Pedidos de permissão do Windows: ' + (uacFree ? 'Liberar sozinho' : 'Perguntar'), fn: () => setTimeout(() => menuUac(uacFree), 0) },
     { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
     { label: 'Música na tela inicial: ' + (cfg.music === false ? 'Não' : 'Sim'), keep: true, fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); menuAjustes(); } },
     { label: 'Papel de parede', fn: () => setTimeout(() => modal('Papel de parede', '', [

@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld('stark', {
   onAchChanged: fn => ipcRenderer.on('ach-changed', () => fn()),
   onEstrela: fn => ipcRenderer.on('estrela', (e, o) => fn(o)),
   adminReady: () => call('admin:ready'),
+  uacGet: () => call('uac:get'),
+  uacSet: on => call('uac:set', on),
   adminSetup: () => call('admin:setup'),
   adminRemove: () => call('admin:remove'),
   onKbdOpen: fn => ipcRenderer.on('kbd-open', () => fn()),

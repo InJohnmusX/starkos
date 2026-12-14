@@ -55,6 +55,8 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
   [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern short VkKeyScan(char ch);
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
@@ -209,14 +211,31 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
   [StructLayout(LayoutKind.Sequential)] struct KI { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public KI ki; public long pad; }
-  static void TypeText(string t) {
-    var list = new List<INPUT>();
-    foreach (char ch in t) {
-      INPUT d = new INPUT(); d.type = 1; d.ki.scan = ch; d.ki.flags = 0x0004; list.Add(d);
-      INPUT u = new INPUT(); u.type = 1; u.ki.scan = ch; u.ki.flags = 0x0004 | 0x0002; list.Add(u);
-    }
-    if (list.Count > 0) SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+  // escreve como um teclado de verdade (teclas físicas), assim funciona também nos chats dos jogos
+  static void SendScan(ushort sc, bool up, bool ext) {
+    INPUT d = new INPUT(); d.type = 1; d.ki.scan = sc; d.ki.flags = 0x0008u | (up ? 0x0002u : 0u) | (ext ? 0x0001u : 0u);
+    SendInput(1, new[] { d }, Marshal.SizeOf(typeof(INPUT)));
   }
+  static void TypeChar(char ch) {
+    short r = VkKeyScan(ch);
+    if (r == -1 || ch == (char)10 || ch == (char)13) {
+      INPUT d = new INPUT(); d.type = 1; d.ki.scan = ch; d.ki.flags = 0x0004;
+      INPUT u = new INPUT(); u.type = 1; u.ki.scan = ch; u.ki.flags = 0x0004 | 0x0002;
+      SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(INPUT))); return;
+    }
+    uint vk = (uint)(r & 0xFF); int mods = (r >> 8) & 0xFF;
+    ushort sc = (ushort)MapVirtualKey(vk, 0);
+    if (sc == 0) { INPUT d = new INPUT(); d.type = 1; d.ki.scan = ch; d.ki.flags = 0x0004; INPUT u = d; u.ki.flags = 0x0004 | 0x0002; SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(INPUT))); return; }
+    if ((mods & 2) != 0) SendScan(0x1D, false, false);
+    if ((mods & 4) != 0) SendScan(0x38, false, false);
+    if ((mods & 1) != 0) SendScan(0x2A, false, false);
+    SendScan(sc, false, false); Thread.Sleep(8); SendScan(sc, true, false);
+    if ((mods & 1) != 0) SendScan(0x2A, true, false);
+    if ((mods & 4) != 0) SendScan(0x38, true, false);
+    if ((mods & 2) != 0) SendScan(0x1D, true, false);
+    Thread.Sleep(8);
+  }
+  static void TypeText(string t) { foreach (char ch in t) TypeChar(ch); }
   // fecha também os programas que ficam escondidos perto do relógio
   static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk" };
   static void KillBackground() {
@@ -285,7 +304,7 @@ public static class StarkHelper {
     foreach (var n in new[] { "steamwebhelper", "epicgameslauncher", "eadesktop", "onedrive", "searchapp", "searchui", "msedgewebview2" })
       foreach (var p in Process.GetProcessesByName(n)) { try { p.PriorityClass = on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; } catch {} }
   }
-  static void Key(byte vk, bool down) { keybd_event(vk, 0, down ? 0u : 2u, UIntPtr.Zero); }
+  static void Key(byte vk, bool down) { keybd_event(vk, (byte)MapVirtualKey(vk, 0), down ? 0u : 2u, UIntPtr.Zero); }
   static void Combo(params byte[] keys) { foreach (var k in keys) Key(k, true); for (int i = keys.Length - 1; i >= 0; i--) Key(keys[i], false); }
 
   // ---------- leitura do controle de PS4 / PS5 ----------
@@ -370,7 +389,7 @@ public static class StarkHelper {
     string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
-    bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue; int prevBtn = 0;
+    bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastInject = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
     Out("PRONTO");
@@ -393,10 +412,11 @@ public static class StarkHelper {
           string[] cmds = new string[0]; try { cmds = Directory.GetFiles(dir, "comando-*.txt"); Array.Sort(cmds); } catch {}
           foreach (var cf in cmds) {
             string cmd = ""; try { cmd = File.ReadAllText(cf).Trim(); File.Delete(cf); } catch { continue; }
+            lastCmd = DateTime.UtcNow; if (cmd == "resume") lastResume = DateTime.UtcNow;
             if (cmd == "home" || cmd == "homemin") {
               // tela inicial com o jogo aberto: o jogo vai pra trás (ou minimiza se ele insistir em ficar na frente)
               IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6);
-              if (game != IntPtr.Zero && IsWindow(game)) { SetWindowPos(game, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); SetWindowPos(game, new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); }
+              if (game != IntPtr.Zero && IsWindow(game) && (GetWindowLong(game, -20) & 0x8) != 0) SetWindowPos(game, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);
               Front(me);
             }
             else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6); Front(me); }
@@ -404,8 +424,9 @@ public static class StarkHelper {
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
             else if (cmd == "overlay|off") overlayMode = false;
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
-            else if (cmd == "key|enter") Combo(0x0D);
-            else if (cmd == "key|back") Combo(0x08);
+            else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
+            else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
+            else if (cmd == "key|chat") { if (gamePid != 0 && PName(gamePid).Contains("roblox")) { TypeChar('/'); Thread.Sleep(250); } }
             else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
             else if (cmd == "vol|get") VolStatus();
             else if (cmd.StartsWith("vol|")) { var v = Vol(); float f; if (v != null && float.TryParse(cmd.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) { Guid g0 = Guid.Empty; v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(1, f)), ref g0); v.SetMute(false, ref g0); } VolStatus(); }
@@ -454,7 +475,13 @@ public static class StarkHelper {
             if (!mine && fg != IntPtr.Zero && Cls(fg) == "#32770" && IsWindowVisible(fg)) fgApp = true;
             if (!mine) {
               string c = fg == IntPtr.Zero ? "" : Cls(fg);
-              if (fg == IntPtr.Zero || c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") { Front(me); Out("FRONT"); }
+              if (fg == IntPtr.Zero || c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") {
+                // só volta pra tela inicial se ninguém acabou de pedir outra coisa (teclado, menu, voltar ao jogo)
+                if (!overlayMode && (DateTime.UtcNow - lastCmd).TotalSeconds > 2.5) {
+                  if (game != IntPtr.Zero && IsWindow(game) && (DateTime.UtcNow - lastResume).TotalSeconds < 6) Front(game);
+                  else { Front(me); Out("FRONT"); }
+                }
+              }
               else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && IsWindowVisible(fg)) {
                 if (pend != null && DateTime.UtcNow < pendUntil) lastPendSeen = DateTime.UtcNow;
                 if (!done.Contains(fg.ToInt64()) && SteamBig(fg) && !(pend != null && DateTime.UtcNow < pendUntil) && (DateTime.UtcNow - lastPendSeen).TotalSeconds > 20) {
@@ -709,11 +736,14 @@ function hideKbd(text, enter) {
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
   sendCmd('overlay|off');
   const g = gameInfo();
-  if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('resume');
+  if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else if (g.game) sendCmd('resume');
   if (text || enter) setTimeout(() => {
-    if (text) sendCmd('type|' + Buffer.from(String(text), 'utf8').toString('base64'));
-    if (enter) setTimeout(() => sendCmd('key|enter'), 250);
-  }, 450);
+    if (text && g.game && !g.web) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever
+    setTimeout(() => {
+      if (text) sendCmd('type|' + Buffer.from(String(text), 'utf8').toString('base64'));
+      if (enter) setTimeout(() => sendCmd('key|enter'), 350);
+    }, 350);
+  }, 700);
 }
 ipcMain.handle('kbd:send', (e, t) => hideKbd(t, true));
 ipcMain.handle('kbd:type', (e, t) => sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')));
@@ -897,7 +927,7 @@ function overlayAction(a) {
   if (a === 'rest') { setTimeout(() => sendCmd('sleepscreen'), 500); return; }
   if (a === 'bt') { shell.openExternal('ms-settings:bluetooth'); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
-  if (a === 'kbd') { if (overlayFromGame) sendCmd('resume'); setTimeout(showKbd, 300); return; }
+  if (a === 'kbd') { showKbd(); return; } // o teclado aparece direto por cima do jogo
   if (a === 'gmouse') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); return; }
   if (a === 'rec') { toggleRec(); if (overlayFromGame) sendCmd('resume'); return; }
@@ -1309,6 +1339,16 @@ function adminKill(pid) {
   const id = 'k' + Date.now();
   try { fs.writeFileSync(path.join(adminDir(), 'job-' + id + '.json'), JSON.stringify({ id, exe: 'winget', kill: pid })); exec(`schtasks /run /tn ${ADMIN_TASK}`, { windowsHide: true }); } catch (e) {}
 }
+// Permissões do Windows: o aviso "Deseja permitir..." fica numa tela protegida onde nenhum programa
+// consegue clicar. O jogador pode escolher liberar automático (o Windows não pergunta mais).
+const UAC_KEY = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System';
+ipcMain.handle('uac:get', async () => (await regQuery(UAC_KEY, 'ConsentPromptBehaviorAdmin')) === '0x0');
+ipcMain.handle('uac:set', async (e, free) => {
+  if (!(await adminReady())) return 'semadmin';
+  const id = await adminRun('C:\\Windows\\System32\\reg.exe', `add "${UAC_KEY}" /v ConsentPromptBehaviorAdmin /t REG_DWORD /d ${free ? 0 : 5} /f`);
+  for (let i = 0; i < 30 && id; i++) { await new Promise(r => setTimeout(r, 500)); if (adminFile(id, '.done') != null) break; }
+  return 'ok';
+});
 function adminFile(id, ext) { try { return fs.readFileSync(path.join(adminDir(), id + ext), 'utf8'); } catch (e) { return null; } }
 
 // ---------- Desinstalar (os saves ficam: eles ficam em Documentos/AppData, não na pasta do jogo) ----------
