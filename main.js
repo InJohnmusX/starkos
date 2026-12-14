@@ -423,6 +423,7 @@ public static class StarkHelper {
     string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
+    string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
     bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
@@ -496,6 +497,8 @@ public static class StarkHelper {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
               string gn = PName(gp);
+              pend = null; pendUntil = DateTime.MinValue; // o pedido de abrir já foi atendido: não adota mais janela nenhuma
+              if (gn != "" && gn != "explorer" && !gn.StartsWith("steam") && gn != "starkos") { closedName = gn; closeUntil = DateTime.UtcNow.AddSeconds(30); }
               ThreadPool.QueueUserWorkItem(_ => {
                 Thread.Sleep(2000);
                 if (gp != 0 && Alive(gp) && gn != "explorer") KillTree(gp);
@@ -525,6 +528,10 @@ public static class StarkHelper {
                 }
               }
               else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && IsWindowVisible(fg)) {
+                if (closedName != null && DateTime.UtcNow < closeUntil && fp != 0 && string.Equals(PName(fp), closedName, StringComparison.OrdinalIgnoreCase)) {
+                  // o jogo que acabou de ser fechado tentou abrir de novo (a Steam fez isso): fecha de novo
+                  KillTree(fp); Thread.Sleep(15); tick++; continue;
+                }
                 if (pend != null && DateTime.UtcNow < pendUntil) lastPendSeen = DateTime.UtcNow;
                 if (!done.Contains(fg.ToInt64()) && SteamBig(fg) && !(pend != null && DateTime.UtcNow < pendUntil) && (DateTime.UtcNow - lastPendSeen).TotalSeconds > 20) {
                   // a Steam abriu sozinha por cima: manda ela pra barra e volta pra tela certa
