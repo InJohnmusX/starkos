@@ -6,62 +6,76 @@
 <title>StarkOS - central de controle</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:rgba(3,8,24,.72);color:#fff;font-family:"Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:transparent;color:#fff;font-family:"Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
 body.pad,body.pad *{cursor:none!important}
-.wrap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(1500px,95vw)}
-.game{background:#13214a;border-radius:22px;padding:26px 30px;margin-bottom:18px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
-.kick{font-size:13px;letter-spacing:2px;color:#9fb6ff;text-transform:uppercase}
-h1{margin:6px 0 4px;font-size:32px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sub{color:#c9d5f5;font-size:15px}
-.row{display:flex;gap:12px;margin-top:18px}
-button{font-family:inherit;color:#fff;cursor:pointer}
+button{font-family:inherit;color:#fff;cursor:pointer;border:0}
 button:focus{outline:none}
-.b{min-height:56px;border-radius:14px;border:0;background:#1f3270;font-size:17px;padding:0 24px;flex:1}
-.b.danger{background:#7a1f2e}
-.cards{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px}
-.c{border:0;border-radius:18px;background:#13214a;padding:18px;text-align:left;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 30px rgba(0,0,0,.35)}
-.c .ct{font-size:13px;color:#9fb6ff;letter-spacing:1px;text-transform:uppercase}
-.c .cv{font-size:20px;font-weight:700;margin-top:8px}
-.c .cs{font-size:13px;color:#c9d5f5;margin-top:4px}
-.c.danger{background:#4a1520}
-.pbars{display:flex;gap:4px;margin-top:8px}.pbars i{flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,#fff var(--p,0%),#0b1636 var(--p,0%))}
-.vol{height:10px;border-radius:5px;background:#0b1636;margin-top:12px;overflow:hidden}
+/* central no estilo do PS5: uma faixa embaixo, o resto da tela continua aparecendo normal */
+.cc{position:absolute;left:0;right:0;bottom:0;padding:0 4vw 3.2vh;background:linear-gradient(to top,rgba(4,10,28,.96) 0%,rgba(4,10,28,.9) 62%,rgba(4,10,28,0) 100%);animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.game{display:flex;align-items:center;gap:22px;padding-top:30px}
+.gtxt{min-width:0;flex:0 1 auto}
+.kick{font-size:12px;letter-spacing:2px;color:#9fb6ff;text-transform:uppercase}
+h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{color:#c9d5f5;font-size:14px}
+.gbtns{display:flex;gap:10px;margin-left:auto}
+.b{height:48px;border-radius:24px;background:rgba(255,255,255,.12);font-size:16px;padding:0 24px;white-space:nowrap}
+.b.danger{background:rgba(214,51,108,.35)}
+.icons{display:flex;gap:12px;margin-top:22px;justify-content:center}
+.ic{position:relative;width:74px;height:74px;border-radius:20px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex:none;transition:transform .15s,background .15s}
+.ic .ico svg{width:32px;height:32px;display:block}
+.ic.danger{background:rgba(214,51,108,.28)}
+.ic .lbl{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);font-size:14px;white-space:nowrap;opacity:0;color:#dbe4ff}
+.ic.focus .lbl{opacity:1}
+.ic.focus{background:#fff;color:#0a1530;transform:scale(1.08)}
+.ic.danger.focus{background:#ff5c8a;color:#fff}
+.det{display:none;position:absolute;bottom:calc(100% + 18px);left:50%;transform:translateX(-50%);width:300px;background:#13214a;color:#fff;border-radius:18px;padding:16px 18px;text-align:left;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.ic.focus .det{display:block}
+.ic:first-child .det{left:0;transform:none}
+.ic:last-child .det{left:auto;right:0;transform:none}
+.det .ct{font-size:12px;color:#9fb6ff;letter-spacing:1px;text-transform:uppercase}
+.det .cv{font-size:20px;font-weight:700;margin-top:6px}
+.det .cs{font-size:13px;color:#c9d5f5;margin-top:4px}
+.pbars{display:flex;gap:4px;margin-top:10px}.pbars i{flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,#fff var(--p,0%),#0b1636 var(--p,0%))}
+.vol{height:10px;border-radius:5px;background:#0b1636;margin-top:10px;overflow:hidden}
 .vol i{display:block;height:100%;background:#fff;border-radius:5px;width:0}
-.focus{box-shadow:0 0 0 4px #fff,0 0 24px 6px rgba(120,170,255,.55)!important}
-.hints{position:absolute;left:50%;transform:translateX(-50%);bottom:3vh;display:flex;gap:26px;font-size:16px;color:#c9d5f5}
+.ic.adj .det{box-shadow:0 0 0 3px #fff,0 14px 40px rgba(0,0,0,.5)}
+.b.focus{background:#fff;color:#0a1530}
+.b.danger.focus{background:#ff5c8a;color:#fff}
+.hints{display:flex;gap:26px;font-size:14px;color:#c9d5f5;justify-content:center;margin-top:48px}
 .hints span{display:flex;align-items:center;gap:8px}
-.hints b{min-width:28px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:13px;padding:0 6px}
+.hints b{min-width:26px;height:26px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:12px;padding:0 6px}
+.nogame .game{display:none}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="cc" id="cc">
   <div class="game" id="game">
-    <div class="kick">Aberto agora</div>
-    <h1 id="title">Jogo</h1>
-    <div class="sub" id="played"></div>
-    <div class="row">
+    <div class="gtxt"><div class="kick">Aberto agora</div><h1 id="title">Jogo</h1><div class="sub" id="played"></div></div>
+    <div class="gbtns">
       <button class="b nav" data-a="resume" id="bResume">Voltar ao jogo</button>
-      <button class="b nav" data-a="home">Ir para a tela inicial</button>
+      <button class="b nav" data-a="home">Tela inicial</button>
       <button class="b danger nav" data-a="close" id="bClose">Fechar o jogo</button>
     </div>
   </div>
-  <div class="cards">
-    <button class="c nav" data-a="vol" id="cVol"><div><div class="ct">Volume</div><div class="cv" id="vVal">--</div></div><div class="vol"><i id="vBar"></i></div><div class="cs">◀ ▶ muda · A deixa mudo</div></button>
-    <button class="c nav" data-a="bat"><div class="ct">Controle</div><div><div class="cv" id="bVal">--</div><div class="cs" id="bSub">Bateria</div></div></button>
-    <button class="c nav" data-a="bt"><div class="ct">Bluetooth</div><div><div class="cv">Conectar</div><div class="cs">Controle, fone, caixa de som</div></div></button>
-    <button class="c nav" data-a="downloads"><div class="ct">Downloads</div><div><div class="cv" id="dVal">Nenhum</div><div class="cs" id="dSub"></div></div></button>
-    <button class="c nav" data-a="wifi"><div class="ct">Internet</div><div><div class="cv" id="wVal">--</div><div class="cs" id="wSub"></div></div></button>
-    <button class="c nav" data-a="shot"><div class="ct">Captura de tela</div><div><div class="cv">Capturar</div><div class="cs">Salva uma foto da tela</div></div></button>
-    <button class="c nav" data-a="rec"><div class="ct">Gravar vídeo</div><div><div class="cv" id="rVal">Gravar</div><div class="cs" id="rSub">Grava a tela com som</div></div></button>
-    <button class="c nav" data-a="gmouse" id="cMouse"><div class="ct">Controle como mouse</div><div><div class="cv" id="gmVal">Desligado</div><div class="cs">Pra clicar em botões que só aceitam mouse</div></div></button>
-    <button class="c nav" data-a="kbd"><div class="ct">Teclado</div><div><div class="cv">Escrever</div><div class="cs">Teclado na tela pro jogo ou app</div></div></button>
-    <button class="c nav" data-a="perf"><div class="ct">Desempenho</div><div><div class="cv" id="pVal">--</div><div class="cs" id="pSub">Processador · memória · vídeo</div></div><div class="pbars"><i id="pb1"></i><i id="pb2"></i><i id="pb3"></i></div></button>
-    <button class="c nav" data-a="perfmode"><div class="ct">Modo desempenho</div><div><div class="cv" id="mVal">Normal</div><div class="cs">Processador no máximo e jogo com prioridade</div></div></button>
-    <button class="c nav" data-a="rest"><div class="ct">Modo descanso</div><div><div class="cv">Desligar a tela</div><div class="cs">Os downloads continuam</div></div></button>
-    <button class="c danger nav" data-a="closeall" id="cAll"><div class="ct">Fechar tudo</div><div><div class="cv">Fechar todos os apps</div><div class="cs" id="aSub"></div></div></button>
+  <div class="icons">
+    <button class="ic nav" data-a="vol" id="cVol"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></span><span class="lbl">Volume</span><div class="det"><div class="ct">Volume</div><div class="cv" id="vVal">--</div><div class="vol"><i id="vBar"></i></div><div class="cs" id="vHint">A pra ajustar</div></div></button>
+    <button class="ic nav" data-a="bat"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r=".8"/><circle cx="18" cy="13" r=".8"/></svg></span><span class="lbl">Controle</span><div class="det"><div class="ct">Controle</div><div class="cv" id="bVal">--</div><div class="cs" id="bSub">Bateria</div></div></button>
+    <button class="ic nav" data-a="bt"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg></span><span class="lbl">Bluetooth</span><div class="det"><div class="ct">Bluetooth</div><div class="cv">Conectar</div><div class="cs">Controle, fone, caixa de som</div></div></button>
+    <button class="ic nav" data-a="downloads"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span><span class="lbl">Downloads</span><div class="det"><div class="ct">Downloads</div><div class="cv" id="dVal">Nenhum</div><div class="cs" id="dSub"></div></div></button>
+    <button class="ic nav" data-a="wifi"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/></svg></span><span class="lbl">Internet</span><div class="det"><div class="ct">Internet</div><div class="cv" id="wVal">--</div><div class="cs" id="wSub"></div></div></button>
+    <button class="ic nav" data-a="shot"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg></span><span class="lbl">Captura de tela</span><div class="det"><div class="ct">Captura de tela</div><div class="cv">Capturar</div><div class="cs">Salva uma foto da tela</div></div></button>
+    <button class="ic nav" data-a="rec"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg></span><span class="lbl">Gravar vídeo</span><div class="det"><div class="ct">Gravar vídeo</div><div class="cv" id="rVal">Gravar</div><div class="cs" id="rSub">Grava a tela com som</div></div></button>
+    <button class="ic nav" data-a="kbd"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10"/></svg></span><span class="lbl">Teclado</span><div class="det"><div class="ct">Teclado</div><div class="cv">Escrever</div><div class="cs">Teclado na tela pro jogo ou app</div></div></button>
+    <button class="ic nav" data-a="gmouse" id="cMouse"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg></span><span class="lbl">Controle como mouse</span><div class="det"><div class="ct">Controle como mouse</div><div class="cv" id="gmVal">Desligado</div><div class="cs">Pra clicar em botões que só aceitam mouse</div></div></button>
+    <button class="ic nav" data-a="perf"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><rect x="5" y="12" width="3" height="6"/><rect x="10.5" y="8" width="3" height="10"/><rect x="16" y="4" width="3" height="14"/></svg></span><span class="lbl">Desempenho</span><div class="det"><div class="ct">Desempenho</div><div class="cv" id="pVal">--</div><div class="cs" id="pSub">Processador · memória · vídeo</div><div class="pbars"><i id="pb1"></i><i id="pb2"></i><i id="pb3"></i></div></div></button>
+    <button class="ic nav" data-a="perfmode"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L5 14h6l-1 8 8-12h-6l1-8z"/></svg></span><span class="lbl">Modo desempenho</span><div class="det"><div class="ct">Modo desempenho</div><div class="cv" id="mVal">Normal</div><div class="cs">Processador no máximo e jogo com prioridade</div></div></button>
+    <button class="ic nav" data-a="rest"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg></span><span class="lbl">Modo descanso</span><div class="det"><div class="ct">Modo descanso</div><div class="cv">Desligar a tela</div><div class="cs">Os downloads continuam</div></div></button>
+    <button class="ic nav danger" data-a="closeall" id="cAll"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg></span><span class="lbl">Fechar tudo</span><div class="det"><div class="ct">Fechar tudo</div><div class="cv">Fechar todos os apps</div><div class="cs" id="aSub"></div></div></button>
   </div>
+  <div class="hints" id="hints"></div>
 </div>
-<div class="hints" id="hints"></div>
 <script src="overlay.js"></script>
 </body>
 </html>

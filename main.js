@@ -1489,12 +1489,30 @@ function protect(pw) {
     c.stdin.end(Buffer.from(String(pw), 'utf8').toString('base64'));
   });
 }
+// confere a senha antes de guardar (senha errada criava um "segundo usuário" na tela de entrada do Windows)
+function checkLogin(users, pw) {
+  return new Promise(r => {
+    const ps = "$t=@'\nusing System; using System.Runtime.InteropServices;\npublic class StarkLogon { [DllImport(\"advapi32.dll\", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool LogonUser(string u, string d, string p, int t, int pr, out IntPtr h); [DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h); }\n'@; Add-Type -TypeDefinition $t; $in=[Console]::In.ReadToEnd().Trim().Split(' '); $pw=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($in[0])); for($i=1;$i -lt $in.Length;$i++){ $u=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($in[$i])); $p=$u.Split('|'); $h=[IntPtr]::Zero; $d=$null; if($p[1]){$d=$p[1]}; if([StarkLogon]::LogonUser($p[0],$d,$pw,2,0,[ref]$h)){ [StarkLogon]::CloseHandle($h) | Out-Null; Write-Output ('OK '+($i-1)); exit 0 } }; Write-Output 'NO'";
+    const c = execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 40000 }, (e, so) => { const m = String(so || '').match(/OK (\d+)/); r(m ? +m[1] : -1); });
+    const b = x => Buffer.from(String(x), 'utf8').toString('base64');
+    c.stdin.end([b(pw), ...users.map(u => b(u.user + '|' + (u.domain || '')))].join(' '));
+  });
+}
 ipcMain.handle('autologon:set', async (e, on, pw) => {
   if (!(await adminReady())) return 'semadmin';
   fs.mkdirSync(adminDir(), { recursive: true });
   const ps1 = path.join(adminDir(), 'autologon.ps1');
   fs.writeFileSync(ps1, '\ufeff' + AUTOLOGON_PS, 'utf8');
-  const who = await loginName();
+  const ms = await loginName();
+  // o jeito mais certo: o nome da conta no próprio PC (funciona também com conta da Microsoft)
+  const tries = [{ user: os.userInfo().username, domain: os.hostname() }, ...(ms.ms ? [{ user: ms.user, domain: '' }] : [])];
+  let who = tries[0];
+  if (on) {
+    const ok = await checkLogin(tries.map(t => ({ user: t.user, domain: t.domain === os.hostname() ? '.' : '' })), pw);
+    if (ok < 0) return 'senhaerrada';
+    who = tries[ok];
+    log('entrar sem senha: usando a conta ' + (ok === 0 ? 'do PC' : 'da Microsoft'));
+  }
   let encFile = path.join(adminDir(), 'al-' + Date.now() + '.txt');
   if (on) { const enc = await protect(pw); if (!enc) return 'erro'; fs.writeFileSync(encFile, enc); }
   const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');

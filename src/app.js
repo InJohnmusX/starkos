@@ -588,6 +588,7 @@ async function menuAutologon(on) {
       if (!pw) return;
       toast('Configurando...');
       const r = await autologonApply(true, pw);
+      if (r === 'senhaerrada') return modal('Senha errada', 'O Windows não aceitou essa senha, então nada foi mudado. Use a mesma senha que você digita pra entrar no Windows' + (who && who.ms ? ' (a senha do e-mail ' + who.user + ', não o PIN)' : '') + '.', [{ label: 'Tentar de novo', fn: () => setTimeout(() => menuAutologon(false), 0) }, { label: 'Cancelar' }]);
       if (r === 'ok') { if (!(await S.getAutostart())) await S.setAutostart(true); modal('Pronto!', 'Da próxima vez que ligar o PC, ele vai direto pro StarkOS. Se a senha estiver errada, o Windows só vai pedir a senha normalmente, e aí é só tentar de novo aqui.', [{ label: 'OK' }]); }
       else toast('Não deu pra configurar agora');
     }, 0) }, { label: 'Cancelar' }]);

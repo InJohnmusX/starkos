@@ -1,6 +1,6 @@
 // Central de controle (botão do meio do controle)
 const S = window.stark;
-let focused = null, info = {}, vol = 50, busy = false;
+let focused = null, info = {}, vol = 50, busy = false, volAdj = false;
 const $ = id => document.getElementById(id);
 
 function beep(f1, f2, v) {
@@ -20,7 +20,7 @@ function setFocus(el, silent) {
   if (!silent) beep(1250, 0, 0.12);
 }
 function move(dir) {
-  if (dir === 'left' || dir === 'right') { if (focused && focused.id === 'cVol') return setVol(vol + (dir === 'right' ? 5 : -5)); }
+  if (volAdj) { if (dir === 'left' || dir === 'right') setVol(vol + (dir === 'right' ? 5 : -5)); return; }
   const list = navs();
   if (!focused || !list.includes(focused)) return setFocus(list[0]);
   const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
@@ -30,16 +30,19 @@ function move(dir) {
     const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
     const m = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy, sd = dir === 'right' || dir === 'left' ? dy : dx;
     if (m <= 4) continue;
+    if ((dir === 'left' || dir === 'right') && Math.abs(sd) > 60) continue; // esquerda/direita só na mesma fileira
     const sc = m + Math.abs(sd) * 2.5; if (sc < bs) { bs = sc; best = el; }
   }
   if (best) setFocus(best);
 }
+// volume: A entra no ajuste (◀ ▶ muda, X deixa mudo), A ou B sai
+function setAdj(on) { volAdj = on; $('cVol').classList.toggle('adj', on); $('vHint').textContent = on ? '◀ ▶ muda · X deixa mudo · A pronto' : 'A pra ajustar'; }
 function setVol(v) { vol = Math.max(0, Math.min(100, v)); showVol(vol, false); beep(1000, 0, 0.1); S.overlayAction('vol|' + (vol / 100).toFixed(2)); }
 function showVol(v, muted) { $('vVal').textContent = muted ? 'Mudo' : v + '%'; $('vBar').style.width = (muted ? 0 : v) + '%'; }
 
 function act(a) {
   if (busy) return;
-  if (a === 'vol') { beep(700, 1300, 0.18); return S.overlayAction('mute'); }
+  if (a === 'vol') { beep(700, 1300, 0.18); return setAdj(!volAdj); }
   if (a === 'perf') { beep(700, 1300, 0.18); return; }
   if (a === 'bat' || a === 'wifi') { beep(700, 1300, 0.18); return S.overlayAction('bat'); }
   if (a === 'close' && !$('bClose').dataset.sure) { $('bClose').dataset.sure = 1; $('bClose').textContent = (info.web ? 'Fechar o app' : 'Fechar o jogo') + '? Aperte de novo'; beep(500, 800, 0.16); return; }
@@ -50,12 +53,14 @@ function act(a) {
 }
 document.querySelectorAll('.nav').forEach(b => {
   b.onclick = () => act(b.dataset.a);
-  b.onmouseenter = () => { document.body.classList.remove('pad'); setFocus(b, true); };
+  b.onmouseenter = () => { document.body.classList.remove('pad'); if (!volAdj) setFocus(b, true); };
 });
 function onKey(k) {
   document.body.classList.add('pad');
   if (['up', 'down', 'left', 'right'].includes(k)) move(k);
   else if (k === 'a') { if (focused) act(focused.dataset.a); }
+  else if (k === 'x' && volAdj) { beep(700, 1300, 0.18); S.overlayAction('mute'); }
+  else if (k === 'b' && volAdj) { beep(700, 380, 0.16); setAdj(false); }
   else if (k === 'b') { beep(700, 380, 0.16); S.overlayAction(info.game ? 'resume' : 'hide'); }
 }
 S.onPad(onKey);
@@ -72,7 +77,7 @@ function hints(ps) {
 const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 S.onOverlayInfo(d => {
   if (d === null) { info.perfMode = !info.perfMode; $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal'; return; }
-  info = d || {};
+  info = d || {}; setAdj(false);
   $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal';
   $('gmVal').textContent = info.gameMouse ? 'Ligado' : 'Desligado';
   $('game').hidden = !info.game;
