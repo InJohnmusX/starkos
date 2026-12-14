@@ -3051,7 +3051,36 @@ ipcMain.handle('update:check', () => {
   autoUpdater.checkForUpdates().catch(() => sendUpd('erro'));
 });
 ipcMain.handle('update:download', () => autoUpdater && autoUpdater.downloadUpdate().catch(() => sendUpd('erro')));
-ipcMain.handle('update:install', () => { quitting = true; sendCmd('poweroff'); setTimeout(() => autoUpdater && autoUpdater.quitAndInstall(true, true), 400); }); // a barra do Windows não aparece durante a atualização
+// tela "Atualizando o StarkOS..." que cobre tudo enquanto a versão nova instala (some quando o StarkOS novo abrir)
+const SPLASH_PS = String.raw`
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form
+$f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.TopMost = $true; $f.ShowInTaskbar = $false
+$f.BackColor = [Drawing.Color]::FromArgb(10, 17, 40); $f.Cursor = [Windows.Forms.Cursors]::WaitCursor
+$l = New-Object Windows.Forms.Label
+$l.Text = $args[0]; $l.ForeColor = [Drawing.Color]::White; $l.Font = New-Object Drawing.Font('Segoe UI', 30, [Drawing.FontStyle]::Bold)
+$l.AutoSize = $false; $l.Dock = 'Fill'; $l.TextAlign = 'MiddleCenter'
+$f.Controls.Add($l)
+$t = New-Object Windows.Forms.Timer; $t.Interval = 500; $n = 0
+$t.Add_Tick({ $script:n++; $l.Text = $args[0]; if ($script:n % 2 -eq 0) { [Windows.Forms.Cursor]::Hide() }; if ($script:n -gt 240) { $f.Close() } })
+$f.Add_Shown({ [Windows.Forms.Cursor]::Hide(); $t.Start() })
+[Windows.Forms.Application]::Run($f)
+`;
+function showSplash(text) {
+  try {
+    const f = path.join(ud(), 'atualizando.ps1'); fs.writeFileSync(f, '﻿' + SPLASH_PS, 'utf8');
+    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', f, text], { detached: true, stdio: 'ignore', windowsHide: true });
+    fs.writeFileSync(path.join(ud(), 'atualizando.pid'), String(p.pid)); p.unref();
+  } catch (e) {}
+}
+function hideSplash() {
+  try { const pid = +fs.readFileSync(path.join(ud(), 'atualizando.pid'), 'utf8'); fs.unlinkSync(path.join(ud(), 'atualizando.pid')); if (pid) exec('taskkill /PID ' + pid + ' /T /F', { windowsHide: true }); } catch (e) {}
+}
+ipcMain.handle('update:install', () => {
+  quitting = true; sendCmd('poweroff'); // a barra do Windows não aparece durante a atualização
+  showSplash('Atualizando o StarkOS...   não desligue o PC');
+  setTimeout(() => autoUpdater && autoUpdater.quitAndInstall(true, true), 1500);
+});
 
 // ===================== Começo =====================
 app.whenReady().then(() => {
@@ -3067,6 +3096,8 @@ app.whenReady().then(() => {
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
   setTimeout(startStoreDl, 8000);
+  if (win && win.isVisible()) setTimeout(hideSplash, 2500); else if (win) win.once('show', () => setTimeout(hideSplash, 1500));
+  setTimeout(hideSplash, 15000);
   playtime = readJson(playFile(), {});
   estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);

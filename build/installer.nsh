@@ -3,9 +3,14 @@
   nsExec::Exec 'taskkill /IM StarkOS.exe'
   Sleep 1500
   nsExec::Exec 'taskkill /F /IM StarkOS.exe'
-  System::Call 'user32::FindWindow(t "Shell_TrayWnd", p 0) p.r0'
-  System::Call 'user32::ShowWindow(p r0, i 5)'
-  System::Call 'user32::SystemParametersInfo(i 0x57, i 0, p 0, i 0)'
+  ; se o StarkOS abre no lugar da área de trabalho, a barra do Windows continua escondida durante a atualização
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows NT\CurrentVersion\Winlogon" "Shell"
+  ${If} $1 == ""
+  ${OrIf} $1 == "explorer.exe"
+    System::Call 'user32::FindWindow(t "Shell_TrayWnd", p 0) p.r0'
+    System::Call 'user32::ShowWindow(p r0, i 5)'
+    System::Call 'user32::SystemParametersInfo(i 0x57, i 0, p 0, i 0)'
+  ${EndIf}
 !macroend
 !macro customInstall
   ; tira o desinstalador antigo (das versões 1.0 a 1.4)
