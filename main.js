@@ -1407,6 +1407,32 @@ async function scanAll() {
   for (const it of [...games, ...apps]) if (String(it.id).startsWith('uwp:')) { const u = storeApps.find(x => 'uwp:' + x.id.split('_')[0] === it.id); const lg = u && storeLogo(u.loc); if (lg) { try { it.bigIcon = 'data:image/png;base64,' + fs.readFileSync(lg).toString('base64'); } catch (e) {} } }
   const sInfo = storeApps.length ? await shortcutInfo(storeApps.map(u => 'shell:AppsFolder' + String.fromCharCode(92) + u.id)) : {};
   Object.assign(info, sInfo);
+  // Minecraft Java: não tem atalho próprio, é jogado de dentro do Minecraft Launcher
+  try {
+    const mc = path.join(process.env.APPDATA || '', '.minecraft');
+    const vers = fs.existsSync(path.join(mc, 'versions')) ? fs.readdirSync(path.join(mc, 'versions')).filter(v => fs.existsSync(path.join(mc, 'versions', v, v + '.jar'))) : [];
+    const launcher = apps.find(a => /minecraft launcher/i.test(a.name));
+    if (vers.length && launcher && !games.some(g => /java/i.test(g.name) && /minecraft/i.test(g.name))) {
+      games.push({ id: 'mcjava', name: 'Minecraft: Java Edition', kind: 'game', launch: launcher.launch, iconPath: launcher.iconPath, target: launcher.target, bigIcon: launcher.bigIcon, viaLauncher: true });
+    }
+  } catch (e) {}
+  // rede de segurança: jogos registrados no Windows que ficaram sem atalho (instalados por qualquer launcher)
+  try {
+    const reg = await uninstallEntries();
+    const have = new Set([...games, ...apps].map(x => norm(x.name)));
+    const haveT = new Set([...games, ...apps].map(x => String(x.target || '').toLowerCase()).filter(Boolean));
+    for (const e of reg) {
+      const exe = (String(e.DisplayIcon || '').match(/^"?([a-z]:[^",]+?\.exe)/i) || [])[1];
+      if (!exe || haveT.has(exe.toLowerCase()) || have.has(norm(e.DisplayName))) continue;
+      if (/(uninstall|unins|setup|launcher|redist|runtime|driver|update|helper|service)/i.test(exe + ' ' + e.DisplayName)) continue;
+      if (!fs.existsSync(exe) || !(looksLikeGame(exe) || GAME_NAME.test(e.DisplayName))) continue;
+      if (similar(norm(e.DisplayName))) continue;
+      have.add(norm(e.DisplayName)); haveT.add(exe.toLowerCase());
+      games.push({ id: 'reg:' + norm(e.DisplayName), name: String(e.DisplayName).replace(/\s+\(.*?\)$/, ''), kind: 'game', launch: { type: 'path', value: exe }, iconPath: exe, target: exe });
+    }
+    const extra = games.filter(g => String(g.id).startsWith('reg:')).map(g => g.iconPath);
+    if (extra.length) Object.assign(info, await shortcutInfo(extra));
+  } catch (e) {}
   await steamArtFor(games.filter(g => !g.art && !String(g.id).startsWith('steam:')));
   const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
   games.sort(byName); apps.sort(byName);
@@ -1530,7 +1556,7 @@ setInterval(async () => {
 }, 15000);
 function watchLib() {
   const env = process.env;
-  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), 'C:\\XboxGames', 'D:\\XboxGames', ...steamLibs];
+  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), 'C:\\XboxGames', 'D:\\XboxGames', path.join(env.APPDATA || '', '.minecraft', 'versions'), ...steamLibs];
   for (const d of dirs) {
     try { fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
       if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
