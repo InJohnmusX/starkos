@@ -1267,7 +1267,7 @@ function storeStartApps() {
       let j = JSON.parse(String(so || '').trim() || '[]'); if (!Array.isArray(j)) j = [j];
       // só esconde as peças do próprio Windows (calculadora, fotos, configurações...); o resto aparece
       const sys = /^(windows\.|microsoftwindows\.|microsoftcorporationii\.|ms-|c5e2524a-|e2a4f912-|1527c705-|f46d4000-|realtek|nvidia|amd|intel|dolby|appup\.intel|ad2f1837\.|microsoft\.(windows|zune|bing|getstarted|gethelp|people|mspaint|paint|office|microsoftofficehub|yourphone|mixedreality|microsoft3dviewer|screensketch|xboxgameoverlay|xboxgamingoverlay|xboxidentityprovider|xboxspeechtotextoverlay|wallet|microsoftstickynotes|549981c3f5f10|microsoftedge|skypeapp|outlookforwindows|powerautomatedesktop|todos|whiteboard|clipchamp|copilot|desktopappinstaller|storepurchaseapp|vp9|hevc|webp|heif|raw|av1|mpeg2|vclibs|net\.|ui\.xaml|services\.store|secHealthui|sechealthui|immersivecontrolpanel|bingweather|bingnews))/i;
-      const okMs = /^microsoft\.(gamingapp|xboxapp|minecraftuwp|4297127d64ec6|microsoftsolitairecollection)/i;
+      const okMs = /^microsoft\.(gamingapp|xboxapp|minecraftuwp|4297127d64ec6|microsoftsolitairecollection|windowsstore)/i;
       r(j.filter(x => x && x.AppID && x.Name).map(x => ({ name: x.Name, id: x.AppID })).filter(x => !sys.test(x.id) || okMs.test(x.id)));
     } catch (er) { r([]); }
   }));
