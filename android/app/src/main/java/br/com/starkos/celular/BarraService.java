@@ -41,7 +41,9 @@ public class BarraService extends AccessibilityService {
     int corBarra = 0xff05091a, corTopo = 0xff05091a; // cor do app embaixo e em cima: as barras do StarkOS se misturam com o app
     void tiraFoto(Runnable depois) {
         final String p = appNaFrente;
-        if (Build.VERSION.SDK_INT < 30 || p == null || !fotosLigadas() || System.currentTimeMillis() - tFoto < 400) { if (depois != null) depois.run(); return; }
+        // a cor do app é pega sempre (pras barras se misturarem com ele); a foto só é guardada se "Fotos dos apps" estiver ligado
+        final boolean salvar = fotosLigadas();
+        if (Build.VERSION.SDK_INT < 30 || p == null || System.currentTimeMillis() - tFoto < 400) { if (depois != null) depois.run(); return; }
         tFoto = System.currentTimeMillis();
         final boolean[] feito = { false };
         final Runnable fim = () -> { if (!feito[0]) { feito[0] = true; if (depois != null) depois.run(); } };
@@ -59,6 +61,7 @@ public class BarraService extends AccessibilityService {
                                 final int cb = media(sw, H - baixo - 3), ct = media(sw, topo + 3);
                                 h.post(() -> { corBarra = cb; corTopo = ct; if (barra != null) barra.invalidate(); if (cima != null) cima.invalidate(); });
                                 // foto sem as barras de cima e de baixo, em boa resolução
+                                if (salvar) {
                                 int y0 = Math.min(topo, H / 4), alt = Math.max(1, H - y0 - Math.min(baixo, H / 4));
                                 Bitmap corte = Bitmap.createBitmap(sw, 0, y0, W, alt);
                                 float esc = Math.min(1f, 720f / W);
@@ -67,7 +70,9 @@ public class BarraService extends AccessibilityService {
                                 File tmp = new File(d, p + ".tmp");
                                 try (FileOutputStream o = new FileOutputStream(tmp)) { pq.compress(Bitmap.CompressFormat.JPEG, 88, o); }
                                 tmp.renameTo(new File(d, p + ".jpg"));
-                                sw.recycle(); corte.recycle(); pq.recycle();
+                                corte.recycle(); pq.recycle();
+                                }
+                                sw.recycle();
                             }
                             r.getHardwareBuffer().close();
                         } catch (Exception e) {}
@@ -85,7 +90,7 @@ public class BarraService extends AccessibilityService {
     }
     static boolean clara(int c) { return (((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114) / 1000 > 150; }
     int alturaTopo() { int id = getResources().getIdentifier("status_bar_height", "dimen", "android"); return id > 0 ? getResources().getDimensionPixelSize(id) : Math.round(24 * getResources().getDisplayMetrics().density); }
-    final Runnable fotoDeTempos = new Runnable() { @Override public void run() { if (appNaFrente != null && fotosLigadas() && barra != null && barra.isShown()) tiraFoto(null); h.postDelayed(this, 4000); } };
+    final Runnable fotoDeTempos = new Runnable() { @Override public void run() { if (appNaFrente != null && barra != null && barra.isShown()) tiraFoto(null); h.postDelayed(this, 4000); } };
     AudioTrack clique;
 
     @Override protected void onServiceConnected() {
@@ -97,6 +102,7 @@ public class BarraService extends AccessibilityService {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM;
+        if (Build.VERSION.SDK_INT >= 30) { lp.setFitInsetsTypes(0); lp.setFitInsetsSides(0); } // fica em cima da barra do Android, não acima dela
         if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         try { wm.addView(barra, lp); } catch (Exception e) {}
         // barra de cima do StarkOS (hora, bateria, internet): puxar pra baixo abre as notificações
@@ -106,6 +112,7 @@ public class BarraService extends AccessibilityService {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT);
         lpc.gravity = Gravity.TOP;
+        if (Build.VERSION.SDK_INT >= 30) { lpc.setFitInsetsTypes(0); lpc.setFitInsetsSides(0); } // em cima da barra de cima do Android, não embaixo dela
         if (Build.VERSION.SDK_INT >= 28) lpc.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         try { wm.addView(cima, lpc); } catch (Exception e) {}
         // tela cheia (vídeo, jogo): quando o Android esconde as barras dele, as do StarkOS somem junto
@@ -165,7 +172,7 @@ public class BarraService extends AccessibilityService {
         appNaFrente = ehApp ? p : null;
         starkNaFrente = p.equals(getPackageName());
         if (starkNaFrente) { corBarra = 0xff05091a; corTopo = 0xff05091a; barra.invalidate(); }
-        else if (ehApp && fotosLigadas()) h.postDelayed(() -> tiraFoto(null), 700); // pega a cor do app que acabou de abrir
+        else if (ehApp) h.postDelayed(() -> tiraFoto(null), 700); // pega a cor do app que acabou de abrir
         boolean jogo = false;
         try { ApplicationInfo ai = getPackageManager().getApplicationInfo(p, 0); jogo = Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME; } catch (Exception x) {}
         escondidaJogo = jogo; atualiza();
