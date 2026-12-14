@@ -404,3 +404,6 @@ body.islive .st{backdrop-filter:none;background:rgba(12,22,52,.9)}
 .bar.indet i{animation:indet 1.4s ease-in-out infinite}
 @keyframes indet{0%{margin-left:-30%}100%{margin-left:100%}}
 .bar{overflow:hidden}
+#heroCtrl{font-size:15px;font-weight:600;margin:-18px 0 24px;color:#9fb0d8}
+#heroCtrl.ok{color:#7dffa8}#heroCtrl.meio{color:#ffd77a}#heroCtrl.nao{color:#ff9d9d}
+#heroCtrl small{font-weight:400;color:#c9d5f5;opacity:.85}

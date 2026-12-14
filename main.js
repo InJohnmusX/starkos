@@ -345,6 +345,7 @@ public static class StarkHelper {
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
+  static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
   static bool HasAntiCheat(uint pid) {
     try {
       string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
@@ -455,6 +456,7 @@ public static class StarkHelper {
   public static void Run(int pid, long hwndVal, string dir) {
     IntPtr me = new IntPtr(hwndVal);
     Process proc = null; try { proc = Process.GetProcessById(pid); } catch { Taskbar(true); return; }
+    try { starkExe = proc.MainModule.FileName; } catch {}
     string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
@@ -656,7 +658,16 @@ public static class StarkHelper {
 
           // botão do meio (Xbox / PS)
           bool guide = (btn & 0x0400) != 0 || ((btn & 0x30) == 0x30);
-          if (guide && !guideDown) Out(mine ? "GUIDE" : "COMBO");
+          if (guide && !guideDown) { Out(mine ? "GUIDE" : "COMBO"); guideSince = DateTime.UtcNow.Ticks; emergDone = false; }
+          // botão de emergência: segurar o botão do meio por 10 segundos reinicia o StarkOS
+          if (guide && guideDown && !emergDone && DateTime.UtcNow.Ticks - guideSince > 100000000) {
+            emergDone = true; Unfreeze(); Out("EMERG");
+            ThreadPool.QueueUserWorkItem(_ => {
+              Thread.Sleep(4000);
+              // o StarkOS não respondeu (travado): o ajudante fecha e abre ele de novo
+              try { if (!proc.HasExited && !string.IsNullOrEmpty(starkExe)) { foreach (var sp in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(starkExe))) { try { sp.Kill(); } catch {} } Thread.Sleep(800); bool adm = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); if (adm) Process.Start("runas.exe", "/trustlevel:0x20000 " + (char)34 + starkExe + (char)34); else Process.Start(starkExe); } } catch {}
+            });
+          }
           guideDown = guide;
           bool padActive = btn != 0 || Math.Abs(lx) > 9000 || Math.Abs(ly) > 9000 || Math.Abs(ry) > 9000;
           long nowT = DateTime.UtcNow.Ticks;
@@ -828,6 +839,7 @@ async function startHelperAdmin(ps1, hwnd, token) {
 function onHelper(line) {
   if (!line) return;
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
+  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); return; }
   if (line === 'PRONTO') log('ajudante pronto');
   else if (line === 'FRONT') bringToFront();
@@ -2895,6 +2907,50 @@ function startStoreDl() {
     storeDlProc.on('exit', code => { storeDlProc = null; if (code === 1) storeDlFails = 99; else storeDlFails++; if (!quitting) setTimeout(startStoreDl, 30000); });
   } catch (e) { log('downloads da Store: ' + e); }
 }
+// o jogo funciona com controle? (Steam informa; os outros vêm da lista do StarkOS)
+const ctrlCache = {};
+ipcMain.handle('ctrl:for', async (e, id, name, art) => {
+  const k = id + '|' + name; if (k in ctrlCache) return ctrlCache[k];
+  let r = null;
+  try {
+    const sid = (String(id).match(/^steam:(\d+)/) || [])[1] || (String(art || '').match(/steam\/apps\/(\d+)\//) || [])[1];
+    if (sid) {
+      const j = await getJson(`${STEAM}/api/appdetails?appids=${sid}&cc=br&l=portuguese`, 7 * 86400000);
+      const d = j[sid] && j[sid].success && j[sid].data;
+      if (d) { const cats = (d.categories || []).map(c => c.id); r = d.controller_support === 'full' || cats.includes(28) ? 'sim' : d.controller_support === 'partial' || cats.includes(18) ? 'parcial' : 'nao'; }
+    }
+    if (!r) { const n = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, ''); const g = OTHER_GAMES.find(x => n(x[0]) === n(name) || (n(name).startsWith(n(x[0])) && n(x[0]).length >= 5)); if (g) r = g[5]; }
+  } catch (er) {}
+  ctrlCache[k] = r; return r;
+});
+// relatório de problemas: o registro do StarkOS + informações do PC (sem senhas e sem nada pessoal)
+ipcMain.handle('report:save', async () => {
+  try {
+    let reg = ''; try { reg = fs.readFileSync(path.join(app.getPath('userData'), 'registro.txt'), 'utf8'); } catch (e) {}
+    reg = reg.split(/\r?\n/).slice(-3000).join('\n');
+    // tira qualquer coisa que pareça e-mail ou senha
+    reg = reg.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '(e-mail)').replace(/(senha|password|pw)\s*[:=]\s*\S+/gi, '$1: (escondido)');
+    const g = gameInfo();
+    const info = [
+      'StarkOS ' + app.getVersion() + ' · relatório de ' + new Date().toLocaleString('pt-BR'),
+      'Windows: ' + os.release() + ' · ' + os.arch() + ' · memória ' + Math.round(os.totalmem() / 1073741824) + ' GB · processador ' + ((os.cpus()[0] || {}).model || '?'),
+      'Tela: ' + (() => { try { const d = require('electron').screen.getPrimaryDisplay(); return d.size.width + 'x' + d.size.height + ' zoom ' + d.scaleFactor; } catch (e) { return '?'; } })(),
+      'Permissão de administrador: ' + ((await adminReady()) ? 'sim' : 'não') + ' · ajudante: ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado'),
+      'Jogo aberto: ' + (g.game ? (g.title || g.id) : 'nenhum'),
+      'Downloads: ' + [...downloads.values()].map(d => d.name + ' (' + d.kind + ', ' + d.state + ', ' + (d.percent || 0) + '%)').join('; '),
+      '', '----- registro -----', reg
+    ].join('\n');
+    const name = 'StarkOS-relatorio-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.txt';
+    fs.writeFileSync(path.join(app.getPath('downloads'), name), info, 'utf8');
+    log('relatório salvo: ' + name);
+    return { name };
+  } catch (e) { log('relatório: ' + e); return null; }
+});
+ipcMain.handle('report:openDl', async () => {
+  const exe = path.join(process.env.windir || 'C:' + String.fromCharCode(92) + 'Windows', 'explorer.exe');
+  if (!(await explorerRunning())) { spawn(exe, [], { detached: true, stdio: 'ignore' }).unref(); for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 2000)); }
+  sendCmd('launch|app'); spawn(exe, [app.getPath('downloads')], { detached: true, stdio: 'ignore' }).unref();
+});
 ipcMain.handle('dl:hide', (e, id) => { extHidden.add(id); downloads.delete(id); dlSend(); });
 ipcMain.handle('dl:clear', () => { for (const [k, d] of downloads) if (d.state === 'concluido') downloads.delete(k); dlSave(); dlSend(); });
 ipcMain.handle('dl:list', () => [...downloads.values()].map(pub));

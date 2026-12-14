@@ -247,7 +247,7 @@ function renderHero() {
     $('heroName').textContent = store ? 'Stark Store' : 'Biblioteca';
     $('heroSub').textContent = store ? 'Jogos, ofertas e aplicativos' : 'Todos os jogos instalados no seu PC';
     $('btnJogar').textContent = 'Abrir';
-    $('btnMais').hidden = true;
+    $('btnMais').hidden = true; heroCtrl(null);
     $('bgcircle').style.background = store ? '#1d55d6' : '#16306b';
     return;
   }
@@ -261,7 +261,22 @@ function renderHero() {
   const pt = playtime[it.id] ? ' · Tempo jogado: ' + fmtT(playtime[it.id]) : '';
   $('heroSub').textContent = (isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir')) + (it.kind === 'game' ? pt : '');
   $('btnJogar').textContent = isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir';
+  heroCtrl(it);
   $('bgcircle').style.background = bgCache[it.icon] || colorOf(it.name);
+}
+// etiqueta "funciona com controle?" do jogo selecionado, com uma dica quando não funciona direito
+let ctrlFor = null;
+async function heroCtrl(it) {
+  const el = $('heroCtrl');
+  if (!it || it.kind !== 'game') { el.hidden = true; ctrlFor = null; return; }
+  if (ctrlFor === it.id) return; ctrlFor = it.id; el.hidden = true;
+  const c = await S.ctrlFor(it.id, it.name, it.art || '');
+  if (ctrlFor !== it.id || !c) return;
+  const steam = String(it.id).startsWith('steam:');
+  const tip = c === 'parcial' ? (steam ? 'Dica: na Steam, ative o "Steam Input" nas propriedades do jogo' : 'Dica: o controle do Xbox costuma funcionar melhor') : c === 'nao' ? (steam ? 'Dica: na Steam, ative o "Steam Input" pra usar o controle' : 'Dica: use teclado e mouse, ou abra o jogo pela Steam se ele estiver lá') : '';
+  el.className = c === 'sim' ? 'ok' : c === 'parcial' ? 'meio' : 'nao';
+  el.innerHTML = (c === 'sim' ? '🎮 Funciona com controle' : c === 'parcial' ? '🎮 Funciona com controle em parte' : '⌨ Feito pra mouse e teclado') + (tip ? ` <small>· ${esc(tip)}</small>` : '');
+  el.hidden = false;
 }
 let statsT = null, statsFor = null, statsIt = null, statsHtml = '';
 // estatísticas ao vivo: se atualizam sozinhas a cada 3 segundos enquanto o jogo está na tela
@@ -724,7 +739,14 @@ function setRows(cat) {
   ];
   return [
     { t: 'Verificar atualizações', d: 'Procura uma versão nova do StarkOS', v: '', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } },
-    { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: I.ver || '', fn: null }
+    { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: I.ver || '', fn: null },
+    { t: 'Relatório de problemas', d: 'Salva o que aconteceu no StarkOS num arquivo pra você mandar quando algo der errado', v: '', fn: async () => {
+      toast('Preparando o relatório...');
+      const r = await S.report();
+      if (!r) return toast('Não deu pra salvar o relatório agora');
+      modal('Relatório salvo', 'O arquivo "' + r.name + '" foi salvo na pasta Downloads do PC.\n\nPra me mandar: na conversa comigo, aperte o clipe (anexar) e escolha esse arquivo. Pode mandar junto com o vídeo ou a foto do problema.\n\nO relatório não tem senhas nem nada pessoal: só o que o StarkOS fez e os erros que aconteceram.', [{ label: 'Abrir a pasta Downloads', fn: () => S.openDownloads() }, { label: 'OK' }]);
+    } },
+    { t: 'Botão de emergência', d: 'Se algo travar, segure o botão do meio do controle por 10 segundos: o StarkOS reinicia sozinho', v: '', fn: null }
   ];
 }
 function renderSetCats() {
