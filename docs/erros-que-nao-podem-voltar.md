@@ -1,0 +1,27 @@
+# Erros que já aconteceram e não podem voltar
+
+Conferir esta lista antes de publicar qualquer versão que mexa no controle, no Cursor, nas janelas ou no menu do botão do meio.
+
+## Cursor
+- O Cursor tem que aparecer (a setinha visível) em QUALQUER app ou jogo quando estiver ligado — inclusive depois de voltar do menu do meio.
+- O Cursor NÃO pode desligar sozinho quando o app troca de janela (tela de carregamento, launcher → jogo, splash). Só desliga sozinho se o jogador voltou pra tela inicial sem nada aberto.
+- O Cursor NÃO pode ficar ligado "escondido": o que o menu mostra (Ligado/Desligado) tem que ser o que o ajudante está fazendo.
+- Com o Cursor desligado, a setinha não aparece sozinha nos apps (ex.: Microsoft Store).
+- Jogos com anti-cheat: o StarkOS não lê a memória do jogo, não tira foto da janela, não muda prioridade; o Cursor só funciona se o jogador ligar de propósito.
+
+## Menu do botão do meio / tela inicial
+- Com o menu aberto por cima de um jogo, o controle NUNCA pode mexer no jogo por trás (Minecraft, Roblox). O menu tem que ficar na frente de verdade.
+- O menu tem que abrir na hora (nada de esperar Wi-Fi ou outra coisa lenta antes de aparecer).
+- Nada de pausar (suspender) o processo do jogo: travou o PC inteiro.
+
+## Janelas e tela cheia
+- Jogos e apps em tela cheia, sem barra de minimizar/fechar (Roblox: F11 do próprio jogo).
+- A barra do Windows nunca aparece por cima dos apps; app nenhum treme ou deixa espaço embaixo.
+- Sem borda amarela em volta dos apps (gravação da janela só com o StarkOS na frente).
+
+## Downloads e instalação
+- Terminou de instalar → aparece na hora na tela inicial e sai da aba Downloads.
+- Nada de "erro" falso ao instalar (ler o resultado só quando o Windows terminar de escrever).
+
+## Teclado virtual
+- O texto tem que chegar no jogo (nos jogos vai colado de uma vez) e no chat do Roblox.

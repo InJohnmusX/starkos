@@ -1048,7 +1048,12 @@ function onHelper(line) {
     helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
     sendRunning();
   }
-  else if (line === 'NOGAME') { helperGame = null; cursorOff(); sendRunning(); sendCmd('gamemute|off'); }
+  else if (line === 'NOGAME') {
+    helperGame = null; sendRunning(); sendCmd('gamemute|off');
+    // o Cursor só desliga sozinho se o jogador voltou mesmo pra tela inicial sem nada aberto
+    // (antes desligava quando um app trocava de janela — tela de carregamento, launcher — e a setinha sumia)
+    setTimeout(() => { if (gameMouse && !helperGame && !(appWin && !appWin.isDestroyed()) && win && win.isFocused()) { cursorOff(); notice('Cursor desligado', 'O app fechou, o controle voltou ao normal'); } }, 4000);
+  }
   else if (line.startsWith('ERRO|')) log('ajudante: ' + line.slice(5));
 }
 function gameInfo() {
