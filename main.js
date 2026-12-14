@@ -1916,6 +1916,11 @@ ipcMain.handle('uninstall', async (e, item) => {
   try {
     if (item.wingetId && await adminReady()) { await adminRun('winget', `uninstall --id ${item.wingetId} -e --silent --accept-source-agreements --disable-interactivity`); return 'silencioso'; }
     if (item.id.startsWith('steam:')) { await shell.openExternal('steam://uninstall/' + item.id.slice(6)); return 'steam'; }
+    if (item.id.startsWith('uwp:')) { // app da Microsoft Store
+      const fam = item.id.slice(4).replace(/'/g, '');
+      execFile('powershell.exe', ['-NoProfile', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -like '${fam}*' } | Remove-AppxPackage`], { windowsHide: true, timeout: 120000 }, () => {});
+      return 'silencioso';
+    }
     if (item.id.startsWith('epic:') && item.installLocation) {
       const q = s2 => "'" + String(s2).replace(/'/g, "''") + "'";
       const cmd = `Remove-Item -LiteralPath ${q(item.installLocation)} -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath ${q(item.manifest)} -Force -ErrorAction SilentlyContinue`;
@@ -1925,10 +1930,18 @@ ipcMain.handle('uninstall', async (e, item) => {
     }
     const list = await uninstallEntries();
     const n = normN(item.name), tgt = String(item.target || '').toLowerCase();
+    // pasta de um registro: onde ele foi instalado, ou a pasta do desinstalador / do ícone
+    const exeDir = v => { const m = String(v || '').match(/^"?([a-z]:[^"]+?\.exe)/i); return m ? path.dirname(m[1]).toLowerCase() : ''; };
+    const inDir = d => d && d.length > 6 && tgt && tgt.startsWith(d.replace(/\\$/, '') + '\\');
     let hit = list.find(x => normN(x.DisplayName) === n)
-      || list.find(x => x.InstallLocation && tgt && tgt.startsWith(String(x.InstallLocation).toLowerCase().replace(/\\$/, '') + '\\'))
-      || list.find(x => { const d = normN(x.DisplayName); return n.length >= 5 && d.length >= 5 && (d.startsWith(n) || n.startsWith(d)); });
-    if (!hit) return 'nada';
+      || list.find(x => inDir(String(x.InstallLocation || '').toLowerCase()))
+      || list.find(x => { const d = normN(x.DisplayName); return n.length >= 5 && d.length >= 5 && (d.startsWith(n) || n.startsWith(d)); })
+      || list.find(x => inDir(exeDir(x.DisplayIcon)) || inDir(exeDir(x.UninstallString)));
+    if (!hit) {
+      // sem desinstalador registrado: oferece apagar a pasta do jogo/app (os saves ficam em outro lugar)
+      const dir = installFolder(item.target);
+      return dir ? 'pasta|' + dir : 'nada';
+    }
     if (await adminReady()) {
       let q = hit.QuietUninstallString ? String(hit.QuietUninstallString).trim() : '';
       if (!q) {
@@ -1950,6 +1963,41 @@ ipcMain.handle('uninstall', async (e, item) => {
   } catch (er) { log('desinstalar: ' + er); return 'erro'; }
 });
 ipcMain.handle('uninstall:done', () => goStark());
+// pasta que dá pra apagar com segurança (nunca pastas do Windows, nem pastas gerais como Arquivos de Programas)
+function installFolder(target) {
+  try {
+    if (!target || !/\.exe$/i.test(target) || !fs.existsSync(target)) return null;
+    let dir = path.dirname(target);
+    if (/^(bin|bin64|binaries|win64|win32|x64|x86|launcher|game|client)$/i.test(path.basename(dir))) dir = path.dirname(dir);
+    const low = dir.toLowerCase().replace(/\\+$/, ''), env = process.env, home = os.homedir().toLowerCase();
+    const bad = [env.windir, env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramData, env.APPDATA, env.LOCALAPPDATA, path.join(env.LOCALAPPDATA || '', 'Programs'), home,
+      path.join(home, 'desktop'), path.join(home, 'documents'), path.join(home, 'downloads'), env.PUBLIC, path.dirname(process.execPath), app.getPath('userData')]
+      .filter(Boolean).map(x => String(x).toLowerCase().replace(/\\+$/, ''));
+    if (low.split('\\').length < 3) return null; // C:\pasta é curto demais
+    if (bad.some(b => low === b || b.startsWith(low + '\\'))) return null;
+    if (env.windir && low.startsWith(env.windir.toLowerCase())) return null;
+    return dir;
+  } catch (e) { return null; }
+}
+ipcMain.handle('uninstall:folder', async (e, item, dir) => {
+  if (dir !== installFolder(item.target)) return 'erro';
+  const low = dir.toLowerCase() + '\\';
+  // fecha o que estiver rodando de dentro da pasta
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  const cmd = `Get-Process | Where-Object { $_.Path -and $_.Path.ToLower().StartsWith(${q(low)}) } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1; Remove-Item -LiteralPath ${q(dir)} -Recurse -Force -ErrorAction SilentlyContinue`;
+  const enc = Buffer.from(cmd, 'utf16le').toString('base64');
+  if (await adminReady()) {
+    const id = await adminRun(path.join(process.env.SystemRoot || 'C:' + String.fromCharCode(92) + 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), '-NoProfile -WindowStyle Hidden -EncodedCommand ' + enc);
+    for (let i = 0; i < 300 && id; i++) { await new Promise(r => setTimeout(r, 1000)); if (adminFile(id, '.done') != null) break; }
+  } else await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], { windowsHide: true, timeout: 300000 }, () => r()));
+  // apaga os atalhos que apontavam pra pasta (assim ele sai da lista)
+  const cache = readJson(iconFile(), {});
+  for (const f in cache) { const t = String((cache[f] || {}).t || '').toLowerCase(); if (t.startsWith(low) && /\.(lnk|url)$/i.test(f)) { try { fs.unlinkSync(f); } catch (er) {} } }
+  if (item.iconPath && /\.lnk$/i.test(item.iconPath)) { try { fs.unlinkSync(item.iconPath); } catch (er) {} }
+  const left = fs.existsSync(dir);
+  log('desinstalar (apagar pasta) ' + item.name + ': ' + (left ? 'sobrou algo' : 'ok'));
+  return left ? 'parcial' : 'ok';
+});
 
 const WINLOGON = 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon';
 function getAuto() { const c = readJson(cfgFile(), {}) || {}; return c.autostart !== false; }

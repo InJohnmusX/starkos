@@ -545,7 +545,17 @@ function mover(p, d) {
 function desinstalar(it) {
   confirmar(`Desinstalar ${it.name}?`, async () => {
     const r = await S.uninstall(it);
-    if (r === 'nada' || r === 'erro') { toast('Não achei o desinstalador de ' + it.name); return; }
+    if (typeof r === 'string' && r.startsWith('pasta|')) {
+      const dir = r.slice(6);
+      return setTimeout(() => modal('Desinstalar ' + it.name, it.name + ' não tem um desinstalador próprio (foi instalado sem registrar no Windows). Dá pra apagar a pasta dele:\n\n' + dir + '\n\nOs saves e configurações normalmente ficam em outra pasta e não são apagados.', [
+        { label: 'Apagar a pasta', fn: async () => {
+          toast('Apagando ' + it.name + '...');
+          const x = await S.uninstallFolder(it, dir);
+          if (x === 'ok' || x === 'parcial') { cfg.pinned = cfg.pinned.filter(p => p.id !== it.id); save(); renderTiles(); await scan(); toast(x === 'ok' ? it.name + ' foi desinstalado' : it.name + ' foi removido (alguns arquivos estavam em uso)'); }
+          else toast('Não deu pra apagar ' + it.name);
+        } }, { label: 'Cancelar' }]), 300);
+    }
+    if (r === 'nada' || r === 'erro') { modal('Desinstalar ' + it.name, 'Não achei o desinstalador de ' + it.name + ' nem a pasta dele. Se quiser, tire ele só da tela inicial.', [{ label: 'Tirar da tela inicial', fn: () => { cfg.pinned = cfg.pinned.filter(p => p.id !== it.id); save(); renderTiles(); } }, { label: 'Cancelar' }]); return; }
     if (r === 'silencioso') { toast('Desinstalando ' + it.name + '...'); vigiarRemocao(it); return; }
     if (r === 'ok') setTimeout(() => modal('Desinstalando ' + it.name, 'Termine na janela do desinstalador que abriu.\nOs seus saves não são apagados.', [
       { label: 'Pronto, voltar ao StarkOS', fn: () => S.uninstallDone() }
