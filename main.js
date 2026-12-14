@@ -1816,6 +1816,12 @@ let lastBat = '', batWaiters = [];
 ipcMain.handle('pad:info', () => new Promise(r => { batWaiters.push(r); sendCmd('bat|get'); setTimeout(() => { const i = batWaiters.indexOf(r); if (i >= 0) { batWaiters.splice(i, 1); r(lastBat || 'BAT|none'); } }, 2500); }));
 let zoomMult = 1.05, fitZoomFn = null;
 ipcMain.handle('zoom:set', (e, m) => { zoomMult = Math.max(0.8, Math.min(1.4, +m || 1.05)); if (fitZoomFn) fitZoomFn(); });
+// capa larga da Steam pelo nome do jogo (pra jogos de fora da Steam que também existem lá)
+ipcMain.handle('art:byName', async (e, name) => {
+  const g = { name: String(name || ''), id: 'x' };
+  try { await steamArtFor([g]); } catch (er) {}
+  return g.art2 || null;
+});
 const kindById = {};
 ipcMain.handle('launch', async (e, item) => {
   if (item && item.id) kindById[item.id] = item.kind;

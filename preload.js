@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('stark', {
   report: () => call('report:save'),
   btHas: () => call('bt:has'),
   padInfo: () => call('pad:info'),
+  artByName: n => call('art:byName', n),
   setZoom: m => call('zoom:set', m),
   ghGet: () => call('gh:get'),
   ghSet: key => call('gh:set', key),

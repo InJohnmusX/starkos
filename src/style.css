@@ -458,3 +458,8 @@ html.borda1,html.borda2{background:#000}
 #modal .box.big{width:min(900px,80vw)}
 #modal .box.big #mTitle{font-size:34px}
 #modal .box.big #mText{font-size:22px;line-height:1.75}
+.cc .ccbg{z-index:0!important;opacity:1}
+.cc::before{z-index:1!important;background:linear-gradient(180deg,rgba(8,14,36,0) 25%,rgba(8,14,36,.55) 55%,rgba(8,14,36,.95))}
+.cc>*:not(.ccbg){z-index:2!important}
+.cc .const{height:56px}
+.cc b,.cc span{text-shadow:0 2px 6px rgba(0,0,0,.8)}
