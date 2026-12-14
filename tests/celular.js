@@ -96,6 +96,10 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.tap('#btnTrocar'); await pg.waitForTimeout(400);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar.png' });
   check('Trocar de app mostra os apps usados', await pg.evaluate(() => document.querySelectorAll('#cartas .carta').length === 2));
+  await pg.evaluate(() => { fechaTrocar(); abreTrocar('app'); }); await pg.waitForTimeout(60);
+  check('Saindo do app pela barra: a tela encolhe até a carta', await pg.evaluate(() => !!document.getElementById('voa')));
+  await pg.waitForTimeout(500);
+  check('...e a animação termina', await pg.evaluate(() => !document.getElementById('voa') && !document.getElementById('trocar').hidden));
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar2.png' });
   const p0 = await pg.evaluate(() => document.querySelector('#cartas .carta').dataset.p);
   await pg.evaluate(() => fechaCarta(document.querySelector('#cartas .carta'))); await pg.waitForTimeout(700);

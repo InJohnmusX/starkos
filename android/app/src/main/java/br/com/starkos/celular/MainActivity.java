@@ -247,7 +247,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() { try { unregisterReceiver(mudou); } catch (Exception e) {} try { getPackageManager().getPackageInstaller().unregisterSessionCallback(sessoes); } catch (Exception e) {} pcFechar(); super.onDestroy(); }
     @Override protected void onResume() { super.onResume(); telaCheia(); js("window.aoVoltar && aoVoltar()"); }
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if ("br.com.starkos.TROCAR".equals(i.getAction())) js("window.abreTrocar && abreTrocar()"); else js("window.botaoInicio && botaoInicio()"); } // apertou o botão de início (ou o de trocar de app da barra do StarkOS)
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if ("br.com.starkos.TROCAR".equals(i.getAction())) js("window.abreTrocar && abreTrocar('app')"); else js("window.botaoInicio && botaoInicio()"); } // apertou o botão de início (ou o de trocar de app da barra do StarkOS)
     @Override public void onBackPressed() { js("window.voltar && voltar()"); } // a tela inicial nunca fecha
 
     void js(String c) { ui.post(() -> { if (web != null) web.evaluateJavascript(c, null); }); }

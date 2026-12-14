@@ -340,8 +340,8 @@ function listaAbertos() {
   let l = []; try { l = JSON.parse(S.usados()); } catch (e) {}
   return l.filter(x => achar(x.p) && !(fechados[x.p] && fechados[x.p] >= x.t));
 }
-function abreTrocar() {
-  if (!$('trocar').hidden && abreTrocar.ja) { abreTrocar.ja = false; return fechaTrocar(); }
+function abreTrocar(de) {
+  if (!$('trocar').hidden && abreTrocar.ja && de !== 'app') { abreTrocar.ja = false; return fechaTrocar(); }
   fechaFolha(); $('busca').hidden = true; fechaAbrir(); $('ajustes').hidden = true;
   abreTrocar.ja = true; vibra(); som('ok');
   const tr = $('trocar'); tr.hidden = false; tr.classList.remove('entra'); void tr.offsetWidth; tr.classList.add('entra');
@@ -362,6 +362,7 @@ function abreTrocar() {
   }).join('') : '<p style="margin:auto;color:#b7c4e6">Nenhum app aberto</p>';
   $('fecharTudo').hidden = !l.length;
   const cs = $('cartas'); cs.scrollLeft = 0;
+  if (de === 'app') minimiza(cs.querySelector('.carta'));
   const realca = () => { const c = cs.getBoundingClientRect(), mx = c.left + c.width / 2; cs.querySelectorAll('.carta').forEach(k => { if (k.dataset.arrasta) return; const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - mx) / c.width; k.style.transform = `scale(${1 - Math.min(.14, d * .3)})`; }); };
   cs.onscroll = realca; requestAnimationFrame(realca);
 }
@@ -379,6 +380,19 @@ $('fecharTudo').onclick = () => {
   ks.forEach((k, i) => setTimeout(() => fechaCarta(k), i * 70));
   setTimeout(() => aviso('Todos os apps foram fechados'), ks.length * 70 + 400);
 };
+// saiu do app pela barra: a tela do app encolhe até virar a carta (igual ao Android)
+function minimiza(k) {
+  if (!k) return; const f = k.querySelector('.foto');
+  $('trocar').classList.remove('entra');
+  const v = document.createElement('div'); v.id = 'voa';
+  Object.assign(v.style, { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px', borderRadius: '0px', backgroundImage: `url('${f ? f.src : ico(k.dataset.p)}')`, backgroundSize: f ? 'cover' : '30%', backgroundRepeat: 'no-repeat', transition: 'none' });
+  document.body.appendChild(v); k.style.opacity = '0';
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const r = k.getBoundingClientRect();
+    v.style.transition = ''; Object.assign(v.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: '30px' });
+    setTimeout(() => { k.style.opacity = ''; v.remove(); }, 380);
+  }));
+}
 // entrar no app: a carta cresce até encher a tela
 function entraCarta(k) {
   const p = k.dataset.p, r = k.getBoundingClientRect(), f = k.querySelector('.foto');
@@ -548,6 +562,6 @@ const passo = (n, f) => { try { f(); } catch (e) { erroTela(n + ': ' + (e && e.m
 passo('apps', carregaApps); passo('uso', recentesDoUso); passo('início', desenhaInicio); passo('relógio', relogio); passo('status', status); passo('papel', papelMudou);
 setInterval(() => passo('relógio', relogio), 10000); setInterval(() => passo('status', status), 30000);
 setTimeout(() => $('boot').classList.add('fora'), 700);
-if (location.hash === '#trocar') setTimeout(() => passo('trocar', abreTrocar), 750);
+if (location.hash === '#trocar') setTimeout(() => passo('trocar', () => abreTrocar('app')), 750);
 try { const ue = S.ultimoErro && S.ultimoErro(); if (ue) setTimeout(() => aviso('O StarkOS fechou sozinho da última vez. Se acontecer de novo, mande um print desta mensagem: ' + ue.split('\n').slice(0, 2).join(' ').slice(0, 160), 12000), 1500); } catch (e) {}
 if (Date.now() - le('ultimaProcura', 0) > 6 * 3600e3) { guarda('ultimaProcura', Date.now()); setTimeout(() => procuraAtualizacao(false), 4000); }

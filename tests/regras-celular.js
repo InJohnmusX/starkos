@@ -33,6 +33,10 @@ const regras = [
   ['Fotos dos apps: só se o usuário ligar, ficam só no celular', () => /getBoolean\("fotos", false\)/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /ligarFotos/.test(js)],
   ['Tela no máximo de quadros por segundo do celular', () => /preferredDisplayModeId/.test(java)],
   ['Ajustes organizados em grupos', () => /function desenhaAjustes/.test(js) && /class="grupo"/.test(js)],
+  ['Barras do StarkOS pegam a cor do app e somem em tela cheia', () => /corBarra/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /isVisible\(android\.view\.WindowInsets\.Type\.navigationBars\(\)\)/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
+  ['Barra de cima do StarkOS: hora, bateria, internet; puxar abre as notificações', () => /class Topo/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /GLOBAL_ACTION_NOTIFICATIONS/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
+  ['Fotos dos apps: boa resolução e sem as barras', () => /720f \/ W/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /createBitmap\(sw, 0, y0/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
+  ['Saindo do app pela barra: animação da tela encolhendo', () => /function minimiza/.test(js) && /abreTrocar\('app'\)/.test(java)],
   ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js) && /per_page=100/.test(js)],
   ['Atualização: baixa dentro do StarkOS e abre o instalador (não depende do navegador)', () => /public void atualizar\(String url/.test(java) && /S\.atualizar\(novaVersao\.url/.test(js) && /REQUEST_INSTALL_PACKAGES/.test(man)],
 ];
