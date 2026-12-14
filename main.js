@@ -348,7 +348,7 @@ public static class StarkHelper {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
-  static uint freezeWant = 0; static long freezeSince = 0;
+  static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero;
   static bool HasAntiCheat(uint pid) {
     try {
       string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
@@ -567,6 +567,8 @@ public static class StarkHelper {
             else if (cmd == "gamemouse|on") gameMouse = true;
             else if (cmd == "gamemouse|off") gameMouse = false;
             else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
+            else if (cmd == "kbdprev") { IntPtr pf = GetForegroundWindow(); uint pp; GetWindowThreadProcessId(pf, out pp); if (pp != (uint)pid) kbdPrev = pf; } // guarda a janela que estava na frente antes do teclado
+            else if (cmd == "kbdback") { if (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) { Front(kbdPrev); uint kp; GetWindowThreadProcessId(kbdPrev, out kp); string kk; bool isGame = (pidKind.TryGetValue(kp, out kk) && kk == "game") || IsGameProc(kp, Cls(kbdPrev)); if (!isGame) ShowCursor(); } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
             else if (cmd == "freeze|on") { freezeWant = gamePid; freezeSince = DateTime.UtcNow.Ticks; } // só pausa depois que o menu estiver na frente
             else if (cmd == "freeze|off") { freezeWant = 0; Unfreeze(); }
             else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
@@ -951,6 +953,7 @@ function showKbd() {
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
   estrelas.event('kbd');
+  sendCmd('kbdprev');
   const go = () => {
     kbdWin.webContents.send('kbd-open'); kbdWin.show(); kbdWin.focus(); sendCmd('overlay|on');
     try { sendCmd('fronthwnd|' + kbdWin.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
@@ -962,7 +965,7 @@ function hideKbd(text, enter) {
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
   sendCmd('overlay|off');
   const g = gameInfo();
-  if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else if (g.game) sendCmd('resume');
+  if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('kbdback'); // volta pra janela de antes (jogo, navegador ou app)
   if (text || enter) setTimeout(() => {
     if (text && g.game && !g.web) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever
     setTimeout(() => {
