@@ -67,7 +67,7 @@ import java.util.List;
 // StarkOS no celular: a tela inicial é uma página (assets/index.html) e esta parte conversa com o Android
 public class MainActivity extends Activity {
     static final String HOST = "starkos.local";
-    WebView web;
+    WebView web; String margens = "";
     final Handler ui = new Handler(Looper.getMainLooper());
     final LruCache<String, byte[]> icones = new LruCache<>(8 * 1024 * 1024) {
         @Override protected int sizeOf(String k, byte[] v) { return v.length; }
@@ -125,6 +125,7 @@ public class MainActivity extends Activity {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "nao achei", null, null);
                 }
             }
+            @Override public void onPageFinished(WebView v, String u) { if (!margens.isEmpty()) js(margens); v.requestApplyInsets(); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if (HOST.equals(r.getUrl().getHost())) return false;
                 abrirLinkFora(r.getUrl().toString());
@@ -133,6 +134,18 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         telaCheia();
+        // espaço das barras do celular (de cima, câmera e de baixo): a tela do StarkOS se ajusta a cada celular
+        web.setOnApplyWindowInsetsListener((v, ins) -> {
+            float dd = getResources().getDisplayMetrics().density; int top = 0, bot = 0, esq = 0, dir = 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets g = ins.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets st = ins.getInsets(WindowInsets.Type.statusBars());
+                top = Math.max(g.top, st.top); bot = g.bottom; esq = g.left; dir = g.right;
+            } else { top = ins.getSystemWindowInsetTop(); bot = ins.getSystemWindowInsetBottom(); esq = ins.getSystemWindowInsetLeft(); dir = ins.getSystemWindowInsetRight(); }
+            margens = "document.documentElement.style.setProperty('--topo','" + Math.round(top / dd) + "px');document.documentElement.style.setProperty('--baixo','" + Math.round(bot / dd) + "px');document.documentElement.style.setProperty('--esq','" + Math.round(esq / dd) + "px');document.documentElement.style.setProperty('--dir','" + Math.round(dir / dd) + "px')";
+            js(margens);
+            return ins;
+        });
         web.loadUrl("https://" + HOST + "/index.html" + ("br.com.starkos.TROCAR".equals(getIntent().getAction()) ? "#trocar" : ""));
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED); f.addAction(Intent.ACTION_PACKAGE_REMOVED); f.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -357,6 +370,7 @@ public class MainActivity extends Activity {
                 }).start();
             } catch (Exception e) { abrirLinkFora(url); }
         }
+        @JavascriptInterface public void som(String tipo) { Sons.toca(tipo); } // som pelo próprio Android: sai sempre, até quando o app está abrindo
         @JavascriptInterface public void virarPadrao() { // pede pro Android deixar o StarkOS como tela inicial
             ui.post(() -> {
                 try {

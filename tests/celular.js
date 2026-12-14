@@ -16,7 +16,7 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
     window.__abertos = []; window.__acoes = []; window.__apps0 = JSON.stringify(apps);
     window.Stark = { apps: () => JSON.stringify(apps), abrir: p => (__abertos.push(p), true), desinstalar: p => __acoes.push('desinst:' + p), info: p => __acoes.push('info:' + p),
       ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => window.__padrao || false, barraLigada: () => false, ligarBarra: () => __acoes.push('barra'), virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
-      temUso: () => true, pedirUso: () => 0, usados: () => JSON.stringify([{ p: 'com.spotify.music', t: Date.now() - 120000 }, { p: 'com.whatsapp', t: Date.now() - 3600000 }]),
+      temUso: () => window.__uso !== false, som: t => __acoes.push('som:' + t), pedirUso: () => 0, usados: () => JSON.stringify([{ p: 'com.spotify.music', t: Date.now() - 120000 }, { p: 'com.whatsapp', t: Date.now() - 3600000 }]),
       procurarPCs: () => setTimeout(() => pcsAchados([{ ip: '192.168.0.10', nome: 'PC-JOAO', porta: 47800 }]), 50), conectarPC: (ip, po, l) => { __acoes.push('conectar:' + l); setTimeout(() => pcDiz(l.startsWith('PEDIR') ? 'PIN' : l === 'PIN|1234' ? 'OK|tk1|PC-JOAO' : 'NAO'), 50); },
       pcEnviar: l => __acoes.push('pc:' + l), pcSair: () => 0, vibrar: () => 0 };
   }, APPS);
@@ -79,7 +79,13 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   check('Desinstalou: animação e o app sai da tela inicial', await pg.evaluate(() => document.getElementById('anim').className.includes('saiu') && !document.querySelector('#fila .bloco[data-p="com.novo.jogo"]')));
   await pg.waitForTimeout(2600);
   // barra do StarkOS
-  await pg.evaluate(() => { window.__padrao = true; aoVoltar(); }); await pg.waitForTimeout(200);
+  await pg.evaluate(() => { window.__padrao = true; window.__uso = false; aoVoltar(); }); await pg.waitForTimeout(200);
+  check('Recentes de verdade: aviso pra ativar aparece', await pg.evaluate(() => !document.getElementById('usoAviso').hidden));
+  await pg.evaluate(() => { window.__uso = true; aoVoltar(); }); await pg.waitForTimeout(200);
+  check('Recentes de verdade: app usado fora do StarkOS vai pra frente', await pg.evaluate(() => recentes[0] === 'com.spotify.music'));
+  check('Sons: tocam pelo Android', await pg.evaluate(() => __acoes.some(a => a.startsWith('som:'))));
+  await pg.evaluate(() => { document.documentElement.style.setProperty('--baixo', '48px'); aviso('teste'); }); await pg.waitForTimeout(200);
+  check('Mensagens ficam acima dos botões do celular', await pg.evaluate(() => innerHeight - document.getElementById('aviso').getBoundingClientRect().bottom >= 48));
   check('Barra do StarkOS: aviso pra ativar aparece', await pg.evaluate(() => !document.getElementById('barraAviso').hidden));
   await pg.tap('#btnBarra'); await pg.waitForTimeout(300);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-barra.png' });

@@ -5,8 +5,9 @@ const ico = p => 'https://starkos.local/icone/' + encodeURIComponent(p);
 const LOJA = '__loja__', PC = '__pc__';
 // sons de navegação (os mesmos do PC)
 function som(t) {
+  try { if (S.som) return S.som(t); } catch (e) {} // som pelo Android (sai sempre)
   try {
-    const ac = som.ac || (som.ac = new AudioContext());
+    const ac = som.ac || (som.ac = new AudioContext()); if (ac.state === 'suspended') ac.resume();
     const tons = { mover: [1250, 0, .09, .06], ok: [700, 1300, .16, .12], voltar: [700, 380, .14, .1], abrir: [520, 1560, .18, .22], erro: [300, 200, .14, .12], instalou: [660, 1320, .16, .3], saiu: [700, 220, .16, .35] }[t] || [1000, 0, .1, .08];
     const [f1, f2, v, d] = tons, n = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(f1, n); if (f2) o.frequency.exponentialRampToValueAtTime(f2, n + d * .8);
@@ -241,11 +242,14 @@ $('btnAjustes').onclick = () => {
 // barra de botões do StarkOS (voltar, S, trocar de app) no lugar da do Android
 function explicaBarra() {
   folha(`<div class="cab"><div><b>Barra do StarkOS</b><small>Botões de baixo com o visual do StarkOS, em todos os apps</small></div></div>
-    <p style="margin:0 6px 14px;color:#dbe4ff;line-height:1.5;font-size:15px">Na tela que vai abrir, toque em <b>"Barra do StarkOS"</b> e ligue. O Android vai avisar sobre "Acessibilidade": o StarkOS só usa isso pra apertar voltar, início e trocar de app. Ele não lê nada da sua tela.<br><br>Depois: o <b>S</b> volta pro StarkOS, os <b>cartões</b> abrem a tela de trocar de app do StarkOS (segurando, abre a do Android).</p>
-    <button class="op" data-o="ligar">Ativar agora</button>
+    <p style="margin:0 6px 10px;color:#dbe4ff;line-height:1.5;font-size:15px"><b>Se aparecer "Configuração restrita":</b> toque em <b>"1. Liberar"</b> abaixo. Na tela que abrir, toque nos <b>3 pontinhos</b> lá em cima, à direita, e em <b>"Permitir configurações restritas"</b>. Depois volte e toque em <b>"2. Ativar"</b>.</p>
+    <p style="margin:0 6px 14px;color:#dbe4ff;line-height:1.5;font-size:15px">Na tela de Acessibilidade, toque em <b>"Barra do StarkOS"</b> e ligue. O Android vai avisar sobre "Acessibilidade": o StarkOS só usa isso pra apertar voltar, início e trocar de app. Ele não lê nada da sua tela.<br><br>Depois: o <b>S</b> volta pro StarkOS, os <b>cartões</b> abrem a tela de trocar de app do StarkOS (segurando, abre a do Android).</p>
+    <button class="op" data-o="liberar">1. Liberar (só se aparecer "Configuração restrita")</button>
+    <button class="op" data-o="ligar">2. Ativar</button>
     ${S.barraLigada() ? '' : '<button class="op" data-o="nao">Agora não</button>'}
-    <button class="op" data-o="x">Fechar</button>`, o => { if (o === 'ligar') S.ligarBarra(); if (o === 'nao') { guarda('barraNao', true); status(); } });
+    <button class="op" data-o="x">Fechar</button>`, o => { if (o === 'liberar') S.info('br.com.starkos.celular'); if (o === 'ligar') S.ligarBarra(); if (o === 'nao') { guarda('barraNao', true); status(); } });
 }
+$('btnUso2').onclick = () => { som('ok'); folha(`<div class="cab"><div><b>Recentes de verdade</b><small>Os apps e jogos que você usar aparecem nos Recentes</small></div></div><p style="margin:0 6px 14px;color:#dbe4ff;line-height:1.5;font-size:15px">Na tela que vai abrir, toque em <b>StarkOS</b> e ligue <b>"Permitir acesso ao uso"</b>. Isso também liga a tela de trocar de app.</p><button class="op" data-o="ok">Ativar</button><button class="op" data-o="nao">Agora não</button>`, o => { if (o === 'ok') S.pedirUso(); else { guarda('usoNao', true); status(); } }); };
 $('btnBarra').onclick = () => { som('ok'); explicaBarra(); };
 $('btnPadrao').onclick = () => { som('ok'); S.virarPadrao(); };
 
@@ -280,7 +284,8 @@ function status() {
   $('net').innerHTML = SVG[s.net] || SVG.wifi;
   $('bat').innerHTML = s.bat >= 0 ? `<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="4.5" y="9" width="${Math.max(1, 13 * s.bat / 100)}" height="6" rx="1" fill="currentColor" stroke="none"/></svg>${s.bat}%${s.carga ? ' ⚡' : ''}` : '';
   $('padrao').hidden = S.ehPadrao();
-  $('barraAviso').hidden = !S.ehPadrao() || (S.barraLigada ? S.barraLigada() : true) || le('barraNao', false);
+  $('usoAviso').hidden = !S.ehPadrao() || !S.temUso || S.temUso() || le('usoNao', false);
+  $('barraAviso').hidden = !$('usoAviso').hidden || !S.ehPadrao() || (S.barraLigada ? S.barraLigada() : true) || le('barraNao', false);
 }
 
 // voltar do celular: fecha o que estiver aberto; na tela inicial não sai
@@ -293,7 +298,18 @@ window.voltar = () => {
   const f = $('fila'); f.scrollTo({ left: 0, behavior: 'smooth' });
 };
 window.botaoInicio = () => { fechaFolha(); $('busca').hidden = true; fechaTrocar(); fechaAbrir(); mudaVista('inicio'); };
-window.aoVoltar = () => { relogio(); status(); setTimeout(fechaAbrir, 120); const v = document.querySelector('#papel video'); if (v) v.play().catch(() => {}); };
+// apps e jogos usados fora do StarkOS também entram nos Recentes (pela permissão "Acesso ao uso")
+function recentesDoUso() {
+  try {
+    if (!S.temUso || !S.temUso()) return false;
+    const u = JSON.parse(S.usados()).map(x => x.p).filter(p => achar(p));
+    if (!u.length) return false;
+    const novo = [...u, ...recentes.filter(p => !u.includes(p))].slice(0, 20);
+    if (novo.join() === recentes.join()) return false;
+    recentes = novo; guarda('recentes', recentes); return true;
+  } catch (e) { return false; }
+}
+window.aoVoltar = () => { relogio(); status(); if (recentesDoUso() && vista === 'inicio') { selId = recentes[0]; desenhaInicio(); } setTimeout(fechaAbrir, 120); const v = document.querySelector('#papel video'); if (v) v.play().catch(() => {}); };
 window.appsMudaram = (acao, pkg) => {
   const antes = pkg && achar(pkg);
   carregaApps();
@@ -438,7 +454,7 @@ document.addEventListener('keydown', e => {
 // começa
 // começa: cada parte separada — se uma der erro, o resto abre do mesmo jeito (antes a tela podia ficar presa no logo)
 const passo = (n, f) => { try { f(); } catch (e) { erroTela(n + ': ' + (e && e.message || e)); } };
-passo('apps', carregaApps); passo('início', desenhaInicio); passo('relógio', relogio); passo('status', status); passo('papel', papelMudou);
+passo('apps', carregaApps); passo('uso', recentesDoUso); passo('início', desenhaInicio); passo('relógio', relogio); passo('status', status); passo('papel', papelMudou);
 setInterval(() => passo('relógio', relogio), 10000); setInterval(() => passo('status', status), 30000);
 setTimeout(() => $('boot').classList.add('fora'), 700);
 if (location.hash === '#trocar') setTimeout(() => passo('trocar', abreTrocar), 750);

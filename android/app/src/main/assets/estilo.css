@@ -16,7 +16,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 #fundoImg{position:absolute;left:50%;top:6%;width:150vw;height:150vw;transform:translateX(-50%);object-fit:cover;filter:blur(60px) saturate(1.4);opacity:.55;transition:opacity .5s}
 #fundoCor{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,9,26,.15) 0%,rgba(5,9,26,.65) 45%,#05091a 80%)}
 
-header{position:relative;display:flex;align-items:center;justify-content:space-between;padding:max(16px,calc(env(safe-area-inset-top) + 6px)) 20px 4px}
+header{position:relative;display:flex;align-items:center;justify-content:space-between;padding:max(16px,calc(var(--topo,0px) + 6px)) 20px 4px}
 .logo{font-weight:700;font-size:20px;letter-spacing:1px}
 .dir{display:flex;align-items:center;gap:12px;font-size:14px;color:#dbe4ff}
 .st{display:flex;align-items:center;gap:4px}
@@ -29,7 +29,7 @@ nav{position:relative;display:flex;align-items:center;gap:8px;padding:10px 16px 
 .redondo{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#dbe4ff;background:rgba(255,255,255,.08)}
 #btnBusca{margin-left:auto}
 
-main{position:relative;height:calc(100% - 112px - env(safe-area-inset-top));overflow:hidden}
+main{position:relative;height:calc(100% - 112px - var(--topo,0px) - var(--baixo,0px));overflow:hidden}
 .vista{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding-bottom:40px;opacity:0;pointer-events:none;transform:translateY(12px);transition:opacity .25s,transform .25s;scrollbar-width:none}
 .vista::-webkit-scrollbar{display:none}
 .vista.on{opacity:1;pointer-events:auto;transform:none}
@@ -78,7 +78,7 @@ main{position:relative;height:calc(100% - 112px - env(safe-area-inset-top));over
 @keyframes sobe{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
 
 #veu{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5)}
-.folha{position:fixed;left:0;right:0;bottom:0;z-index:31;background:#13214a;border-radius:24px 24px 0 0;padding:10px 16px 26px;animation:sobe .22s ease-out;max-height:80%;overflow-y:auto}
+.folha{position:fixed;left:0;right:0;bottom:0;z-index:31;background:#13214a;border-radius:24px 24px 0 0;padding:10px 16px calc(20px + var(--baixo,0px));animation:sobe .22s ease-out;max-height:80%;overflow-y:auto}
 .folha .puxador{width:40px;height:4px;border-radius:2px;background:#4a5a8a;margin:0 auto 12px}
 .folha .cab{display:flex;align-items:center;gap:14px;padding:4px 4px 14px}
 .folha .cab img{width:48px;height:48px;border-radius:12px}
@@ -89,7 +89,7 @@ main{position:relative;height:calc(100% - 112px - env(safe-area-inset-top));over
 .op.perigo{color:#ff7aa2}
 .op small{margin-left:auto;color:#9fb0dc;font-size:13px}
 
-#aviso{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:40;background:#fff;color:#0a1530;padding:12px 20px;border-radius:22px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:sobe .2s ease-out;max-width:88%;text-align:center}
+#aviso{position:fixed;left:50%;bottom:calc(24px + var(--baixo,0px));transform:translateX(-50%);z-index:40;background:#fff;color:#0a1530;padding:12px 20px;border-radius:22px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:sobe .2s ease-out;max-width:88%;text-align:center}
 
 /* papel de parede (foto ou vídeo) */
 #papel{position:absolute;inset:0}
@@ -107,7 +107,7 @@ body.compapel #fundoCor{background:linear-gradient(180deg,rgba(5,9,26,.35) 0%,rg
 #abre.some{transition:opacity .35s;opacity:0}
 
 /* baixando (Play Store): cartão embaixo com o progresso */
-#dls{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:25;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+#dls{position:fixed;left:12px;right:12px;bottom:calc(14px + var(--baixo,0px));z-index:25;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .dl{display:flex;align-items:center;gap:12px;background:rgba(19,33,74,.96);border-radius:18px;padding:10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.45);animation:sobe .25s ease-out;pointer-events:auto}
 .dl .anel{width:46px;height:46px;border-radius:50%;padding:3px;background:conic-gradient(#fff var(--p,0%),rgba(255,255,255,.15) 0);flex:none;transition:--p .3s}
 .dl .anel img{width:100%;height:100%;border-radius:50%;object-fit:cover;background:#1b2a55;display:block}
@@ -135,7 +135,7 @@ body.compapel #fundoCor{background:linear-gradient(180deg,rgba(5,9,26,.35) 0%,rg
 #anim.fora{transition:opacity .35s;opacity:0}
 
 /* trocar de app */
-.topoTela{display:flex;align-items:center;justify-content:space-between;padding:max(18px,calc(env(safe-area-inset-top) + 8px)) 18px 8px;font-size:20px}
+.topoTela{display:flex;align-items:center;justify-content:space-between;padding:max(18px,calc(var(--topo,0px) + 8px)) 18px 8px;font-size:20px}
 #cartas{flex:1;display:flex;align-items:center;gap:18px;overflow-x:auto;padding:0 18vw;scroll-snap-type:x mandatory;scrollbar-width:none}
 #cartas::-webkit-scrollbar{display:none}
 .carta{flex:none;width:64vw;height:62vh;border-radius:30px;scroll-snap-align:center;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:transform .25s;box-shadow:0 20px 50px rgba(0,0,0,.5)}
@@ -153,7 +153,7 @@ body.compapel #fundoCor{background:linear-gradient(180deg,rgba(5,9,26,.35) 0%,rg
 .pcItem small{display:block;color:#9fb0dc;font-size:13px}
 #pcPin{text-align:center;color:#dbe4ff}
 #pcPinTxt{width:170px;height:60px;border-radius:16px;border:0;background:#13214a;color:#fff;font-size:34px;letter-spacing:12px;text-align:center;outline:none;margin:6px 0 14px}
-#pcControle{flex:1;display:flex;flex-direction:column;padding:0 14px calc(16px + env(safe-area-inset-bottom))}
+#pcControle{flex:1;display:flex;flex-direction:column;padding:0 14px calc(16px + var(--baixo,0px))}
 #touch{flex:1;border-radius:24px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);display:flex;align-items:flex-end;justify-content:center;padding:14px;color:#7f93c9;font-size:12px;text-align:center;touch-action:none}
 #pcBaixo{display:flex;align-items:center;justify-content:space-between;padding-top:16px}
 .dpad{position:relative;width:150px;height:150px}
@@ -167,3 +167,9 @@ body.compapel #fundoCor{background:linear-gradient(180deg,rgba(5,9,26,.35) 0%,rg
 .bt{position:absolute;width:52px;height:52px;border-radius:50%;font-weight:800;font-size:18px;color:#fff}
 .bt.y{left:49px;top:0;background:#e0a800}.bt.a{left:49px;bottom:0;background:#2f9e44}.bt.x{left:0;top:49px;background:#1c7ed6}.bt.b{right:0;top:49px;background:#d6336c}
 #pcTexto{margin-top:12px;height:48px;border-radius:24px;border:0;padding:0 18px;font-size:16px;background:#13214a;color:#fff;outline:none}
+
+/* cada celular: espaço da câmera em cima e da barra de botões embaixo */
+body{padding-left:var(--esq,0px);padding-right:var(--dir,0px)}
+.tela{padding-bottom:var(--baixo,0px)}
+#bLoja{margin-bottom:calc(24px + var(--baixo,0px))}
+#cartas{padding-bottom:var(--baixo,0px)}

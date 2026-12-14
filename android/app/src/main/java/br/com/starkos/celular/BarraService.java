@@ -63,7 +63,7 @@ public class BarraService extends AccessibilityService {
             clique.write(b, 0, n);
         } catch (Exception e) { clique = null; }
     }
-    void toca() { try { if (clique != null) { clique.stop(); clique.setPlaybackHeadPosition(0); clique.play(); } } catch (Exception e) {} }
+    void toca() { Sons.toca("clique"); }
 
     // deitado (jogos e vídeos) a barra do Android fica do lado: a do StarkOS se esconde
     void atualiza() {
