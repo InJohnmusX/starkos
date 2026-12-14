@@ -583,7 +583,7 @@ async function menuAutologon(on) {
   if (on) return modal('Entrar sem senha', 'Voltar a pedir a senha quando ligar o PC?', [
     { label: 'Voltar a pedir a senha', fn: async () => { toast('Mudando...'); const r = await autologonApply(false); toast(r === 'ok' ? 'Pronto: o PC volta a pedir a senha' : 'Não deu pra mudar agora'); } }, { label: 'Cancelar' }]);
   const who = await S.autologonWho();
-  modal('Entrar sem senha', `Quando ligar o PC, o Windows entra sozinho e o StarkOS abre direto, sem tela de bloqueio. Digite a senha da sua conta do Windows uma vez${who && who.ms ? ' (é a senha do e-mail ' + who.user + ', não o PIN)' : ''}. Ela fica guardada no cofre protegido do Windows. Atenção: qualquer pessoa que ligar o PC vai entrar direto.`, [
+  modal('Entrar sem senha', `Quando ligar o PC, o Windows entra sozinho e o StarkOS abre direto, sem tela de bloqueio. Digite a senha da sua conta do Windows uma vez (a da conta com a sua foto${who && who.ms ? ', a senha do e-mail ' + who.user + ', não o PIN' : ''}). Ela fica guardada no cofre protegido do Windows. Atenção: qualquer pessoa que ligar o PC vai entrar direto.`, [
     { label: 'Digitar a senha', fn: () => setTimeout(async () => {
       const pw = await askSecret('Senha da conta do Windows');
       if (!pw) return;

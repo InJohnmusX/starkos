@@ -1489,6 +1489,9 @@ if ($mode -eq 'on') {
   Set-ItemProperty -Path $wl -Name AutoAdminLogon -Value '1' -Type String
   Set-ItemProperty -Path $wl -Name DefaultUserName -Value $user -Type String
   Set-ItemProperty -Path $wl -Name DefaultDomainName -Value $domain -Type String
+  Set-ItemProperty -Path $wl -Name LastUsedUsername -Value $user -Type String
+  Remove-ItemProperty -Path $wl -Name AltDefaultUserName -ErrorAction SilentlyContinue
+  Remove-ItemProperty -Path $wl -Name AltDefaultDomainName -ErrorAction SilentlyContinue
   Remove-ItemProperty -Path $wl -Name AutoLogonCount -ErrorAction SilentlyContinue
   $pl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device'
   if (-not (Test-Path $pl)) { New-Item -Path $pl -Force | Out-Null }
@@ -1496,6 +1499,14 @@ if ($mode -eq 'on') {
   powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
   powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
   powercfg /SETACTIVE SCHEME_CURRENT
+  exit 0
+} elseif ($mode -eq 'fix') {
+  # só troca o nome usado pra entrar (o e-mail criava uma segunda conta na tela de entrada)
+  Set-ItemProperty -Path $wl -Name DefaultUserName -Value $user -Type String
+  Set-ItemProperty -Path $wl -Name DefaultDomainName -Value $domain -Type String
+  Set-ItemProperty -Path $wl -Name LastUsedUsername -Value $user -Type String
+  Remove-ItemProperty -Path $wl -Name AltDefaultUserName -ErrorAction SilentlyContinue
+  Remove-ItemProperty -Path $wl -Name AltDefaultDomainName -ErrorAction SilentlyContinue
   exit 0
 } else {
   [StarkLsa]::Set($null) | Out-Null
@@ -1531,6 +1542,23 @@ function checkLogin(users, pw) {
     c.stdin.end([b(pw), ...users.map(u => b(u.user + '|' + (u.domain || '')))].join(' '));
   });
 }
+// conserta quem ligou "Entrar sem senha" numa versão antiga (que guardava o e-mail)
+async function autologonFix() {
+  try {
+    if ((await regQuery(WINLOGON_LM, 'AutoAdminLogon')) !== '1') return;
+    const u = (await regQuery(WINLOGON_LM, 'DefaultUserName')) || '';
+    const d = (await regQuery(WINLOGON_LM, 'DefaultDomainName')) || '';
+    const me = os.userInfo().username, host = os.hostname();
+    if (u.toLowerCase() === me.toLowerCase() && d.toLowerCase() === host.toLowerCase()) return;
+    if (!(await adminReady())) return;
+    fs.mkdirSync(adminDir(), { recursive: true });
+    const ps1 = path.join(adminDir(), 'autologon.ps1');
+    fs.writeFileSync(ps1, '\ufeff' + AUTOLOGON_PS, 'utf8');
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    await adminRun(exe, `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}" fix "${me}" "${host}" "-"`);
+    log('entrar sem senha: nome de entrada trocado de ' + u + ' para o nome do PC');
+  } catch (e) {}
+}
 ipcMain.handle('autologon:set', async (e, on, pw) => {
   if (!(await adminReady())) return 'semadmin';
   fs.mkdirSync(adminDir(), { recursive: true });
@@ -1543,8 +1571,10 @@ ipcMain.handle('autologon:set', async (e, on, pw) => {
   if (on) {
     const ok = await checkLogin(tries.map(t => ({ user: t.user, domain: t.domain === os.hostname() ? '.' : '' })), pw);
     if (ok < 0) return 'senhaerrada';
-    who = tries[ok];
-    log('entrar sem senha: usando a conta ' + (ok === 0 ? 'do PC' : 'da Microsoft'));
+    // a senha é a mesma nas duas formas; o Windows só entra sozinho pelo nome da conta no PC
+    // (pelo e-mail ele cria uma segunda conta "João Victor" na tela de entrada e a senha não passa)
+    who = tries[0];
+    log('entrar sem senha: senha conferida pela conta ' + (ok === 0 ? 'do PC' : 'da Microsoft') + ', entrando pelo nome do PC');
   }
   let encFile = path.join(adminDir(), 'al-' + Date.now() + '.txt');
   if (on) { const enc = await protect(pw); if (!enc) return 'erro'; fs.writeFileSync(encFile, enc); }
@@ -2173,6 +2203,7 @@ app.whenReady().then(() => {
   if (!gotLock) return;
   log('StarkOS ' + app.getVersion() + ' abrindo');
   applyAuto();
+  setTimeout(autologonFix, 15000);
 
   exec('reg add HKCU\\Software\\Microsoft\\GameBar /v UseNexusForGameBarEnabled /t REG_DWORD /d 0 /f', { windowsHide: true });
   setMode('starkos');
