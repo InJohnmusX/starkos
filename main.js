@@ -474,8 +474,10 @@ public static class StarkHelper {
     dog.IsBackground = true; dog.Start();
     ScanPads();
     snapDir = dir; var snapTh = new Thread(SnapLoop); snapTh.IsBackground = true; snapTh.Start();
+    long lastAlive = 0;
     while (true) {
       beat = DateTime.UtcNow.Ticks;
+      if (beat - lastAlive > 20000000) { lastAlive = beat; Out("VIVO"); } // sinal de vida pro StarkOS (se parar, ele liga outro ajudante)
       try {
         if (proc.HasExited) { Unfreeze(); if (!powerOff) { Taskbar(true); FullWorkArea(false); } ShowCursor(); return; }
         if (frozenPid != 0 && (!overlayMode || DateTime.UtcNow.Ticks - frozenAt > 3000000000L)) Unfreeze(); // nunca deixa o jogo pausado sem o menu (no máximo 5 min)
@@ -770,7 +772,14 @@ function sendCmd(c) { try { fs.writeFileSync(path.join(ud(), `comando-${Date.now
 
 // O ajudante (controle, barra de tarefas, foco...) roda com a permissão de administrador quando ela existe:
 // assim ele também consegue mexer em jogos que abrem como administrador (mouse do controle, tela cheia).
-let helperPid = 0, helperTail = null, elevFailed = false, helperWatch = null;
+let helperPid = 0, helperTail = null, elevFailed = false, helperWatch = null, helperSeen = 0, helperRestarting = false;
+function restartHelper() {
+  if (helperRestarting || quitting) return;
+  helperRestarting = true;
+  clearInterval(helperWatch); clearInterval(helperTail); helperPid = 0;
+  try { if (helper) helper.kill(); } catch (e) {}
+  setTimeout(() => { helperRestarting = false; if (!quitting && win) startHelper(); }, 1500);
+}
 function startHelper() {
   try {
     const ps1 = path.join(ud(), 'ajudante.ps1');
@@ -801,8 +810,10 @@ function startHelperNormal(ps1, hwnd, token) {
     helper.stderr.on('data', d => log('ajudante: ' + d.toString().slice(0, 300)));
     helper.on('exit', code => {
       log('ajudante saiu: ' + code); helper = null; if (!quitting && code !== 0) problem('O ajudante do controle fechou do nada (código ' + code + ')');
-      if (!quitting) setTimeout(() => { if (!quitting && win) startHelper(); }, 3000);
+      if (!quitting && !helperRestarting) setTimeout(() => { if (!quitting && win && !helperRestarting) startHelper(); }, 3000);
     });
+    helperSeen = Date.now(); clearInterval(helperWatch);
+    helperWatch = setInterval(() => { if (!quitting && Date.now() - helperSeen > 8000) { log('ajudante parou de responder'); restartHelper(); } }, 2000);
   } catch (e) { log('ajudante não iniciou: ' + e); }
 }
 async function startHelperAdmin(ps1, hwnd, token) {
@@ -837,19 +848,19 @@ async function startHelperAdmin(ps1, hwnd, token) {
   if (!ready) { clearInterval(helperTail); return false; }
   log('ajudante rodando com permissão de administrador');
   clearInterval(helperWatch);
-  helperWatch = setInterval(() => {
-    if (!helperPid || quitting) return;
-    let alive = true;
-    try { process.kill(helperPid, 0); } catch (e) { alive = e.code === 'EPERM'; }
-    if (!alive) { clearInterval(helperWatch); clearInterval(helperTail); helperPid = 0; log('ajudante (administrador) saiu'); setTimeout(() => { if (!quitting && win) startHelper(); }, 2000); }
-  }, 4000);
+  // o ajudante com permissão de administrador não pode ser "visto" pelo StarkOS: então ele manda um sinal de vida a cada 2 s.
+  // Se o sinal parar por 8 s, o StarkOS liga um ajudante novo (o antigo, se ainda existir, sai sozinho ao ver o novo).
+  helperSeen = Date.now();
+  helperWatch = setInterval(() => { if (!quitting && Date.now() - helperSeen > 8000) { log('ajudante (administrador) parou de responder'); restartHelper(); } }, 2000);
   return true;
 }
 function onHelper(line) {
   if (!line) return;
+  helperSeen = Date.now();
+  if (line === 'VIVO') return;
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
-  if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); return; }
+  if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
   if (line === 'PRONTO') log('ajudante pronto');
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') showOverlay();
@@ -1394,7 +1405,12 @@ function storeLogo(loc) {
   logoCache[loc] = best; return best;
 }
 // apps instalados pela Microsoft Store, menos as peças do próprio Windows
-function storeStartApps() {
+let storeCache = null;
+async function storeStartApps() {
+  if (storeCache && Date.now() - storeCache.t < 60000) return storeCache.v;
+  const v = await storeStartAppsRaw(); storeCache = { t: Date.now(), v }; return v;
+}
+function storeStartAppsRaw() {
   return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $loc = @{}; Get-AppxPackage | ForEach-Object { $loc[$_.PackageFamilyName] = [string]$_.InstallLocation }; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; AppID = $_.AppID; Loc = $loc[($_.AppID -split "!")[0]] } } | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
     try {
       let j = JSON.parse(String(so || '').trim() || '[]'); if (!Array.isArray(j)) j = [j];
@@ -1629,17 +1645,26 @@ let libT = null;
 let storeSig = null;
 setInterval(async () => {
   if (!win || quitting) return;
-  const l = await storeStartApps(), sig = l.map(x => x.id).sort().join('|');
-  if (storeSig !== null && sig !== storeSig) win.webContents.send('lib-changed');
-  storeSig = sig;
-}, 15000);
+  // conferência leve (só a lista de nomes): a procura completa só roda se mudou alguma coisa
+  const sig = await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', 'Get-StartApps | ForEach-Object { $_.AppID }'], { windowsHide: true, timeout: 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || '').split(/\r?\n/).filter(x => x.includes('!')).sort().join('|'))));
+  if (storeSig !== null && sig && sig !== storeSig) { storeCache = null; libChanged(); }
+  if (sig) storeSig = sig;
+}, 30000);
+// a procura de jogos e apps é pesada: no máximo uma a cada 20 segundos, mesmo que muita coisa mude junto
+let libLast = 0, libWait = null;
+function libChanged() {
+  if (libWait) return;
+  const wait = Math.max(3000, 20000 - (Date.now() - libLast));
+  libWait = setTimeout(() => { libWait = null; libLast = Date.now(); if (win) win.webContents.send('lib-changed'); }, wait);
+}
 function watchLib() {
   const env = process.env;
   const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), 'C:\\XboxGames', 'D:\\XboxGames', path.join(env.APPDATA || '', '.minecraft', 'versions'), ...steamLibs];
   for (const d of dirs) {
     try { fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
       if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
-      clearTimeout(libT); libT = setTimeout(() => win && win.webContents.send('lib-changed'), 3000);
+      if (/^(desktop\.ini|.*\.tmp)$/i.test(path.basename(String(file || '')))) return;
+      libChanged();
     }); } catch (e) {}
   }
 }
@@ -2118,7 +2143,12 @@ ipcMain.handle('bt:settings', () => { sendCmd('launch|app'); shell.openExternal(
 ipcMain.handle('net:settings', () => { sendCmd('launch|app'); shell.openExternal('ms-settings:network'); });
 
 // ---------- Desinstalar (os saves ficam: eles ficam em Documentos/AppData, não na pasta do jogo) ----------
-function uninstallEntries() {
+let regCache = null;
+async function uninstallEntries() {
+  if (regCache && Date.now() - regCache.t < 60000) return regCache.v;
+  const v = await uninstallEntriesRaw(); regCache = { t: Date.now(), v }; return v;
+}
+function uninstallEntriesRaw() {
   return new Promise(res => {
     const ps = "$k='HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.UninstallString } | Select-Object DisplayName,UninstallString,InstallLocation,DisplayIcon | ConvertTo-Json -Compress";
     execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps], { windowsHide: true, maxBuffer: 20e6, timeout: 30000 }, (e, so) => {
@@ -2561,6 +2591,7 @@ const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base;
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
 function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd').map(pub)); }
 function dlDone(d) {
+  storeCache = null; regCache = null; // instalou algo novo: a próxima procura olha tudo de novo
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
   notice('Download concluído', d.name + ' já está na tela inicial', d.img);
   estrelas.event('store');
@@ -2917,6 +2948,7 @@ function startStoreDl() {
           const fam = String(x.fam || '').split('_')[0].split('.').pop().replace(/UWP$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
           const st = /Completed/i.test(x.state) ? 'concluido' : /Paused/i.test(x.state) ? 'pausado' : /Error|Canceled/i.test(x.state) ? 'erro' : /Install|Restoring/i.test(x.state) ? 'instalando' : /Download/i.test(x.state) ? 'baixando' : 'na fila';
           const prev = downloads.get(id);
+          if (st === 'concluido' && prev && prev.state !== 'concluido') { storeCache = null; libChanged(); }
           if (st === 'concluido' && prev && prev.state !== 'concluido') notice('Download concluído', (prev.name || fam) + ' já está na tela inicial');
           if (st === 'concluido' && !prev) continue;
           extSet(id, { kind: 'ms', name: (known && known[0]) || fam || 'App da Microsoft Store', src: 'Microsoft Store', img: '', state: st, done: x.done || 0, total: x.total || 0, percent: Math.round(x.pct || 0), msg: st === 'erro' ? 'A Microsoft Store não conseguiu terminar' : '' });
