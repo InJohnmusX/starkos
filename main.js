@@ -773,8 +773,8 @@ public static class StarkHelper {
           }
 
           bool emu = ((!mine && (fgApp || gameMouse)) || (mine && (forceMouse || (gameMouse && !overlayMode)))) && !guide;
-          // jogo com anti-cheat na frente: o StarkOS não mexe o mouse nele (o anti-cheat acharia que é trapaça e fecharia o jogo)
-          if (emu && !mine) { uint afp; GetWindowThreadProcessId(GetForegroundWindow(), out afp); if (IsAC(afp)) { emu = false; if (gameMouse && !acWarned) { acWarned = true; Out("ACPAUSE"); } } else acWarned = false; }
+          // jogo com anti-cheat na frente: o mouse só mexe se a pessoa ligou o Cursor de propósito (nada escondido, igual ao mouse do Steam)
+          if (emu && !mine) { uint afp; GetWindowThreadProcessId(GetForegroundWindow(), out afp); if (IsAC(afp)) { if (!gameMouse) emu = false; else if (!acWarned) { acWarned = true; Out("ACPAUSE"); } } else acWarned = false; }
           if (tick % 4 == 0) {
             PT cp; GetCursorPos(out cp); LII l2 = new LII(); l2.size = 8; GetLastInputInfo(ref l2);
             bool moved = cp.x != lastPos.x || cp.y != lastPos.y, typed = l2.time != lastInput;
@@ -922,7 +922,7 @@ function onHelper(line) {
   if (!line) return;
   helperSeen = Date.now();
   if (line === 'VIVO') return;
-  if (line === 'ACPAUSE') { notice('Cursor pausado neste jogo', 'Ele tem anti-cheat: o Cursor poderia fazer o jogo fechar. Use o controle normal ou um mouse de verdade aqui'); return; }
+  if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Use só para clicar no que precisa e depois desligue o Cursor no menu do botão do meio'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
