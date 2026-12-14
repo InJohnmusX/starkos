@@ -354,7 +354,8 @@ function openView(v) {
   $('viewShots').hidden = v !== 'capturas';
   $('viewSearch').hidden = v !== 'busca';
   $('viewStars').hidden = v !== 'estrelas';
-  const shown = { busca: 'viewSearch', amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
+  $('viewSettings').hidden = v !== 'ajustes';
+  const shown = { ajustes: 'viewSettings', busca: 'viewSearch', amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
   if (shown) { const el = $(shown); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
   $('viewStore').hidden = v !== 'store';
   document.body.classList.toggle('instore', v === 'store');
@@ -363,6 +364,7 @@ function openView(v) {
   else if (v === 'store') { if (window.storeEnter) storeEnter(); }
   else if (v === 'capturas') renderShots();
   else if (v === 'estrelas') renderStars();
+  else if (v === 'ajustes') renderSettings();
   else if (v === 'busca') renderSearchView();
   else if (v === 'amigos') { friendId = null; $('frBody').innerHTML = ''; renderFriends(); }
   else { renderGrid(); setFocus($('grid').querySelector('.card') || $('btnRescan'), true); }
@@ -572,6 +574,7 @@ async function uacApply(free) {
   let r = await S.uacSet(free);
   if (r === 'semadmin') { toast('Confirme com o mouse a permissão do StarkOS (só dessa vez)'); if (await S.adminSetup()) r = await S.uacSet(free); }
   const now = await S.uacGet();
+  if (view === 'ajustes') { await loadSetInfo(); renderSetPanel(true); }
   toast(now === free ? (free ? 'Pronto: o Windows não vai mais perguntar' : 'Pronto: o Windows volta a perguntar') : 'Não deu pra mudar agora');
 }
 // Entrar sem senha: o Windows entra sozinho e o StarkOS já abre
@@ -592,40 +595,78 @@ async function menuAutologon(on) {
 async function autologonApply(on, pw) {
   let r = await S.autologonSet(on, pw);
   if (r === 'semadmin') { toast('Confirme com o mouse a permissão do StarkOS (só dessa vez)'); if (await S.adminSetup()) r = await S.autologonSet(on, pw); }
+  if (view === 'ajustes') { await loadSetInfo(); renderSetPanel(true); }
   return r;
 }
-async function menuAjustes() {
-  const auto = await S.getAutostart();
-  const ver = await S.version();
-  const uacFree = await S.uacGet();
-  const autoLog = await S.autologonGet();
-  const btns = [
-    { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
-    { label: 'Entrar sem senha ao ligar: ' + (autoLog ? 'Sim' : 'Não'), fn: () => setTimeout(() => menuAutologon(autoLog), 0) },
-    { label: 'Pedidos de permissão do Windows: ' + (uacFree ? 'Liberar sozinho' : 'Perguntar'), fn: () => setTimeout(() => menuUac(uacFree), 0) },
-    { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
-    { label: 'Música na tela inicial: ' + (cfg.music === false ? 'Não' : 'Sim'), keep: true, fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); menuAjustes(); } },
-    { label: 'Papel de parede', fn: () => setTimeout(() => modal('Papel de parede', '', [
-      ...Object.entries(ANIMS).map(([k, n]) => ({ label: 'Animado: ' + n, fn: () => { cfg.wallpaper = { anim: k }; save(); applyWallpaper(); toast('Papel de parede: ' + n); } })),
-      { label: 'Foto ou vídeo do PC', fn: async () => { const r = await S.pickWallpaper(); if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); } } },
-      { label: 'Voltar' }
-    ]), 0) }
-  ];
-  if (cfg.wallpaper) btns.push({ label: 'Tirar o papel de parede', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); } });
-  if ((cfg.hidden || []).length) btns.push({ label: 'Mostrar apps e jogos escondidos', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); } });
-  const adm = await S.adminReady();
-  btns.push({ label: 'Instalar e desinstalar sem perguntar: ' + (adm ? 'Sim' : 'Não'), keep: true, fn: async () => {
-    if (adm) { await S.adminRemove(); menuAjustes(); return; }
-    modal('Permitir uma vez', 'O Windows vai mostrar o aviso "Deseja permitir...".\nAperte Sim com o mouse (ou Alt + S no teclado).\nDepois disso, o StarkOS instala e desinstala sem perguntar de novo.', [
-      { label: 'Continuar', fn: async () => { toast('Responda o aviso do Windows'); const ok = await S.adminSetup(); toast(ok ? 'Pronto! Não vai perguntar mais' : 'A permissão não foi dada'); } },
-      { label: 'Voltar' }
-    ]);
-  } });
-  btns.push({ label: 'Fechar todos os apps abertos', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando tudo...'); }, 'Coisas que não foram salvas podem ser perdidas.') });
-  btns.push({ label: 'Verificar atualizações', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } });
-  btns.push({ label: 'Voltar' });
-  modal('Ajustes', `StarkOS versão ${ver}`, btns);
+// ===================== Ajustes (tela própria, estilo Xbox: categorias à esquerda, opções à direita) =====================
+const SET_CATS = [
+  { id: 'geral', name: 'Geral', ico: '⚙' },
+  { id: 'visual', name: 'Aparência', ico: '🖼' },
+  { id: 'som', name: 'Som', ico: '🔊' },
+  { id: 'sistema', name: 'Sistema e permissões', ico: '🛡' },
+  { id: 'sobre', name: 'Atualizações e sobre', ico: 'ℹ' }
+];
+let setCat = 'geral', setInfo = {};
+async function loadSetInfo() {
+  const [auto, ver, uacFree, autoLog, adm] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady()]);
+  setInfo = { auto, ver, uacFree, autoLog, adm };
 }
+function setRows(cat) {
+  const I = setInfo, yes = v => v ? 'Sim' : 'Não';
+  const after = fn => async () => { await fn(); await loadSetInfo(); renderSetPanel(true); };
+  if (cat === 'geral') return [
+    { t: 'Abrir ao ligar o PC', d: 'O StarkOS aparece no lugar da área de trabalho do Windows', v: yes(I.auto), fn: after(() => S.setAutostart(!I.auto)) },
+    { t: 'Entrar sem senha ao ligar', d: 'O PC vai direto pro StarkOS, sem tela de bloqueio', v: yes(I.autoLog), fn: () => menuAutologon(I.autoLog) },
+    ...((cfg.hidden || []).length ? [{ t: 'Mostrar apps e jogos escondidos', d: (cfg.hidden || []).length + ' escondido(s)', v: '', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); renderSetPanel(true); } }] : [])
+  ];
+  if (cat === 'visual') return [
+    { t: 'Papel de parede', d: cfg.wallpaper ? (cfg.wallpaper.anim ? 'Animado: ' + (ANIMS[cfg.wallpaper.anim] || '') : 'Foto ou vídeo do PC') : 'Padrão do StarkOS', v: 'Trocar', fn: () => modal('Papel de parede', '', [
+      ...Object.entries(ANIMS).map(([k, n]) => ({ label: 'Animado: ' + n, fn: () => { cfg.wallpaper = { anim: k }; save(); applyWallpaper(); toast('Papel de parede: ' + n); renderSetPanel(true); } })),
+      { label: 'Foto ou vídeo do PC', fn: async () => { const r = await S.pickWallpaper(); if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); renderSetPanel(true); } } },
+      { label: 'Voltar' }]) },
+    ...(cfg.wallpaper ? [{ t: 'Tirar o papel de parede', d: 'Volta pro fundo padrão', v: '', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); renderSetPanel(true); } }] : [])
+  ];
+  if (cat === 'som') return [
+    { t: 'Sons de navegação', d: 'Barulhinho ao andar pelos menus', v: yes(cfg.sounds), fn: () => { cfg.sounds = !cfg.sounds; save(); renderSetPanel(true); } },
+    { t: 'Música na tela inicial', d: 'Toca uma música do jogo selecionado', v: yes(cfg.music !== false), fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); renderSetPanel(true); } }
+  ];
+  if (cat === 'sistema') return [
+    { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows', v: yes(I.adm), fn: () => {
+      if (I.adm) return after(() => S.adminRemove())();
+      modal('Permitir uma vez', 'O Windows vai mostrar o aviso "Deseja permitir...".\nAperte Sim com o mouse (ou Alt + S no teclado).\nDepois disso, o StarkOS instala e desinstala sem perguntar de novo.', [
+        { label: 'Continuar', fn: async () => { toast('Responda o aviso do Windows'); const ok = await S.adminSetup(); toast(ok ? 'Pronto! Não vai perguntar mais' : 'A permissão não foi dada'); await loadSetInfo(); renderSetPanel(true); } },
+        { label: 'Voltar' }]);
+    } },
+    { t: 'Pedidos de permissão do Windows', d: 'O aviso "Deseja permitir..." só aceita mouse de verdade', v: I.uacFree ? 'Liberar sozinho' : 'Perguntar', fn: () => menuUac(I.uacFree) },
+    { t: 'Fechar todos os apps abertos', d: 'Fecha tudo que está aberto no PC', v: '', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando tudo...'); }, 'Coisas que não foram salvas podem ser perdidas.') }
+  ];
+  return [
+    { t: 'Verificar atualizações', d: 'Procura uma versão nova do StarkOS', v: '', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } },
+    { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: I.ver || '', fn: null }
+  ];
+}
+function renderSetCats() {
+  $('setCats').innerHTML = SET_CATS.map(c => `<button class="scat nav${c.id === setCat ? ' on' : ''}" data-c="${c.id}"><span class="sico">${c.ico}</span>${esc(c.name)}</button>`).join('');
+  $('setCats').querySelectorAll('.scat').forEach(b => {
+    b.onclick = () => { const r = $('setRows').querySelector('.setrow'); if (r) setFocus(r); };
+    b.onfocus = () => { if (setCat !== b.dataset.c) { setCat = b.dataset.c; $('setCats').querySelectorAll('.scat').forEach(x => x.classList.toggle('on', x === b)); renderSetPanel(false); } };
+  });
+}
+function renderSetPanel(keep) {
+  const box = $('setRows'), idx = keep && focused && focused.classList.contains('setrow') ? +focused.dataset.r : -1;
+  const cat = SET_CATS.find(c => c.id === setCat);
+  $('setTitle').textContent = cat ? cat.name : '';
+  const rows = setRows(setCat);
+  box.innerHTML = rows.map((r, i) => `<button class="setrow nav${r.danger ? ' danger' : ''}${r.fn ? '' : ' info'}" data-r="${i}"><div class="stx"><b>${esc(r.t)}</b><span>${esc(r.d || '')}</span></div>${r.v ? `<em>${esc(r.v)}</em>` : '<i>›</i>'}</button>`).join('');
+  box.querySelectorAll('.setrow').forEach(b => { const r = rows[+b.dataset.r]; b.onclick = () => { if (r.fn) r.fn(); }; });
+  if (idx >= 0) setFocus(box.querySelector(`.setrow[data-r="${Math.min(idx, rows.length - 1)}"]`), true);
+}
+async function renderSettings() {
+  await loadSetInfo();
+  renderSetCats(); renderSetPanel(false);
+  setFocus($('setCats').querySelector(`.scat[data-c="${setCat}"]`), true);
+}
+function menuAjustes() { openView('ajustes'); }
 async function menuPerfil() {
   const a = await S.achGet(), L = a.level;
   steamUser = a.steam;
@@ -1196,6 +1237,10 @@ function navRoot() { return !$('ask').hidden ? $('ask') : !$('dlScreen').hidden 
 function navCandidates() { return [...navRoot().querySelectorAll('.nav')].filter(e => e.offsetParent !== null && !e.disabled); }
 function move(dir) {
   if (welcomeOn) return press(dir);
+  if (view === 'ajustes' && !modalOpen && $('ask').hidden && focused) {
+    if (dir === 'right' && focused.classList.contains('scat')) { const r = $('setRows').querySelector('.setrow'); if (r) return setFocus(r); }
+    if (dir === 'left' && focused.classList.contains('setrow')) return setFocus($('setCats').querySelector('.scat.on'));
+  }
   const list = navCandidates();
   if (!focused || !list.includes(focused)) return setFocus(list[0]);
   const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
@@ -1253,6 +1298,7 @@ function press(btn) {
     if (modalOpen) return closeModal();
     if (view === 'store' && window.storeBack && storeBack()) return;
     if (view === 'estrelas' && starsGame) { sndBack(); starsGame = null; return renderStars(); }
+    if (view === 'ajustes' && focused && focused.classList.contains('setrow')) { sndBack(); return setFocus($('setCats').querySelector('.scat.on'), true); }
     if (view === 'amigos' && friendId) { sndBack(); friendId = null; return renderFriends(); }
     if (view !== 'jogos') { sndBack(); return openView('jogos'); }
     return;
@@ -1265,7 +1311,7 @@ function press(btn) {
   }
   if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
     const order = ['jogos', 'apps', 'amigos', 'downloads'];
-    const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas', 'busca'].includes(view) ? 'jogos' : view));
+    const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas', 'busca', 'ajustes'].includes(view) ? 'jogos' : view));
     openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);
   }
 }

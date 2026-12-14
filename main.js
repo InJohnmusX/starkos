@@ -58,6 +58,7 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern short VkKeyScan(char ch);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int size);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -311,7 +312,9 @@ public static class StarkHelper {
       try {
         IntPtr w = snapWin;
         if (snapOn && w != IntPtr.Zero && IsWindow(w) && !IsIconic(w) && !IsHungAppWindow(w)) {
-          RECT r; GetWindowRect(w, out r); int W = r.r - r.l, H = r.b - r.t;
+          // tamanho real da janela em pixels (com zoom do Windows na TV o tamanho "normal" vem menor e a foto saía cortada)
+          RECT r; if (DwmGetWindowAttribute(w, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0) GetWindowRect(w, out r);
+          int W = r.r - r.l, H = r.b - r.t;
           if (W > 100 && H > 100) {
             using (var bmp = new System.Drawing.Bitmap(W, H)) {
               using (var g = System.Drawing.Graphics.FromImage(bmp)) { IntPtr dc = g.GetHdc(); PrintWindow(w, dc, 2); g.ReleaseHdc(dc); }

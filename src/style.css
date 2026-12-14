@@ -357,3 +357,25 @@ body.instore #main{padding-bottom:0}
 #ldPct{color:#9fb6ff;font-weight:700}
 #ldBar{transition:width .25s linear}
 #ldState{font-size:15px;color:#9fb0dc;margin-top:8px}
+
+/* Ajustes estilo Xbox: categorias à esquerda, opções em blocos à direita (rola se tiver muita coisa) */
+#viewSettings{margin-top:4vh;display:flex;flex-direction:column;min-height:0;flex:1}
+.setwrap{flex:1;min-height:0;display:flex;gap:3vw;margin-top:2vh}
+#setCats{flex:none;width:24vw;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding:14px 18px 90px}
+.scat{display:flex;align-items:center;gap:16px;border:0;border-radius:16px;background:rgba(19,33,74,.75);color:#dbe4ff;font-size:20px;padding:18px 20px;text-align:left}
+.scat .sico{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:20px}
+.scat.on{background:#fff;color:#0a1530;font-weight:700}
+.scat.on .sico{background:#0a1530;color:#fff}
+.scat.focus{transform:none}
+.setpanel{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+#setTitle{margin:6px 0 14px 18px;font-size:28px}
+#setRows{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:12px 18px 90px}
+.setrow{display:flex;align-items:center;gap:20px;border:0;border-radius:16px;background:rgba(19,33,74,.85);color:#fff;padding:18px 24px;text-align:left;min-height:84px}
+.setrow .stx{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.setrow b{font-size:21px}
+.setrow span{font-size:15px;color:#9fb6ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setrow em{font-style:normal;font-size:17px;font-weight:700;background:rgba(255,255,255,.12);border-radius:999px;padding:8px 16px;white-space:nowrap}
+.setrow i{font-style:normal;font-size:30px;color:#9fb6ff}
+.setrow.danger b{color:#ff8aa5}
+.setrow.info{opacity:.8}
+.setrow.focus{transform:none;background:#1d3270}
