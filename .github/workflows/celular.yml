@@ -14,7 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # testes da tela do celular: se falhar, nada é publicado
+      # testes do celular: se falhar, nada é publicado
+      - name: Regras do celular (erros que não podem voltar)
+        run: node tests/regras-celular.js
       - name: Tela do celular funcionando
         run: |
           npm i --prefix tests/pw --no-save --no-package-lock playwright@1.63.0

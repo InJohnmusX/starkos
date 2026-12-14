@@ -32,3 +32,10 @@ Antes de cada atualização ser publicada, o GitHub roda sozinho:
 - `tests/windows.ps1` — num Windows de verdade, confere que todos os scripts do StarkOS estão sem erro e que o ajudante compila;
 - `tests/telas.js` — abre a tela inicial, os Ajustes e o menu do botão do meio e usa como se fosse o controle.
 Se qualquer um falhar, a atualização não sai. Todo erro novo corrigido ganha uma regra nova aqui.
+
+## StarkOS do celular
+Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/regras-celular.js`, e a tela é testada em `tests/celular.js` (celular de teste). Se falhar, a versão do celular não sai.
+- Abrir: um erro numa parte nunca deixa a tela presa no logo; o motivo aparece na tela.
+- Tela cheia sem a barra preta; é a tela inicial do celular; o voltar nunca fecha o StarkOS.
+- Animações de abrir, instalar e desinstalar; sons; progresso de download da Play Store.
+- Papel de parede foto ou vídeo; tela de trocar de app; Controle do PC com código da TV.

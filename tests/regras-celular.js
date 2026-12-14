@@ -1,0 +1,30 @@
+// StarkOS do celular: erros e recursos que já foram feitos e NÃO podem voltar/sumir.
+// Se alguma regra quebrar, a versão do celular não é publicada.
+const fs = require('fs'), path = require('path');
+const R = f => fs.readFileSync(path.join(__dirname, '..', 'android', f), 'utf8').replace(/\r\n/g, '\n');
+const java = R('app/src/main/java/br/com/starkos/celular/MainActivity.java'), js = R('app/src/main/assets/app.js'), css = R('app/src/main/assets/estilo.css'), man = R('app/src/main/AndroidManifest.xml'), html = R('app/src/main/assets/index.html');
+const regras = [
+  ['Abrir: cada parte da tela abre separada (um erro não deixa a tela presa no logo)', () => /const passo = \(n, f\) => \{ try/.test(js) && /passo\('apps', carregaApps\)/.test(js)],
+  ['Abrir: erro aparece na tela em vez de travar', () => /addEventListener\('error'/.test(js) && /function erroTela/.test(js)],
+  ['Abrir: se o app fechar sozinho, o motivo aparece na próxima vez', () => /setDefaultUncaughtExceptionHandler/.test(java) && /ultimoErro/.test(js)],
+  ['Tela cheia: só depois da tela existir e sem fechar o app se der erro', () => { const i = java.indexOf('setContentView(web);'), j = java.indexOf('telaCheia();', i); return i > 0 && j > i && j - i < 60 && /void telaCheia\(\) \{[^]*?try \{/.test(java); }],
+  ['Tela cheia: a barra preta de cima fica escondida', () => /statusBars\(\)/.test(java) && /safe-area-inset-top/.test(css)],
+  ['Tela inicial: é a tela inicial do celular (botão da bola volta pro StarkOS)', () => /android\.intent\.category\.HOME/.test(man) && /ROLE_HOME/.test(java)],
+  ['Tela inicial: o botão voltar do celular nunca fecha o StarkOS', () => /public void onBackPressed\(\) \{ js\("window\.voltar/.test(java)],
+  ['Apps: a lista de apps aparece (permissão pra ver os apps)', () => /android\.intent\.category\.LAUNCHER" \/><\/intent>\s*<\/queries>/.test(man)],
+  ['Abrir app: animação do ícone crescendo', () => /function animaAbrir/.test(js) && /id="abre"/.test(html)],
+  ['Abrir app: a animação some ao voltar pro StarkOS', () => /window\.aoVoltar = \(\) => \{[^\n]*fechaAbrir/.test(js)],
+  ['Sons de navegação', () => /function som\(t\)/.test(js) && /som\('abrir'\)/.test(js)],
+  ['Instalou / desinstalou: animações', () => /function animaInstalou/.test(js) && /function animaSaiu/.test(js) && /appsMudaram\('" \+ acao/.test(java)],
+  ['Desinstalou: o ícone fica guardado pra animação', () => /if \(!saiu\) icones\.remove\(pkg\)/.test(java)],
+  ['Baixando da Play Store: progresso na tela', () => /registerSessionCallback\(sessoes/.test(java) && /window\.baixando = d =>/.test(js)],
+  ['Papel de parede: foto ou vídeo', () => /"image\/\*", "video\/\*"/.test(java) && /Content-Range/.test(java) && /createElement\('video'\)/.test(js)],
+  ['Trocar de app: tela própria com os apps usados', () => /function abreTrocar/.test(js) && /queryAndAggregateUsageStats/.test(java)],
+  ['Controle do PC: acha o PC, pede o código e manda os botões', () => /STARKOS\?/.test(java) && /PEDIR\|x/.test(js) && /'PIN\|' \+ v/.test(js) && /manda\('k\|' \+ k\)/.test(js)],
+  ['Loja e Controle do PC ficam no começo da fileira', () => /return \[LOJA, PC, \.\.\.l\];/.test(js)],
+  ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js)],
+];
+let falhas = 0;
+for (const [nome, ok] of regras) { let r = false; try { r = !!ok(); } catch (e) {} console.log((r ? 'ok    ' : 'FALHOU') + '  ' + nome); if (!r) falhas++; }
+if (falhas) { console.log('\n' + falhas + ' regra(s) do celular quebrada(s). Versão NÃO publicada.'); process.exit(1); }
+console.log('\nTodas as ' + regras.length + ' regras do celular ok');
