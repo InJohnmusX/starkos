@@ -15,6 +15,22 @@ jobs:
         with:
           node-version: 20
       - run: npm ci
+      # testes: se um erro antigo voltar, a atualização NÃO é publicada
+      - name: Regras (erros que não podem voltar)
+        run: node tests/regras.js
+      - name: Scripts do Windows compilam
+        shell: powershell
+        run: |
+          node tests/extrair.js
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Telas funcionando com o controle
+        shell: bash
+        run: |
+          npm i --prefix tests/pw --no-save --no-package-lock playwright@1.63.0
+          (cd tests/pw && npx playwright install chromium)
+          NODE_PATH=tests/pw/node_modules node tests/telas.js
       - run: npx electron-builder --win nsis --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

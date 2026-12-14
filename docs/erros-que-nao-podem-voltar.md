@@ -25,3 +25,10 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 
 ## Teclado virtual
 - O texto tem que chegar no jogo (nos jogos vai colado de uma vez) e no chat do Roblox.
+
+## Testes automáticos
+Antes de cada atualização ser publicada, o GitHub roda sozinho:
+- `tests/regras.js` — confere que nenhum dos erros acima voltou;
+- `tests/windows.ps1` — num Windows de verdade, confere que todos os scripts do StarkOS estão sem erro e que o ajudante compila;
+- `tests/telas.js` — abre a tela inicial, os Ajustes e o menu do botão do meio e usa como se fosse o controle.
+Se qualquer um falhar, a atualização não sai. Todo erro novo corrigido ganha uma regra nova aqui.
