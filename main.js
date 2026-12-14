@@ -1370,22 +1370,23 @@ async function webIcon(url) {
   } catch (e) { return null; }
 }
 ipcMain.handle('web:icon', (e, url) => webIcon(url));
-ipcMain.handle('music:steam', async (e, appid) => {
+// músicas dos trailers oficiais de um jogo da Steam
+async function trailerMusic(appid) {
   try {
     const j = await getJson(`${STEAM}/api/appdetails?appids=${appid}&cc=br&l=portuguese&filters=movies`, 86400000);
     const mv = (j[appid] && j[appid].success && j[appid].data.movies) || [];
-    for (const m of mv) { const u = (m.mp4 && (m.mp4['480'] || m.mp4.max)) || (m.webm && (m.webm['480'] || m.webm.max)); if (u) return u; }
-  } catch (er) {}
-  return null;
-});
-ipcMain.handle('music:pick', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Escolher música do jogo', properties: ['openFile'], filters: [{ name: 'Músicas', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'webm', 'mp4'] }] });
-  bringToFront();
-  if (r.canceled || !r.filePaths[0]) return null;
-  const dir = path.join(ud(), 'musicas'); fs.mkdirSync(dir, { recursive: true });
-  const dst = path.join(dir, Date.now() + path.extname(r.filePaths[0]).toLowerCase());
-  fs.copyFileSync(r.filePaths[0], dst);
-  return pathToFileURL(dst).href;
+    return mv.map(m => (m.mp4 && (m.mp4['480'] || m.mp4.max)) || (m.webm && (m.webm['480'] || m.webm.max))).filter(Boolean);
+  } catch (er) { return []; }
+}
+ipcMain.handle('music:steam', (e, appid) => trailerMusic(appid));
+// jogo de fora da Steam: procura o mesmo jogo na loja da Steam
+ipcMain.handle('music:find', async (e, name) => {
+  try {
+    const n = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+    const j = await getJson(`${STEAM}/api/storesearch/?term=${encodeURIComponent(name)}&l=portuguese&cc=br`, 86400000);
+    const hit = (j.items || []).find(x => n(x.name) === n(name)) || (j.items || []).find(x => n(x.name).startsWith(n(name)) && n(name).length >= 5);
+    return hit ? trailerMusic(hit.id) : [];
+  } catch (er) { return []; }
 });
 
 ipcMain.handle('store:get', async (e, what, arg) => {

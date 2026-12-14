@@ -426,7 +426,6 @@ function menuTile(i) {
     { label: isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
     ...(isRun ? [{ label: running.web || it.kind !== 'game' ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', async () => { await S.closeGame(); setRunning({ game: false }); toast(it.name + ' foi fechado'); }) }] : []),
     { label: 'Ver estrelas do jogo', fn: () => { starsGame = it.id; openView('estrelas'); } },
-    ...(it.kind === 'game' ? [{ label: cfg.musicas && cfg.musicas[it.id] ? 'Trocar a música do jogo' : 'Escolher música do jogo', fn: async () => { const u = await S.pickMusic(); if (u) { cfg.musicas = Object.assign({}, cfg.musicas, { [it.id]: u }); save(); musicKey = null; updateMusic(); toast('Música escolhida'); } } }] : []),
     ...(it.id.startsWith('epic:') ? [{ label: 'Ver conquistas na Epic', fn: () => { S.achEpic(); toast('Abra o jogo na biblioteca da Epic pra ver as conquistas'); } }] : []),
     { label: it.fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     { label: 'Remover da tela inicial', danger: true, fn: () => { cfg.pinned.splice(p, 1); if (sel > cfg.pinned.length) sel = cfg.pinned.length; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); toast(it.name + ' saiu da tela inicial'); } },
@@ -602,11 +601,14 @@ function updateMusic() {
     const key = it ? it.id : 'starkos';
     if (key === musicKey) return;
     musicKey = key;
-    let url = it && cfg.musicas && cfg.musicas[it.id];
-    if (!url && it && it.id.startsWith('steam:')) {
-      const id = it.id.slice(6);
-      if (!(id in steamMusicCache)) steamMusicCache[id] = await ST.steamMusic(id);
-      url = steamMusicCache[id];
+    // sorteia uma música do jogo (uma vez por jogo enquanto o StarkOS está aberto)
+    let url = null;
+    if (it) {
+      if (!(it.id in steamMusicCache)) {
+        const list = it.id.startsWith('steam:') ? await ST.steamMusic(it.id.slice(6)) : await ST.findMusic(it.name);
+        steamMusicCache[it.id] = list && list.length ? list[Math.floor(Math.random() * list.length)] : null;
+      }
+      url = steamMusicCache[it.id];
     }
     if (musicKey !== key) return;
     if (url) {
