@@ -117,10 +117,10 @@ function checkComplete(id) {
 
 // ---------- Steam: conquistas de verdade dos jogos ----------
 const tag = (x, t) => { const m = x.match(new RegExp('<' + t + '>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</' + t + '>')); return m ? m[1].trim() : ''; };
-async function fetchSteam(appid, force) {
+async function fetchSteam(appid, force, maxAge) {
   if (!S.steam) return null;
   const c = S.steamCache[appid];
-  if (c && !force && Date.now() - c.at < 10 * 60000) return c;
+  if (c && !force && Date.now() - c.at < (maxAge || 10 * 60000)) return c;
   try {
     const r = await net.fetch(`https://steamcommunity.com/profiles/${S.steam.sid}/stats/${appid}/achievements/?xml=1&l=portuguese`);
     const x = await r.text();
@@ -267,6 +267,7 @@ async function friend(id) {
   };
 }
 
+const fetching = {};
 function reload() { file = path.join(C.ud(), 'estrelas.json'); load(); }
 function init(ctx) {
   C = ctx; file = path.join(ctx.ud(), 'estrelas.json'); load(); checkAll();
@@ -274,7 +275,12 @@ function init(ctx) {
   ipcMain.handle('ach:game', async (e, id, name) => {
     if (!S.games[id]) S.games[id] = { name: name || id, launches: 0, time: 0, best: 0, days: [] };
     let priv = false;
-    if (id.startsWith('steam:') && S.steam) { const c = await fetchSteam(id.slice(6)); priv = !!(c && c.priv); }
+    // na tela inicial as conquistas da Steam são buscadas de novo a cada minuto (sem segurar a resposta)
+    if (id.startsWith('steam:') && S.steam) {
+      const c = S.steamCache[id.slice(6)];
+      if (c) { priv = !!c.priv; if (Date.now() - c.at > 60000 && !fetching[id]) { fetching[id] = true; fetchSteam(id.slice(6), false, 60000).finally(() => { fetching[id] = false; }); } }
+      else { const c2 = await fetchSteam(id.slice(6)); priv = !!(c2 && c2.priv); }
+    }
     const l = gameList(id);
     return { id, name: S.games[id].name, list: l, unlocked: l.filter(x => x.unlocked).length, time: S.games[id].time, best: S.games[id].best, launches: S.games[id].launches, days: (S.games[id].days || []).length, steam: !!S.steam, priv, complete: !!S.unlocked['const:' + id] };
   });

@@ -263,11 +263,14 @@ function renderHero() {
   $('btnJogar').textContent = isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir';
   $('bgcircle').style.background = bgCache[it.icon] || colorOf(it.name);
 }
-let statsT = null, statsFor = null;
-function loadStats(it) {
+let statsT = null, statsFor = null, statsIt = null, statsHtml = '';
+// estatísticas ao vivo: se atualizam sozinhas a cada 3 segundos enquanto o jogo está na tela
+setInterval(() => { if (statsIt && $('stats').offsetParent && !document.hidden) loadStats(statsIt, true); }, 3000);
+function loadStats(it, live) {
   const box = $('stats');
-  if (!it) { box.hidden = true; statsFor = null; return; }
-  statsFor = it.id;
+  if (!it) { box.hidden = true; statsFor = null; statsIt = null; return; }
+  if (!live && statsFor === it.id && !box.hidden) return; // já está mostrando esse jogo
+  statsFor = it.id; statsIt = it;
   clearTimeout(statsT);
   statsT = setTimeout(async () => {
     const d = await S.achGame(it.id, it.name);
@@ -279,15 +282,17 @@ function loadStats(it) {
     if (it.id.startsWith('steam:') && !d.steam) tip = 'Entre com a Steam no seu perfil pra ver as conquistas do jogo aqui';
     else if (d.priv) tip = 'Deixe os "detalhes de jogo" públicos na privacidade da Steam pra ver as conquistas';
     else if (it.id.startsWith('epic:')) tip = 'As conquistas da Epic aparecem no app da Epic (Start > Ver conquistas na Epic)';
-    box.innerHTML = `
+    const html = `
       <div class="st"><span>Tempo jogado</span><b>${d.time ? fmtT(d.time) : '—'}</b></div>
       <div class="st"><span>Última vez</span><b>${last ? quando(last) : '—'}</b></div>
       <div class="st"><span>Maior sessão</span><b>${d.best ? fmtT(d.best) : '—'}</b></div>
       <div class="st"><span>Dias jogados</span><b>${d.days || 0}</b></div>
       <div class="st wide"><span>Constelação · ${d.unlocked} de ${d.list.length} estrelas (${pct}%)${d.complete ? ' · completa!' : ''}</span>${constelacao(it.id, d.list, 420, 70)}</div>
       <div class="st wide2"><span>Últimas estrelas</span><div class="lastst">${got.length ? got.map(x => `<div>${starSvg(x.tier, 26)}<em>${esc(x.name)}</em></div>`).join('') : '<em class="muted">Nenhuma ainda</em>'}</div>${tip ? `<small>${esc(tip)}</small>` : ''}</div>`;
+    if (html !== statsHtml || box.hidden) { statsHtml = html; box.innerHTML = html; }
+    if (live && !box.hidden) return; // atualizado sem piscar (o conteúdo já trocou acima)
     box.hidden = false; box.classList.remove('enter'); void box.offsetWidth; box.classList.add('enter');
-  }, 250);
+  }, live ? 0 : 120);
 }
 function quando(ts) {
   const d = new Date(ts), hoje = new Date();
@@ -412,12 +417,13 @@ async function launch(it) {
   if (running.game && running.id === it.id) { await S.resumeGame(); return; }
   if (lastGameEnd.id === it.id && Date.now() - lastGameEnd.t < 2500) return; // apertou A junto com o fechar: não abre de novo
   if (it.launch && it.launch.type === 'internal') { cfg.lastPlayed[it.id] = Date.now(); pinFront(it); save(); renderTiles(); openView('capturas'); return; }
+  // pede pro Windows abrir na hora; a tela se arruma enquanto o jogo carrega
+  const go = S.launch(it);
   showLoading(it);
   cfg.lastPlayed[it.id] = Date.now();
   pinFront(it);
-  save();
-  renderTiles();
-  const err = await S.launch(it);
+  requestAnimationFrame(() => { renderTiles(); save(); });
+  const err = await go;
   if (err) { hideLoading(); toast('Não deu pra abrir ' + it.name); }
 }
 // Cartãozinho que mostra o jogo ou app abrindo, ao vivo
@@ -1082,7 +1088,7 @@ async function renderStars() {
   body.querySelectorAll('.cc').forEach(b => b.onclick = () => { sndOk(); starsGame = b.dataset.g; renderStars(); });
   setFocus(body.querySelector('.nav'), true);
 }
-S.onAchChanged(() => { refreshSteamUser(); if (view === 'estrelas') renderStars(); const c = cur(); if (view === 'jogos' && c && c.it) loadStats(c.it); });
+S.onAchChanged(() => { refreshSteamUser(); if (view === 'estrelas') renderStars(); const c = cur(); if (view === 'jogos' && c && c.it) loadStats(c.it, true); });
 
 // ===================== Capturas de tela =====================
 let shots = [], shotIdx = -1;
@@ -1406,7 +1412,7 @@ function onPad(k) {
   if (k === 'x') return;
   if (['up', 'down', 'left', 'right'].includes(k)) move(k); else press(k);
 }
-setInterval(pollPads, 33);
+setInterval(pollPads, 16); // controle lido 60 vezes por segundo
 window.addEventListener('gamepadconnected', () => toast('Controle conectado'));
 window.addEventListener('gamepaddisconnected', () => toast('Controle desconectado'));
 
@@ -1438,7 +1444,7 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   profs = await S.profList();
   refreshSteamUser();
   playtime = await S.playtime();
-  setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 60000);
+  setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 10000);
   renderTiles();
   openView('jogos');
   setTimeout(() => { $('boot').classList.add('out'); showWelcome(); }, 700);

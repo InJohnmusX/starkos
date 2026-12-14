@@ -1798,6 +1798,9 @@ ipcMain.handle('webapp:open', (e, key, url) => openWebApp(key, url));
 // ===================== Jogo ao vivo no fundo =====================
 let snapLogged = false;
 app.commandLine.appendSwitch('enable-features', 'WebRtcAllowWgcWindowCapturer,WebRtcAllowWgcScreenCapturer');
+// a placa de vídeo desenha a interface (animações mais lisas, sem tirar nenhum efeito)
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
 ipcMain.handle('live:snap', (e, on) => { log('fundo ao vivo: fotos ' + (on ? 'ligadas' : 'desligadas')); sendCmd('snap|' + (on ? 'on' : 'off')); });
 ipcMain.handle('live:source', async () => {
   try {
@@ -2094,6 +2097,17 @@ function steamExe() {
   const c = [root && path.join(root, 'steam.exe'), path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam', 'steam.exe')];
   return c.find(f => { try { return f && fs.existsSync(f); } catch (e) { return false; } });
 }
+async function steamWarm() {
+  try {
+    if (!steamLibs.length) await steamGames();
+    const exe = steamExe(); if (!exe) return;
+    exec('tasklist /FI "IMAGENAME eq steam.exe" /NH', { windowsHide: true }, (e, so) => {
+      if (/steam\.exe/i.test(String(so))) return;
+      steamStartT = Date.now();
+      try { spawn(exe, ['-silent'], { detached: true, stdio: 'ignore' }).unref(); log('Steam aberta escondida pra os jogos abrirem mais rápido'); } catch (er) {}
+    });
+  } catch (e) {}
+}
 function steamKeepAlive() {
   const busy = [...downloads.values()].some(d => d.kind === 'steam' && d.state !== 'concluido');
   const anyDl = busy || [...downloads.values()].some(d => d.kind === 'app' && (d.state === 'baixando' || d.state === 'instalando' || d.state === 'na fila'));
@@ -2237,6 +2251,8 @@ app.whenReady().then(() => {
   if (!gotLock) return;
   log('StarkOS ' + app.getVersion() + ' abrindo');
   applyAuto();
+  // deixa a Steam pronta escondida: os jogos da Steam abrem bem mais rápido
+  setTimeout(steamWarm, 20000);
   // (o conserto automático do "entrar sem senha" foi tirado: o jeito do próprio Windows é o certo)
 
   exec('reg add HKCU\\Software\\Microsoft\\GameBar /v UseNexusForGameBarEnabled /t REG_DWORD /d 0 /f', { windowsHide: true });
