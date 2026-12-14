@@ -418,3 +418,20 @@ body.islive .st{backdrop-filter:none;background:rgba(12,22,52,.9)}
 /* bloco indo pro começo da fileira: desliza do lugar antigo pro novo */
 #tiles .tile.desliza{transition:translate .6s cubic-bezier(.22,.9,.25,1),transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
 #tiles .tile.chega{animation:tileIn .5s cubic-bezier(.2,.8,.2,1) backwards}
+/* estatísticas compactas: um painel só, no canto de baixo */
+#stats{display:block;right:auto;bottom:7vh;left:4.4vw;max-width:70vw}
+#stats .stp{display:flex;align-items:stretch;background:rgba(12,22,52,.8);border-radius:18px;padding:12px 6px;backdrop-filter:blur(6px)}
+body.islive #stats .stp{backdrop-filter:none;background:rgba(12,22,52,.9)}
+#stats .sti{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 20px;border-left:1px solid rgba(255,255,255,.1);min-width:0}
+#stats .sti:first-child{border-left:0}
+#stats .sti span{font-size:12px;color:#9fb6ff;text-transform:uppercase;letter-spacing:1px;white-space:nowrap}
+#stats .sti b{font-size:19px;white-space:nowrap}
+#stats .stc .const{width:230px;height:34px}
+#stats .stc em{font-style:normal;font-size:12.5px;color:#c9d5f5;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+#padIcon[hidden]{display:none}
+#tiles .tile,#tiles .tile.sel{width:min(7.6vw,calc((100vw - 11vw - (var(--n,10) - 1) * 1.8vw) / var(--n,10)));height:min(7.6vw,calc((100vw - 11vw - (var(--n,10) - 1) * 1.8vw) / var(--n,10)))}
+#tiles{padding-right:3vw}
+/* borda da TV: algumas TVs cortam as beiradas da imagem; dá pra afastar tudo um pouco nos Ajustes */
+html.borda1 body{transform:scale(.96);transform-origin:center center}
+html.borda2 body{transform:scale(.92);transform-origin:center center}
+html.borda1,html.borda2{background:#000}

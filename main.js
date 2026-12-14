@@ -898,6 +898,7 @@ function onHelper(line) {
     else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
   }
   else if (line.startsWith('VOL|') || line.startsWith('BAT|') || line.startsWith('PERF|')) {
+    if (line.startsWith('BAT|')) { lastBat = line; batWaiters.splice(0).forEach(f => f(line)); }
     if (overlay && overlay.isVisible()) overlay.webContents.send('status', line);
     if (line.startsWith('PERF|') && hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) hudWin.webContents.send('status', line);
   }
@@ -1097,7 +1098,9 @@ let playtime = {};
 setInterval(() => {
   const g = gameInfo();
   if (g.game && g.id) { playtime[g.id] = (playtime[g.id] || 0) + 30; writeJson(playFile(), playtime); }
-  try { estrelas.tick(g); } catch (e) { log('estrelas: ' + e); }
+  // app (YouTube, Edge, Netflix...) conta o tempo de uso, mas não ganha estrelas: estrelas são só pra jogos
+  const isApp = g.web || (g.id && kindById[g.id] === 'app');
+  try { estrelas.tick(isApp ? { game: false } : g); } catch (e) { log('estrelas: ' + e); }
 }, 30000);
 ipcMain.handle('playtime', () => playtime);
 
@@ -1279,6 +1282,10 @@ function createWin() {
   });
   win.setMenu(null);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  // se adapta a qualquer TV: a tela foi feita pra 1920 de largura; em TVs 4K ou com zoom do Windows diferente, tudo fica no mesmo tamanho
+  const fitZoom = () => { try { const { screen } = require('electron'); const w = screen.getPrimaryDisplay().size.width; const z = Math.max(0.6, Math.min(2.5, w / 1920)); if (win && !win.isDestroyed()) win.webContents.setZoomFactor(z); } catch (e) {} };
+  win.webContents.on('did-finish-load', fitZoom);
+  try { require('electron').screen.on('display-metrics-changed', fitZoom); } catch (e) {}
   win.webContents.on('render-process-gone', (e, d) => { log('tela caiu: ' + d.reason); if (d.reason !== 'clean-exit') { problem('A tela do StarkOS fechou do nada (' + d.reason + ')'); try { win.reload(); } catch (er) {} } });
   win.webContents.on('unresponsive', () => problem('A tela do StarkOS travou'));
   win.on('closed', () => { win = null; });
@@ -1774,7 +1781,12 @@ function needsAdmin(exe) {
   } catch (e) {}
   adminCache[exe] = r; return r;
 }
+// informações do controle (bateria, com fio ou sem fio) pra tela do controle
+let lastBat = '', batWaiters = [];
+ipcMain.handle('pad:info', () => new Promise(r => { batWaiters.push(r); sendCmd('bat|get'); setTimeout(() => { const i = batWaiters.indexOf(r); if (i >= 0) { batWaiters.splice(i, 1); r(lastBat || 'BAT|none'); } }, 2500); }));
+const kindById = {};
 ipcMain.handle('launch', async (e, item) => {
+  if (item && item.id) kindById[item.id] = item.kind;
   try {
     pendingLaunch = { id: item.id, name: item.name, at: Date.now() };
     try { estrelas.launched(item); } catch (e) {}

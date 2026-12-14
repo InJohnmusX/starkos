@@ -220,6 +220,7 @@ function renderTiles() {
   t.classList.toggle('calmo', !first); // a animação de entrada dos blocos só aparece na primeira vez
   // guarda onde cada bloco estava: depois de redesenhar, ele desliza do lugar antigo pro novo
   const oldPos = {}; t.querySelectorAll('.tile[data-id]').forEach(b => { oldPos[b.dataset.id] = b.getBoundingClientRect().left; });
+  t.style.setProperty('--n', list.length); // blocos sempre cabem na largura da tela, em qualquer TV
   t.innerHTML = list.map((x, i) => {
     const c = 'tile nav' + (i === sel ? ' sel' : '');
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
@@ -318,13 +319,15 @@ function loadStats(it, live) {
     if (it.id.startsWith('steam:') && !d.steam) tip = 'Entre com a Steam no seu perfil pra ver as conquistas do jogo aqui';
     else if (d.priv) tip = 'Deixe os "detalhes de jogo" públicos na privacidade da Steam pra ver as conquistas';
     else if (it.id.startsWith('epic:')) tip = 'As conquistas da Epic aparecem no app da Epic (Start > Ver conquistas na Epic)';
-    const html = `
-      <div class="st"><span>Tempo jogado</span><b>${d.time ? fmtT(d.time) : '—'}</b></div>
-      <div class="st"><span>Última vez</span><b>${last ? quando(last) : '—'}</b></div>
-      <div class="st"><span>Maior sessão</span><b>${d.best ? fmtT(d.best) : '—'}</b></div>
-      <div class="st"><span>Dias jogados</span><b>${d.days || 0}</b></div>
-      <div class="st wide"><span>Constelação · ${d.unlocked} de ${d.list.length} estrelas (${pct}%)${d.complete ? ' · completa!' : ''}</span>${constelacao(it.id, d.list, 420, 70)}</div>
-      <div class="st wide2"><span>Últimas estrelas</span><div class="lastst">${got.length ? got.map(x => `<div>${starSvg(x.tier, 26)}<em>${esc(x.name)}</em></div>`).join('') : '<em class="muted">Nenhuma ainda</em>'}</div>${tip ? `<small>${esc(tip)}</small>` : ''}</div>`;
+    // painel compacto: jogos mostram tempo, dias e as estrelas; apps mostram só o uso (app não tem conquista)
+    const game = it.kind === 'game';
+    const html = `<div class="stp">
+      <div class="sti"><span>${game ? 'Tempo jogado' : 'Tempo de uso'}</span><b>${d.time ? fmtT(d.time) : '—'}</b></div>
+      <div class="sti"><span>Última vez</span><b>${last ? quando(last) : '—'}</b></div>
+      ${game ? `<div class="sti"><span>Maior sessão</span><b>${d.best ? fmtT(d.best) : '—'}</b></div>
+      <div class="sti"><span>Dias jogados</span><b>${d.days || 0}</b></div>
+      <div class="sti stc"><span>Estrelas · ${d.unlocked} de ${d.list.length}${d.complete ? ' · completa!' : ''}</span>${constelacao(it.id, d.list, 230, 34)}<em>${got.length ? starSvg(got[0].tier, 16) + ' ' + esc(got[0].name) : esc(tip || 'Nenhuma estrela ainda')}</em></div>` : ''}
+    </div>`;
     if (html !== statsHtml || box.hidden) { statsHtml = html; box.innerHTML = html; }
     if (live && !box.hidden) return; // atualizado sem piscar (o conteúdo já trocou acima)
     box.hidden = false; box.classList.remove('enter'); void box.offsetWidth; box.classList.add('enter');
@@ -682,6 +685,7 @@ async function runLimpeza(recycle) {
   modal('Limpeza concluída!', freed > 1048576 ? 'Pronto! Liberei ' + gbs(freed) + ' no PC.' + (r && r.admin === false ? '\n\nAlgumas partes do Windows precisam da permissão do StarkOS (Ajustes > Sistema e permissões) pra serem limpas.' : '') : 'Pronto! Alguns arquivos estavam sendo usados por programas abertos e ficaram pra próxima limpeza.', [{ label: 'OK' }]);
 }
 // ===================== Ajustes (tela própria, estilo Xbox: categorias à esquerda, opções à direita) =====================
+function applyBorda() { document.documentElement.classList.toggle('borda1', cfg.borda === 1); document.documentElement.classList.toggle('borda2', cfg.borda === 2); }
 const SET_CATS = [
   { id: 'geral', name: 'Geral', ico: '⚙' },
   { id: 'visual', name: 'Aparência', ico: '🖼' },
@@ -719,7 +723,8 @@ function setRows(cat) {
       ...Object.entries(ANIMS).map(([k, n]) => ({ label: 'Animado: ' + n, fn: () => { cfg.wallpaper = { anim: k }; save(); applyWallpaper(); toast('Papel de parede: ' + n); renderSetPanel(true); } })),
       { label: 'Foto ou vídeo do PC', fn: async () => { const r = await S.pickWallpaper(); if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); renderSetPanel(true); } } },
       { label: 'Voltar' }]) },
-    ...(cfg.wallpaper ? [{ t: 'Tirar o papel de parede', d: 'Volta pro fundo padrão', v: '', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); renderSetPanel(true); } }] : [])
+    ...(cfg.wallpaper ? [{ t: 'Tirar o papel de parede', d: 'Volta pro fundo padrão', v: '', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); renderSetPanel(true); } }] : []),
+    { t: 'Ajustar à borda da TV', d: 'Se a TV corta as beiradas da imagem, afaste tudo um pouco pra dentro', v: ['Sem borda', 'Borda pequena', 'Borda média'][cfg.borda || 0], fn: () => { cfg.borda = ((cfg.borda || 0) + 1) % 3; save(); applyBorda(); renderSetPanel(true); } }
   ];
   if (cat === 'som') return [
     { t: 'Sons de navegação', d: 'Barulhinho ao andar pelos menus', v: yes(cfg.sounds), fn: () => { cfg.sounds = !cfg.sounds; save(); renderSetPanel(true); } },
@@ -1570,6 +1575,26 @@ $('btnFrRefresh').onclick = () => { if (friendId) renderFriend(friendId); else r
 $('btnEnergia').onclick = menuEnergia;
 $('btnAjustes').onclick = menuAjustes;
 $('btnLimpar').onclick = menuLimpeza;
+$('netIcon').onclick = () => { sndOk(); setCat = 'internet'; openView('ajustes'); };
+$('padIcon').onclick = () => menuControle();
+// tela do controle: tipo, bateria e se está com fio ou sem fio
+async function menuControle() {
+  const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
+  const p = pads[0];
+  const nome = !p ? 'Nenhum controle' : /054c|dualsense|0ce6/i.test(p.id) ? 'Controle de PS5 (DualSense)' : /054c|dualshock|wireless controller/i.test(p.id) ? 'Controle de PS4 (DualShock 4)' : /xbox 360/i.test(p.id) ? 'Controle de Xbox 360' : 'Controle de Xbox';
+  modal('Controle', 'Lendo o controle...', [{ label: 'OK' }]);
+  const r = String(await S.padInfo() || '').split('|');
+  let con = 'Não deu pra saber', bat = 'Não deu pra saber';
+  if (r[1] === 'xbox') {
+    const lv = +r[2], tp = +r[3]; // tipo: 1 = com fio, 2/3 = pilha/bateria
+    con = tp === 1 ? 'Com fio (USB)' : tp === 0 ? 'Desconectado' : 'Sem fio';
+    bat = tp === 1 ? 'Ligado no fio (não usa bateria)' : ['Vazia', 'Baixa', 'Média', 'Cheia'][lv] || '—';
+  } else if (r[1] === 'ps') { const v = +r[2]; con = 'Conectado'; bat = v >= 0 ? Math.min(100, v) + '%' : '—'; }
+  const outros = pads.length > 1 ? '\n\nOutros controles conectados: ' + (pads.length - 1) : '';
+  if (!modalOpen) return;
+  modal('Controle', (p ? nome : 'Nenhum controle encontrado') + '\n\nConexão: ' + con + '\nBateria: ' + bat + outros, [
+    { label: 'Conectar um controle pelo Bluetooth', fn: () => { setCat = 'bluetooth'; openView('ajustes'); } }, { label: 'OK' }]);
+}
 $('btnBusca').onclick = () => openView('busca');
 $('avatar').onclick = menuPerfil;
 $('btnJogar').onclick = () => openTile(sel);
@@ -1582,6 +1607,7 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   const saved = await S.getConfig();
   if (saved) {
     cfg = Object.assign(cfg, saved);
+    applyBorda();
     if (saved.v !== 2) { cfg.v = 2; cfg.migrated = false; cfg.pinned = []; cfg.lastPlayed = {}; }
   }
   if (cfg.liveBg == null) cfg.liveBg = true;

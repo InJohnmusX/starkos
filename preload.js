@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('stark', {
   cleanScan: () => call('clean:scan'),
   report: () => call('report:save'),
   btHas: () => call('bt:has'),
+  padInfo: () => call('pad:info'),
   ghGet: () => call('gh:get'),
   ghSet: key => call('gh:set', key),
   ghClip: () => call('gh:clip'),
