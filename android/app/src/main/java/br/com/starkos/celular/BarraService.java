@@ -21,6 +21,11 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.File;
+import java.io.FileOutputStream;
 
 // Barra de botões do StarkOS: fica por cima da barra de botões do Android, com o visual do StarkOS.
 // Voltar = voltar · S = tela inicial do StarkOS · Cartões = trocar de app do StarkOS.
@@ -28,6 +33,40 @@ import android.view.accessibility.AccessibilityEvent;
 public class BarraService extends AccessibilityService {
     WindowManager wm; Barra barra; WindowManager.LayoutParams lp;
     boolean escondidaJogo = false;
+    String appNaFrente = null; long tFoto = 0;
+    final Handler h = new Handler(Looper.getMainLooper());
+    // fotos dos apps abertos (pra tela de trocar de app): só se o usuário ligar nos Ajustes; ficam só no celular
+    boolean fotosLigadas() { return getSharedPreferences("stark", MODE_PRIVATE).getBoolean("fotos", false); }
+    void tiraFoto(Runnable depois) {
+        final String p = appNaFrente;
+        if (Build.VERSION.SDK_INT < 30 || p == null || !fotosLigadas() || System.currentTimeMillis() - tFoto < 400) { if (depois != null) depois.run(); return; }
+        tFoto = System.currentTimeMillis();
+        final boolean[] feito = { false };
+        final Runnable fim = () -> { if (!feito[0]) { feito[0] = true; if (depois != null) depois.run(); } };
+        h.postDelayed(fim, 350); // nunca segura o botão por mais que isso
+        try {
+            takeScreenshot(0, getMainExecutor(), new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult r) {
+                    new Thread(() -> {
+                        try {
+                            Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
+                            if (hw != null) {
+                                Bitmap sw = hw.copy(Bitmap.Config.ARGB_8888, false);
+                                Bitmap pq = Bitmap.createScaledBitmap(sw, sw.getWidth() / 3, sw.getHeight() / 3, true);
+                                File d = new File(getFilesDir(), "fotos"); d.mkdirs();
+                                try (FileOutputStream o = new FileOutputStream(new File(d, p + ".jpg"))) { pq.compress(Bitmap.CompressFormat.JPEG, 78, o); }
+                                sw.recycle(); pq.recycle();
+                            }
+                            r.getHardwareBuffer().close();
+                        } catch (Exception e) {}
+                    }).start();
+                    h.post(fim);
+                }
+                @Override public void onFailure(int c) { h.post(fim); }
+            });
+        } catch (Exception e) { fim.run(); }
+    }
+    final Runnable fotoDeTempos = new Runnable() { @Override public void run() { if (appNaFrente != null && fotosLigadas() && barra != null && barra.isShown()) tiraFoto(null); h.postDelayed(this, 5000); } };
     AudioTrack clique;
 
     @Override protected void onServiceConnected() {
@@ -43,6 +82,7 @@ public class BarraService extends AccessibilityService {
         try { wm.addView(barra, lp); } catch (Exception e) {}
         criaSom();
         atualiza();
+        h.postDelayed(fotoDeTempos, 5000);
     }
 
     int alturaBarra() {
@@ -77,15 +117,20 @@ public class BarraService extends AccessibilityService {
         if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
         String p = e.getPackageName().toString();
         if (p.equals("com.android.systemui")) return;
+        boolean ehApp = !p.equals(getPackageName()) && getPackageManager().getLaunchIntentForPackage(p) != null;
+        appNaFrente = ehApp ? p : null;
         boolean jogo = false;
         try { ApplicationInfo ai = getPackageManager().getApplicationInfo(p, 0); jogo = Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME; } catch (Exception x) {}
         escondidaJogo = jogo; atualiza();
     }
     @Override public void onInterrupt() {}
-    @Override public void onDestroy() { try { if (barra != null) wm.removeView(barra); } catch (Exception e) {} if (clique != null) clique.release(); super.onDestroy(); }
+    @Override public void onDestroy() { h.removeCallbacks(fotoDeTempos); try { if (barra != null) wm.removeView(barra); } catch (Exception e) {} if (clique != null) clique.release(); super.onDestroy(); }
 
     void aperta(int qual, boolean longo) {
         toca();
+        tiraFoto(() -> fazer(qual, longo)); // guarda a última imagem do app antes de sair dele
+    }
+    void fazer(int qual, boolean longo) {
         if (qual == 0) performGlobalAction(GLOBAL_ACTION_BACK);
         else if (qual == 1) performGlobalAction(GLOBAL_ACTION_HOME);
         else if (longo) performGlobalAction(GLOBAL_ACTION_RECENTS); // segurar: a tela do próprio Android

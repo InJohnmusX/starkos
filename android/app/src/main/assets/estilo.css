@@ -13,7 +13,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 
 /* fundo: a cor e a imagem do app escolhido, igual ao PC */
 #fundo{position:fixed;inset:0;overflow:hidden}
-#fundoImg{position:absolute;left:50%;top:6%;width:150vw;height:150vw;transform:translateX(-50%);object-fit:cover;filter:blur(60px) saturate(1.4);opacity:.55;transition:opacity .5s}
+#fundoImg{position:absolute;left:50%;top:6%;width:38vw;height:38vw;transform:translateX(-50%) scale(4);transform-origin:50% 0;object-fit:cover;filter:blur(14px) saturate(1.4);opacity:.55;will-change:transform}
 #fundoCor{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,9,26,.15) 0%,rgba(5,9,26,.65) 45%,#05091a 80%)}
 
 header{position:relative;display:flex;align-items:center;justify-content:space-between;padding:max(16px,calc(var(--topo,0px) + 6px)) 20px 4px}
@@ -70,7 +70,7 @@ main{position:relative;height:calc(100% - 112px - var(--topo,0px) - var(--baixo,
 .item:active img{transform:scale(.92)}
 .letra{grid-column:1/-1;font-size:13px;font-weight:700;color:#7f93c9;padding:6px 4px 0}
 
-.tela{position:fixed;inset:0;z-index:20;background:rgba(5,9,26,.97);display:flex;flex-direction:column;animation:sobe .22s ease-out}
+.tela{position:fixed;inset:0;z-index:20;background:#05091a;display:flex;flex-direction:column;animation:sobe .22s ease-out}
 .buscaTopo{display:flex;gap:10px;padding:16px}
 #bTxt{flex:1;height:46px;border-radius:23px;border:0;padding:0 20px;font-size:16px;background:#13214a;color:#fff;outline:none}
 #bRes{overflow-y:auto;flex:1;align-content:start}
@@ -173,3 +173,35 @@ body{padding-left:var(--esq,0px);padding-right:var(--dir,0px)}
 .tela{padding-bottom:var(--baixo,0px)}
 #bLoja{margin-bottom:calc(24px + var(--baixo,0px))}
 #cartas{padding-bottom:var(--baixo,0px)}
+
+/* trocar de app: imagem do app, arrastar pra cima fecha */
+#cartas{gap:22px}
+.carta{background:#13214a;touch-action:pan-x;will-change:transform,opacity}
+.carta .foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.carta .rotulo{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(180deg,rgba(5,9,26,.85),transparent)}
+.carta .rotulo img{width:30px;height:30px;border-radius:8px}
+.carta .rotulo b{font-size:15px}
+.carta.comfoto .vidro,.carta.comfoto .bg,.carta.comfoto>img.i,.carta.comfoto>b,.carta.comfoto>small{display:none}
+.carta.indo{transition:transform .28s ease-in,opacity .28s}
+#trocar.entra .carta{animation:zoomsai .32s cubic-bezier(.2,.8,.2,1) both}
+@keyframes zoomsai{from{transform:scale(1.35);opacity:0}}
+#fecharTudo{margin:0 auto calc(18px + var(--baixo,0px));display:block}
+#voa{position:fixed;z-index:46;border-radius:30px;overflow:hidden;transition:all .36s cubic-bezier(.3,.7,.2,1);box-shadow:0 20px 60px rgba(0,0,0,.6);background:#13214a center/cover}
+
+/* ajustes organizados */
+#ajLista{flex:1;overflow-y:auto;padding:4px 16px 24px}
+.grupo{margin-top:18px}
+.grupo h4{margin:0 6px 8px;font-size:13px;color:#7f93c9;font-weight:600;letter-spacing:.5px;text-transform:uppercase}
+.caixa{background:#13214a;border-radius:20px;overflow:hidden}
+.linha{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;text-align:left;font-size:16px}
+.linha+.linha{border-top:1px solid rgba(255,255,255,.06)}
+.linha:active{background:rgba(255,255,255,.06)}
+.linha .ic{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.linha .ic svg{width:19px;height:19px;color:#fff}
+.linha .tx{flex:1;min-width:0}
+.linha small{display:block;color:#9fb0dc;font-size:12.5px;margin-top:2px}
+.linha .val{color:#9fb0dc;font-size:14px}
+.chave{width:44px;height:26px;border-radius:13px;background:#2a3a6a;position:relative;flex:none;transition:background .2s}
+.chave::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:10px;background:#fff;transition:transform .2s}
+.chave.on{background:#3d6bff}.chave.on::after{transform:translateX(18px)}
+.rodape{text-align:center;color:#5f73a8;font-size:12px;margin-top:22px}

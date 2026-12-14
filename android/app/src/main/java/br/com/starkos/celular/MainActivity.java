@@ -96,6 +96,14 @@ public class MainActivity extends Activity {
         });
         Window w = getWindow();
         w.setStatusBarColor(0xff05091a); w.setNavigationBarColor(0xff05091a);
+        try { // a tela no máximo de quadros por segundo que o celular aguenta, na resolução dele
+            if (Build.VERSION.SDK_INT >= 23) {
+                android.view.Display dsp = getWindowManager().getDefaultDisplay(); android.view.Display.Mode atual = dsp.getMode(), melhor = atual;
+                for (android.view.Display.Mode md : dsp.getSupportedModes())
+                    if (md.getPhysicalWidth() == atual.getPhysicalWidth() && md.getPhysicalHeight() == atual.getPhysicalHeight() && md.getRefreshRate() > melhor.getRefreshRate()) melhor = md;
+                WindowManager.LayoutParams lp0 = w.getAttributes(); lp0.preferredDisplayModeId = melhor.getModeId(); lp0.preferredRefreshRate = melhor.getRefreshRate(); w.setAttributes(lp0);
+            }
+        } catch (Exception e) {}
         try { if (Build.VERSION.SDK_INT >= 28) { WindowManager.LayoutParams lp = w.getAttributes(); lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; w.setAttributes(lp); } } catch (Exception e) {}
         web = new WebView(this);
         web.setBackgroundColor(0xff05091a);
@@ -118,6 +126,11 @@ public class MainActivity extends Activity {
                         return new WebResourceResponse("image/png", null, new ByteArrayInputStream(png));
                     }
                     if (p.equals("/papel")) return servePapel(r);
+                    if (p.startsWith("/foto/")) {
+                        File f = new File(new File(getFilesDir(), "fotos"), p.substring(6).replace("/", "") + ".jpg");
+                        if (!f.exists()) return new WebResourceResponse("text/plain", "utf-8", 404, "nada", null, null);
+                        return new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
+                    }
                     if (p.equals("/")) p = "/index.html";
                     InputStream in = getAssets().open(p.substring(1));
                     return new WebResourceResponse(mime(p), "utf-8", in);
@@ -371,6 +384,17 @@ public class MainActivity extends Activity {
             } catch (Exception e) { abrirLinkFora(url); }
         }
         @JavascriptInterface public void som(String tipo) { Sons.toca(tipo); } // som pelo próprio Android: sai sempre, até quando o app está abrindo
+        @JavascriptInterface public boolean fotosLigadas() { return prefs().getBoolean("fotos", false); }
+        @JavascriptInterface public void ligarFotos(boolean on) {
+            prefs().edit().putBoolean("fotos", on).apply();
+            if (!on) { File d = new File(getFilesDir(), "fotos"); File[] l = d.listFiles(); if (l != null) for (File f : l) f.delete(); }
+        }
+        @JavascriptInterface public String fotoDe(String pkg) { File f = new File(new File(getFilesDir(), "fotos"), pkg + ".jpg"); return f.exists() ? String.valueOf(f.lastModified()) : ""; }
+        // fechar app (arrastar pra cima na tela de trocar de app): o Android encerra o app que ficou aberto por trás
+        @JavascriptInterface public void fecharApp(String pkg) {
+            try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(pkg); } catch (Exception e) {}
+            new File(new File(getFilesDir(), "fotos"), pkg + ".jpg").delete();
+        }
         @JavascriptInterface public void virarPadrao() { // pede pro Android deixar o StarkOS como tela inicial
             ui.post(() -> {
                 try {

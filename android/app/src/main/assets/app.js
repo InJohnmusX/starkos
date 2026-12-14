@@ -214,31 +214,9 @@ function buscar() {
 }
 $('bLoja').onclick = () => S.loja($('bTxt').value.trim());
 
-// Ajustes
+// versão e atualização
 const VER = (() => { try { return S.versao(); } catch (e) { return '?'; } })();
 let novaVersao = null;
-$('btnAjustes').onclick = () => {
-  vibra(); som('ok');
-  folha(`<div class="cab"><div><b>Ajustes</b><small>StarkOS no celular · versão ${esc(VER)}</small></div></div>
-    ${novaVersao ? `<button class="op" data-o="atualizar">Atualizar o StarkOS <small>versão ${esc(novaVersao.v)}</small></button>` : '<button class="op" data-o="procurar">Procurar atualização</button>'}
-    <button class="op" data-o="barra">Barra do StarkOS <small>${S.barraLigada() ? 'ligada' : 'desligada'}</small></button>
-    <button class="op" data-o="inicio">Tela inicial padrão <small>${S.ehPadrao() ? 'StarkOS' : 'outra'}</small></button>
-    <button class="op" data-o="wifi">Wi-Fi</button>
-    <button class="op" data-o="bt">Bluetooth</button>
-    <button class="op" data-o="papelStark">Papel de parede do StarkOS <small>foto ou vídeo</small></button>
-    ${S.papelInfo() ? '<button class="op" data-o="semPapel">Tirar o papel de parede</button>' : ''}
-    <button class="op" data-o="android">Todos os ajustes do celular</button>
-    <button class="op" data-o="x">Fechar</button>`, o => {
-    if (o === 'procurar') { aviso('Procurando atualização...'); procuraAtualizacao(true); }
-    else if (o === 'atualizar') baixar();
-    else if (o === 'android') S.ajustes('');
-    else if (o === 'papelStark') S.escolherPapel();
-    else if (o === 'semPapel') { S.tirarPapel(); papelMudou(); }
-    else if (o === 'inicio') S.virarPadrao();
-    else if (o === 'barra') explicaBarra();
-    else S.ajustes(o);
-  });
-};
 // barra de botões do StarkOS (voltar, S, trocar de app) no lugar da do Android
 function explicaBarra() {
   folha(`<div class="cab"><div><b>Barra do StarkOS</b><small>Botões de baixo com o visual do StarkOS, em todos os apps</small></div></div>
@@ -291,13 +269,14 @@ function status() {
 // voltar do celular: fecha o que estiver aberto; na tela inicial não sai
 window.voltar = () => {
   if (!$('folha').hidden) return fechaFolha();
+  if (!$('ajustes').hidden) { som('voltar'); $('ajustes').hidden = true; return; }
   if (!$('pc').hidden) { if (!$('pcTexto').hidden) { $('pcTexto').hidden = true; $('pcTexto').blur(); return; } return fechaPC(); }
   if (!$('trocar').hidden) return fechaTrocar();
   if (!$('busca').hidden) return $('bFechar').onclick();
   if (vista !== 'inicio') return mudaVista('inicio');
   const f = $('fila'); f.scrollTo({ left: 0, behavior: 'smooth' });
 };
-window.botaoInicio = () => { fechaFolha(); $('busca').hidden = true; fechaTrocar(); fechaAbrir(); mudaVista('inicio'); };
+window.botaoInicio = () => { fechaFolha(); $('ajustes').hidden = true; $('busca').hidden = true; fechaTrocar(); fechaAbrir(); mudaVista('inicio'); };
 // apps e jogos usados fora do StarkOS também entram nos Recentes (pela permissão "Acesso ao uso")
 function recentesDoUso() {
   try {
@@ -309,7 +288,7 @@ function recentesDoUso() {
     recentes = novo; guarda('recentes', recentes); return true;
   } catch (e) { return false; }
 }
-window.aoVoltar = () => { relogio(); status(); if (recentesDoUso() && vista === 'inicio') { selId = recentes[0]; desenhaInicio(); } setTimeout(fechaAbrir, 120); const v = document.querySelector('#papel video'); if (v) v.play().catch(() => {}); };
+window.aoVoltar = () => { relogio(); status(); if (!$('ajustes').hidden) desenhaAjustes(); const vo = document.getElementById('voa'); if (vo) vo.remove(); if (recentesDoUso() && vista === 'inicio') { selId = recentes[0]; desenhaInicio(); } setTimeout(fechaAbrir, 120); const v = document.querySelector('#papel video'); if (v) v.play().catch(() => {}); };
 window.appsMudaram = (acao, pkg) => {
   const antes = pkg && achar(pkg);
   carregaApps();
@@ -354,27 +333,139 @@ window.papelMudou = () => {
   else { const i = document.createElement('img'); i.src = url; box.appendChild(i); }
 };
 
-// trocar de app: cartões grandes dos apps usados por último
-$('btnTrocar').onclick = abreTrocar;
+// trocar de app: a imagem de cada app aberto; arrastar pra cima fecha; tocar entra com animação
+let fechados = le('fechados', {});
+$('btnTrocar').onclick = () => abreTrocar();
+function listaAbertos() {
+  let l = []; try { l = JSON.parse(S.usados()); } catch (e) {}
+  return l.filter(x => achar(x.p) && !(fechados[x.p] && fechados[x.p] >= x.t));
+}
 function abreTrocar() {
   if (!$('trocar').hidden && abreTrocar.ja) { abreTrocar.ja = false; return fechaTrocar(); }
-  fechaFolha(); $('busca').hidden = true; fechaAbrir();
-  abreTrocar.ja = true; vibra(); som('ok'); $('trocar').hidden = false;
+  fechaFolha(); $('busca').hidden = true; fechaAbrir(); $('ajustes').hidden = true;
+  abreTrocar.ja = true; vibra(); som('ok');
+  const tr = $('trocar'); tr.hidden = false; tr.classList.remove('entra'); void tr.offsetWidth; tr.classList.add('entra');
   const tem = S.temUso();
-  $('semUso').hidden = tem; $('cartas').hidden = !tem;
+  $('semUso').hidden = tem; $('cartas').hidden = !tem; $('fecharTudo').hidden = true;
   if (!tem) return;
-  let l = []; try { l = JSON.parse(S.usados()); } catch (e) {}
-  l = l.filter(x => achar(x.p));
+  const l = listaAbertos();
   const quando = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? 'há ' + m + ' min' : 'há ' + Math.round(m / 60) + ' h'; };
-  $('cartas').innerHTML = l.length ? l.map(x => `<button class="carta" data-p="${esc(x.p)}"><div class="bg" style="background-image:url('${ico(x.p)}')"></div><div class="vidro"></div><img class="i" src="${ico(x.p)}" alt=""><b>${esc(achar(x.p).n)}</b><small>Usado ${quando(x.t)}</small></button>`).join('') : '<p style="margin:auto;color:#b7c4e6">Nenhum app usado por último</p>';
+  const fotos = S.fotosLigadas && S.fotosLigadas();
+  $('cartas').innerHTML = l.length ? l.map(x => {
+    const v = fotos && S.fotoDe ? S.fotoDe(x.p) : '';
+    const a = achar(x.p);
+    return `<div class="carta${v ? ' comfoto' : ''}" data-p="${esc(x.p)}">
+      ${v ? `<img class="foto" src="https://starkos.local/foto/${encodeURIComponent(x.p)}?v=${v}" alt="">` : ''}
+      <div class="bg" style="background-image:url('${ico(x.p)}')"></div><div class="vidro"></div>
+      <img class="i" src="${ico(x.p)}" alt=""><b>${esc(a.n)}</b><small>Usado ${quando(x.t)}</small>
+      ${v ? `<div class="rotulo"><img src="${ico(x.p)}" alt=""><b>${esc(a.n)}</b></div>` : ''}</div>`;
+  }).join('') : '<p style="margin:auto;color:#b7c4e6">Nenhum app aberto</p>';
+  $('fecharTudo').hidden = !l.length;
   const cs = $('cartas'); cs.scrollLeft = 0;
-  const realca = () => { const c = cs.getBoundingClientRect(), mx = c.left + c.width / 2; cs.querySelectorAll('.carta').forEach(k => { const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - mx) / c.width; k.style.transform = `scale(${1 - Math.min(.14, d * .3)})`; }); };
-  cs.onscroll = realca; realca();
+  const realca = () => { const c = cs.getBoundingClientRect(), mx = c.left + c.width / 2; cs.querySelectorAll('.carta').forEach(k => { if (k.dataset.arrasta) return; const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - mx) / c.width; k.style.transform = `scale(${1 - Math.min(.14, d * .3)})`; }); };
+  cs.onscroll = realca; requestAnimationFrame(realca);
 }
 function fechaTrocar() { abreTrocar.ja = false; if ($('trocar').hidden) return; som('voltar'); $('trocar').hidden = true; }
 $('tFechar').onclick = fechaTrocar;
 $('btnUso').onclick = () => S.pedirUso();
-$('cartas').addEventListener('click', e => { const b = e.target.closest('.carta'); if (!b) return; $('trocar').hidden = true; abrir(b.dataset.p, b.querySelector('img')); });
+function fechaCarta(k) {
+  const p = k.dataset.p; fechados[p] = Date.now(); guarda('fechados', fechados);
+  k.classList.add('indo'); k.style.transform = 'translateY(-110vh) scale(.9)'; k.style.opacity = '0';
+  som('voltar'); vibra(); S.fecharApp && S.fecharApp(p);
+  setTimeout(() => { k.style.width = '0'; k.style.margin = '0 -11px'; setTimeout(() => { k.remove(); if (!$('cartas').querySelector('.carta')) { $('fecharTudo').hidden = true; setTimeout(fechaTrocar, 250); } }, 220); }, 260);
+}
+$('fecharTudo').onclick = () => {
+  const ks = [...$('cartas').querySelectorAll('.carta')];
+  ks.forEach((k, i) => setTimeout(() => fechaCarta(k), i * 70));
+  setTimeout(() => aviso('Todos os apps foram fechados'), ks.length * 70 + 400);
+};
+// entrar no app: a carta cresce até encher a tela
+function entraCarta(k) {
+  const p = k.dataset.p, r = k.getBoundingClientRect(), f = k.querySelector('.foto');
+  const v = document.createElement('div'); v.id = 'voa';
+  Object.assign(v.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', backgroundImage: `url('${f ? f.src : ico(p)}')`, backgroundSize: f ? 'cover' : '40%', backgroundRepeat: 'no-repeat' });
+  document.body.appendChild(v); void v.offsetWidth;
+  Object.assign(v.style, { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px', borderRadius: '0px' });
+  som('abrir'); vibra();
+  setTimeout(() => { if (!S.abrir(p)) { som('erro'); aviso('Não deu pra abrir'); } else { recentes = [p, ...recentes.filter(x => x !== p)].slice(0, 20); guarda('recentes', recentes); } }, 300);
+  setTimeout(() => { $('trocar').hidden = true; abreTrocar.ja = false; }, 340);
+  setTimeout(() => v.remove(), 1500);
+}
+// toque e arrastar nas cartas
+(() => {
+  const cs = $('cartas'); let k = null, y0 = 0, x0 = 0, dy = 0, vert = null;
+  cs.addEventListener('touchstart', e => { k = e.target.closest('.carta'); if (!k) return; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; vert = null; }, { passive: true });
+  cs.addEventListener('touchmove', e => {
+    if (!k) return; const t = e.touches[0]; dy = t.clientY - y0; const dx = t.clientX - x0;
+    if (vert === null && Math.abs(dy) + Math.abs(dx) > 8) vert = Math.abs(dy) > Math.abs(dx);
+    if (!vert) return; e.preventDefault(); k.dataset.arrasta = 1;
+    const up = Math.min(0, dy); k.style.transform = `translateY(${up}px)`; k.style.opacity = String(1 + up / 600);
+  }, { passive: false });
+  cs.addEventListener('touchend', () => {
+    if (!k) return; const c = k; k = null; delete c.dataset.arrasta;
+    if (vert && dy < -130) return fechaCarta(c);
+    if (vert) { c.classList.add('indo'); c.style.transform = ''; c.style.opacity = ''; setTimeout(() => c.classList.remove('indo'), 300); return; }
+    if (vert === null) entraCarta(c);
+  });
+  cs.addEventListener('click', e => { if ('ontouchstart' in window) return; const c = e.target.closest('.carta'); if (c) entraCarta(c); });
+})();
+
+// ---------- Ajustes (organizados em grupos) ----------
+const IC = {
+  inicio: ['#3d6bff', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>'],
+  barra: ['#7048e8', '<rect x="3" y="15" width="18" height="5" rx="2"/><circle cx="12" cy="17.5" r=".8"/>'],
+  uso: ['#1c7ed6', '<rect x="3" y="6" width="11" height="14" rx="2.5"/><path d="M17 6.5V18M20.5 8v8.5"/>'],
+  foto: ['#e64980', '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3.5"/>'],
+  papel: ['#f08c00', '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/>'],
+  wifi: ['#2f9e44', '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/>'],
+  bt: ['#1971c2', '<path d="M7 7l10 10-5 4V3l5 4L7 17"/>'],
+  cel: ['#495057', '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>'],
+  att: ['#0ca678', '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>']
+};
+const linha = (o, ic, t, sub, dir) => `<button class="linha" data-o="${o}"><span class="ic" style="background:${IC[ic][0]}"><svg viewBox="0 0 24 24">${IC[ic][1]}</svg></span><span class="tx">${t}${sub ? `<small>${sub}</small>` : ''}</span>${dir || ''}</button>`;
+const chave = on => `<span class="chave${on ? ' on' : ''}"></span>`;
+const valor = t => `<span class="val">${t}</span>`;
+function desenhaAjustes() {
+  const padrao = S.ehPadrao(), barra = S.barraLigada(), uso = S.temUso(), fotos = S.fotosLigadas && S.fotosLigadas(), papel = S.papelInfo();
+  $('ajLista').innerHTML = `
+    <div class="grupo"><h4>Tela inicial</h4><div class="caixa">
+      ${linha('inicio', 'inicio', 'Tela inicial do celular', padrao ? 'O StarkOS é a tela inicial' : 'Toque pra deixar o StarkOS como tela inicial', valor(padrao ? 'StarkOS' : 'Outra'))}
+      ${linha('barra', 'barra', 'Barra do StarkOS', 'Botões de baixo com o visual do StarkOS', chave(barra))}
+      ${linha('uso', 'uso', 'Recentes e trocar de app', 'Mostra os apps e jogos que você usar', chave(uso))}
+      ${linha('fotos', 'foto', 'Fotos dos apps abertos', barra ? 'A imagem de cada app na tela de trocar de app' : 'Precisa da Barra do StarkOS ligada', chave(fotos))}
+    </div></div>
+    <div class="grupo"><h4>Aparência</h4><div class="caixa">
+      ${linha('papel', 'papel', 'Papel de parede', 'Foto ou vídeo da sua galeria', valor(papel ? (/^video/.test(papel) ? 'Vídeo' : 'Foto') : 'Nenhum'))}
+      ${papel ? linha('semPapel', 'papel', 'Tirar o papel de parede', '', '') : ''}
+    </div></div>
+    <div class="grupo"><h4>Conexões</h4><div class="caixa">
+      ${linha('wifi', 'wifi', 'Wi-Fi', '', '')}${linha('bt', 'bt', 'Bluetooth', '', '')}
+    </div></div>
+    <div class="grupo"><h4>Celular</h4><div class="caixa">${linha('android', 'cel', 'Todos os ajustes do celular', '', '')}</div></div>
+    <div class="grupo"><h4>StarkOS</h4><div class="caixa">
+      ${linha(novaVersao ? 'atualizar' : 'procurar', 'att', novaVersao ? 'Atualizar o StarkOS' : 'Procurar atualização', novaVersao ? 'Versão ' + esc(novaVersao.v) + ' disponível' : 'Você está na versão ' + esc(VER), '')}
+    </div></div>
+    <div class="rodape">StarkOS para celular · versão ${esc(VER)}</div>`;
+}
+$('btnAjustes').onclick = () => { vibra(); som('ok'); fechaFolha(); desenhaAjustes(); $('ajustes').hidden = false; };
+$('ajFechar').onclick = () => { som('voltar'); $('ajustes').hidden = true; };
+$('ajLista').addEventListener('click', e => {
+  const b = e.target.closest('.linha'); if (!b) return; const o = b.dataset.o; som('ok'); vibra();
+  if (o === 'inicio') S.virarPadrao();
+  else if (o === 'barra') explicaBarra();
+  else if (o === 'uso') S.pedirUso();
+  else if (o === 'fotos') {
+    if (!S.barraLigada()) { aviso('Ligue primeiro a Barra do StarkOS'); return explicaBarra(); }
+    const on = !S.fotosLigadas(); S.ligarFotos(on); desenhaAjustes();
+    aviso(on ? 'Pronto: a imagem de cada app aparece na tela de trocar de app. Fica só no seu celular' : 'Fotos dos apps desligadas e apagadas', 4500);
+  }
+  else if (o === 'papel') S.escolherPapel();
+  else if (o === 'semPapel') { S.tirarPapel(); papelMudou(); desenhaAjustes(); }
+  else if (o === 'wifi' || o === 'bt') S.ajustes(o);
+  else if (o === 'android') S.ajustes('');
+  else if (o === 'procurar') { aviso('Procurando atualização...'); procuraAtualizacao(true).then(desenhaAjustes); }
+  else if (o === 'atualizar') baixar();
+});
 
 // ---------- Controle do PC ----------
 let pcAtual = null, pcOk = false;

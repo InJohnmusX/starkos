@@ -29,6 +29,10 @@ const regras = [
   ['Sons: tocam pelo próprio Android (sempre saem)', () => /public void som\(String tipo\)/.test(java) && /if \(S\.som\) return S\.som\(t\)/.test(js)],
   ['Recentes: apps e jogos usados fora do StarkOS aparecem', () => /function recentesDoUso/.test(js) && /passo\('uso', recentesDoUso\)/.test(js)],
   ['Barra: explica como liberar a "Configuração restrita"', () => /Permitir configurações restritas/.test(js)],
+  ['Trocar de app: fechar tudo, arrastar pra cima fecha, animação de entrar', () => /id="fecharTudo"/.test(html) && /function fechaCarta/.test(js) && /function entraCarta/.test(js) && /killBackgroundProcesses/.test(java)],
+  ['Fotos dos apps: só se o usuário ligar, ficam só no celular', () => /getBoolean\("fotos", false\)/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /ligarFotos/.test(js)],
+  ['Tela no máximo de quadros por segundo do celular', () => /preferredDisplayModeId/.test(java)],
+  ['Ajustes organizados em grupos', () => /function desenhaAjustes/.test(js) && /class="grupo"/.test(js)],
   ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js) && /per_page=100/.test(js)],
   ['Atualização: baixa dentro do StarkOS e abre o instalador (não depende do navegador)', () => /public void atualizar\(String url/.test(java) && /S\.atualizar\(novaVersao\.url/.test(js) && /REQUEST_INSTALL_PACKAGES/.test(man)],
 ];

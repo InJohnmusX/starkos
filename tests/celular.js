@@ -18,7 +18,7 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
       ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => window.__padrao || false, barraLigada: () => false, ligarBarra: () => __acoes.push('barra'), virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
       temUso: () => window.__uso !== false, som: t => __acoes.push('som:' + t), pedirUso: () => 0, usados: () => JSON.stringify([{ p: 'com.spotify.music', t: Date.now() - 120000 }, { p: 'com.whatsapp', t: Date.now() - 3600000 }]),
       procurarPCs: () => setTimeout(() => pcsAchados([{ ip: '192.168.0.10', nome: 'PC-JOAO', porta: 47800 }]), 50), conectarPC: (ip, po, l) => { __acoes.push('conectar:' + l); setTimeout(() => pcDiz(l.startsWith('PEDIR') ? 'PIN' : l === 'PIN|1234' ? 'OK|tk1|PC-JOAO' : 'NAO'), 50); },
-      pcEnviar: l => __acoes.push('pc:' + l), pcSair: () => 0, vibrar: () => 0 };
+      pcEnviar: l => __acoes.push('pc:' + l), fotosLigadas: () => !!window.__fotos, ligarFotos: on => { window.__fotos = on; }, fotoDe: () => '', fecharApp: p => __acoes.push('fechou:' + p), pcSair: () => 0, vibrar: () => 0 };
   }, APPS);
   await pg.route('https://starkos.local/**', async r => {
     const u = new URL(r.request().url());
@@ -64,8 +64,9 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.evaluate(() => voltar());
   await pg.tap('#btnAjustes'); await pg.waitForTimeout(300);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-ajustes.png' });
-  check('Ajustes abre', await pg.evaluate(() => !document.getElementById('folha').hidden));
+  check('Ajustes abre organizado em grupos', await pg.evaluate(() => !document.getElementById('ajustes').hidden && document.querySelectorAll('#ajLista .grupo').length >= 4));
   await pg.evaluate(() => voltar()); await pg.waitForTimeout(300);
+  check('Voltar fecha os Ajustes', await pg.evaluate(() => document.getElementById('ajustes').hidden));
   // instalou / desinstalou / baixando
   await pg.evaluate(() => baixando({ p: 'com.novo.jogo', n: 'Jogo Novo', pct: 42, estado: 'baixando' })); await pg.waitForTimeout(300);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-baixando.png' });
@@ -95,6 +96,21 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.tap('#btnTrocar'); await pg.waitForTimeout(400);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar.png' });
   check('Trocar de app mostra os apps usados', await pg.evaluate(() => document.querySelectorAll('#cartas .carta').length === 2));
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar2.png' });
+  const p0 = await pg.evaluate(() => document.querySelector('#cartas .carta').dataset.p);
+  await pg.evaluate(() => fechaCarta(document.querySelector('#cartas .carta'))); await pg.waitForTimeout(700);
+  check('Arrastar pra cima fecha o app (some da tela e o Android fecha)', await pg.evaluate(p => __acoes.includes('fechou:' + p) && document.querySelectorAll('#cartas .carta').length === 1, p0));
+  await pg.evaluate(() => { abreTrocar(); abreTrocar(); }); await pg.waitForTimeout(300);
+  check('App fechado não volta a aparecer até ser usado de novo', await pg.evaluate(() => document.querySelectorAll('#cartas .carta').length === 1));
+  await pg.evaluate(() => entraCarta(document.querySelector('#cartas .carta'))); await pg.waitForTimeout(150);
+  check('Tocar na carta: animação de entrar no app', await pg.evaluate(() => !!document.getElementById('voa')));
+  await pg.waitForTimeout(500);
+  check('Tocar na carta abre o app', await pg.evaluate(() => __abertos.includes('com.whatsapp') || __abertos.includes('com.spotify.music')));
+  await pg.evaluate(() => { localStorage.removeItem('fechados'); fechados = {}; abreTrocar(); }); await pg.waitForTimeout(300);
+  await pg.tap('#fecharTudo'); await pg.waitForTimeout(1300);
+  check('Fechar tudo fecha todos os apps', await pg.evaluate(() => __acoes.filter(a => a.startsWith('fechou:')).length >= 3));
+  await pg.evaluate(() => { localStorage.removeItem('fechados'); fechados = {}; }); await pg.waitForTimeout(300);
+  await pg.evaluate(() => abreTrocar()); await pg.waitForTimeout(200);
   await pg.evaluate(() => abreTrocar()); await pg.waitForTimeout(200);
   check('Botão de trocar de app da barra: aperta de novo e fecha', await pg.evaluate(() => document.getElementById('trocar').hidden));
   await pg.evaluate(() => abreTrocar()); await pg.waitForTimeout(200);
