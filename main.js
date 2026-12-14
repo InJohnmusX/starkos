@@ -596,7 +596,7 @@ public static class StarkHelper {
               if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
             }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
-            else if (cmd == "overlay|off") { overlayMode = false; if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd == "overlay|off") { overlayMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
@@ -639,7 +639,7 @@ public static class StarkHelper {
             else if (cmd == "mousemode|on") forceMouse = true;
             else if (cmd == "mousemode|off") forceMouse = false;
             else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
-            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { freezeWant = 0; Unfreeze(); Front(game); if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { freezeWant = 0; Unfreeze(); Front(game); if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd == "close" && game != IntPtr.Zero) {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
@@ -781,7 +781,8 @@ public static class StarkHelper {
             bool byMe = (nowT - lastInject) < 2000000 || (nowT - lastPad) < 2000000;
             if (moved && typed && !byMe) ShowCursor();
             else if (typed && !byMe && !moved && (nowT - lastPad) > 30000000) ShowCursor();
-            else if (padActive && !emu) HideCursor();
+            else if (emu) ShowCursor(); // Cursor ligado: a setinha tem que aparecer (antes ela ficava escondida depois de voltar ao jogo)
+            else if (padActive) HideCursor();
             lastPos = cp; lastInput = l2.time;
           }
           if (emu && cursorHidden) ShowCursor();
