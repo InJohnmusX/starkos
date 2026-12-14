@@ -93,6 +93,8 @@ contextBridge.exposeInMainWorld('stark', {
   uacSet: on => call('uac:set', on),
   adminSetup: () => call('admin:setup'),
   winLeve: on => call('win:leve', on),
+  remotoInfo: () => call('remoto:info'),
+  remotoEsquecer: () => call('remoto:esquecer'),
   adminRemove: () => call('admin:remove'),
   onKbdOpen: fn => ipcRenderer.on('kbd-open', () => fn()),
   onRecStart: fn => ipcRenderer.on('rec-start', (e, o) => fn(o)),

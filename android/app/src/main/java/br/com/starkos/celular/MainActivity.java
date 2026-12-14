@@ -1,6 +1,31 @@
 package br.com.starkos.celular;
 
 import android.app.Activity;
+import android.app.AppOpsManager;
+import android.app.role.RoleManager;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -50,8 +75,13 @@ public class MainActivity extends Activity {
 
     BroadcastReceiver mudou = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            Uri d = i.getData(); if (d != null) icones.remove(d.getSchemeSpecificPart());
-            js("window.appsMudaram && appsMudaram()");
+            Uri d = i.getData(); String pkg = d == null ? "" : d.getSchemeSpecificPart();
+            boolean saiu = Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false);
+            boolean trocou = i.getBooleanExtra(Intent.EXTRA_REPLACING, false);
+            if (!saiu) icones.remove(pkg); // ao desinstalar, o ícone fica guardado pra animação
+            if (Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && trocou) return; // atualização: vem um "instalado" logo depois
+            String acao = saiu ? "saiu" : Intent.ACTION_PACKAGE_ADDED.equals(i.getAction()) ? (trocou ? "atualizou" : "entrou") : "mudou";
+            js("window.appsMudaram && appsMudaram('" + acao + "','" + pkg.replace("'", "") + "')");
         }
     };
 
@@ -59,6 +89,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         Window w = getWindow();
         w.setStatusBarColor(0xff05091a); w.setNavigationBarColor(0xff05091a);
+        if (Build.VERSION.SDK_INT >= 28) { WindowManager.LayoutParams lp = w.getAttributes(); lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; w.setAttributes(lp); }
+        telaCheia();
         web = new WebView(this);
         web.setBackgroundColor(0xff05091a);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -79,6 +111,7 @@ public class MainActivity extends Activity {
                         if (png == null) return new WebResourceResponse("text/plain", "utf-8", 404, "nao achei", null, null);
                         return new WebResourceResponse("image/png", null, new ByteArrayInputStream(png));
                     }
+                    if (p.equals("/papel")) return servePapel(r);
                     if (p.equals("/")) p = "/index.html";
                     InputStream in = getAssets().open(p.substring(1));
                     return new WebResourceResponse(mime(p), "utf-8", in);
@@ -98,10 +131,87 @@ public class MainActivity extends Activity {
         f.addAction(Intent.ACTION_PACKAGE_ADDED); f.addAction(Intent.ACTION_PACKAGE_REMOVED); f.addAction(Intent.ACTION_PACKAGE_CHANGED);
         f.addDataScheme("package");
         registerReceiver(mudou, f);
+        // downloads da Play Store (e de qualquer loja): mostra o progresso na tela inicial, igual a aba Downloads do PC
+        try { getPackageManager().getPackageInstaller().registerSessionCallback(sessoes, ui); } catch (Exception e) {}
     }
 
-    @Override protected void onDestroy() { try { unregisterReceiver(mudou); } catch (Exception e) {} super.onDestroy(); }
-    @Override protected void onResume() { super.onResume(); js("window.aoVoltar && aoVoltar()"); }
+    final Map<Integer, String> sessaoPkg = new HashMap<>();
+    PackageInstaller.SessionCallback sessoes = new PackageInstaller.SessionCallback() {
+        void manda(int id, float prog, String estado) {
+            try {
+                PackageInstaller.SessionInfo si = getPackageManager().getPackageInstaller().getSessionInfo(id);
+                String pkg = si != null && si.getAppPackageName() != null ? si.getAppPackageName() : sessaoPkg.get(id);
+                if (pkg == null) return; sessaoPkg.put(id, pkg);
+                String nome = si != null && si.getAppLabel() != null ? si.getAppLabel().toString() : "";
+                if (si != null && si.getAppIcon() != null) { Bitmap bm = si.getAppIcon(); ByteArrayOutputStream o = new ByteArrayOutputStream(); bm.compress(Bitmap.CompressFormat.PNG, 100, o); icones.put(pkg, o.toByteArray()); }
+                JSONObject j = new JSONObject(); j.put("p", pkg); j.put("n", nome); j.put("pct", Math.round(prog * 100)); j.put("estado", estado);
+                js("window.baixando && baixando(" + j + ")");
+            } catch (Exception e) {}
+        }
+        @Override public void onCreated(int id) { manda(id, 0, "baixando"); }
+        @Override public void onBadgingChanged(int id) { manda(id, 0, "baixando"); }
+        @Override public void onActiveChanged(int id, boolean a) {}
+        @Override public void onProgressChanged(int id, float p) { manda(id, p, p >= 0.9f ? "instalando" : "baixando"); }
+        @Override public void onFinished(int id, boolean ok) {
+            String pkg = sessaoPkg.remove(id); if (pkg == null) return;
+            js("window.baixando && baixando({p:'" + pkg + "',estado:'" + (ok ? "pronto" : "falhou") + "'})");
+        }
+    };
+
+    void telaCheia() { // só a tela do StarkOS: sem a barra preta de cima (puxando de cima ela aparece por um tempo)
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) { c.hide(WindowInsets.Type.statusBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) telaCheia(); }
+
+    // papel de parede (foto ou vídeo) escolhido pelo usuário
+    static final int PEDE_PAPEL = 11, PEDE_INICIO = 12;
+    SharedPreferences prefs() { return getSharedPreferences("stark", MODE_PRIVATE); }
+    File papel() { return new File(getFilesDir(), "papel.bin"); }
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == PEDE_INICIO) { js("window.aoVoltar && aoVoltar()"); return; }
+        if (req != PEDE_PAPEL || res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri u = data.getData();
+        js("window.aviso && aviso('Colocando o papel de parede...')");
+        new Thread(() -> {
+            try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(papel())) {
+                byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                String mt = getContentResolver().getType(u); if (mt == null) mt = "image/jpeg";
+                prefs().edit().putString("papelTipo", mt).putLong("papelVer", System.currentTimeMillis()).apply();
+                js("window.papelMudou && papelMudou()");
+            } catch (Exception e) { js("window.aviso && aviso('Não deu pra usar esse arquivo')"); }
+        }).start();
+    }
+    WebResourceResponse servePapel(WebResourceRequest r) throws Exception {
+        File f = papel(); if (!f.exists()) return new WebResourceResponse("text/plain", "utf-8", 404, "nada", null, null);
+        String mt = prefs().getString("papelTipo", "image/jpeg");
+        long tam = f.length(); String rg = r.getRequestHeaders() == null ? null : r.getRequestHeaders().get("Range");
+        Map<String, String> h = new HashMap<>(); h.put("Accept-Ranges", "bytes"); h.put("Cache-Control", "no-cache");
+        if (rg != null && rg.startsWith("bytes=")) { // vídeo: o navegador pede um pedaço de cada vez
+            String[] pr = rg.substring(6).split("-"); long ini = Long.parseLong(pr[0]); long fim = pr.length > 1 && !pr[1].isEmpty() ? Long.parseLong(pr[1]) : Math.min(tam - 1, ini + 2 * 1024 * 1024);
+            fim = Math.min(fim, tam - 1); int len = (int) (fim - ini + 1);
+            byte[] b = new byte[len]; try (RandomAccessFile raf = new RandomAccessFile(f, "r")) { raf.seek(ini); raf.readFully(b); }
+            h.put("Content-Range", "bytes " + ini + "-" + fim + "/" + tam); h.put("Content-Length", String.valueOf(len));
+            return new WebResourceResponse(mt, null, 206, "Partial Content", h, new ByteArrayInputStream(b));
+        }
+        h.put("Content-Length", String.valueOf(tam));
+        return new WebResourceResponse(mt, null, 200, "OK", h, new FileInputStream(f));
+    }
+
+    // controle do PC: acha o StarkOS do PC na rede de casa e manda os botões
+    final ExecutorService envio = Executors.newSingleThreadExecutor();
+    Socket pc; OutputStream pcOut;
+    void pcFechar() { try { if (pc != null) pc.close(); } catch (Exception e) {} pc = null; pcOut = null; }
+
+    @Override protected void onDestroy() { try { unregisterReceiver(mudou); } catch (Exception e) {} try { getPackageManager().getPackageInstaller().unregisterSessionCallback(sessoes); } catch (Exception e) {} pcFechar(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); telaCheia(); js("window.aoVoltar && aoVoltar()"); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); js("window.botaoInicio && botaoInicio()"); } // apertou o botão de início do celular
     @Override public void onBackPressed() { js("window.voltar && voltar()"); } // a tela inicial nunca fecha
 
@@ -195,6 +305,91 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String versao() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+        }
+        @JavascriptInterface public void virarPadrao() { // pede pro Android deixar o StarkOS como tela inicial
+            ui.post(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) { RoleManager rm = getSystemService(RoleManager.class); if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), PEDE_INICIO); return; } }
+                } catch (Exception e) {}
+                abrirTela(new Intent(Settings.ACTION_HOME_SETTINGS));
+            });
+        }
+        @JavascriptInterface public void escolherPapel() {
+            ui.post(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "image/*", "video/*" });
+                try { startActivityForResult(i, PEDE_PAPEL); } catch (Exception e) { js("window.aviso && aviso('Não achei a galeria')"); }
+            });
+        }
+        @JavascriptInterface public String papelInfo() {
+            if (!papel().exists()) return "";
+            return prefs().getString("papelTipo", "image/jpeg") + "|" + prefs().getLong("papelVer", 0);
+        }
+        @JavascriptInterface public void tirarPapel() { papel().delete(); prefs().edit().remove("papelTipo").apply(); }
+        // apps usados por último (pra tela de trocar de app do StarkOS)
+        @JavascriptInterface public boolean temUso() {
+            try { AppOpsManager ao = (AppOpsManager) getSystemService(APP_OPS_SERVICE); return ao.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), getPackageName()) == AppOpsManager.MODE_ALLOWED; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void pedirUso() { abrirTela(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); }
+        @JavascriptInterface public String usados() {
+            JSONArray a = new JSONArray();
+            try {
+                UsageStatsManager um = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+                long ag = System.currentTimeMillis();
+                Map<String, UsageStats> m = um.queryAndAggregateUsageStats(ag - 3L * 24 * 3600 * 1000, ag);
+                java.util.List<UsageStats> l = new java.util.ArrayList<>(m.values());
+                java.util.Collections.sort(l, (x, y) -> Long.compare(y.getLastTimeUsed(), x.getLastTimeUsed()));
+                PackageManager pm = getPackageManager();
+                for (UsageStats u : l) {
+                    String p = u.getPackageName();
+                    if (p.equals(getPackageName()) || u.getLastTimeUsed() <= 0 || pm.getLaunchIntentForPackage(p) == null) continue;
+                    JSONObject o = new JSONObject(); o.put("p", p); o.put("t", u.getLastTimeUsed()); a.put(o);
+                    if (a.length() >= 12) break;
+                }
+            } catch (Exception e) {}
+            return a.toString();
+        }
+        @JavascriptInterface public void procurarPCs() {
+            new Thread(() -> {
+                JSONArray a = new JSONArray(); java.util.HashSet<String> vistos = new java.util.HashSet<>();
+                try (DatagramSocket ds = new DatagramSocket()) {
+                    ds.setBroadcast(true); ds.setSoTimeout(400);
+                    byte[] q = "STARKOS?".getBytes("UTF-8");
+                    for (int t = 0; t < 3; t++) {
+                        ds.send(new DatagramPacket(q, q.length, InetAddress.getByName("255.255.255.255"), 47801));
+                        long fim = System.currentTimeMillis() + 600;
+                        while (System.currentTimeMillis() < fim) {
+                            try {
+                                byte[] b = new byte[256]; DatagramPacket pk = new DatagramPacket(b, b.length); ds.receive(pk);
+                                String[] r = new String(pk.getData(), 0, pk.getLength(), "UTF-8").trim().split("\\|");
+                                String ip = pk.getAddress().getHostAddress();
+                                if (r.length >= 3 && "STARKOS".equals(r[0]) && vistos.add(ip)) { JSONObject o = new JSONObject(); o.put("ip", ip); o.put("nome", r[1]); o.put("porta", Integer.parseInt(r[2])); a.put(o); }
+                            } catch (Exception e) { break; }
+                        }
+                    }
+                } catch (Exception e) {}
+                js("window.pcsAchados && pcsAchados(" + a + ")");
+            }).start();
+        }
+        @JavascriptInterface public void conectarPC(String ip, int porta, String primeira) {
+            pcFechar();
+            new Thread(() -> {
+                try {
+                    Socket s = new Socket(); s.connect(new InetSocketAddress(ip, porta), 3000); s.setTcpNoDelay(true);
+                    pc = s; pcOut = s.getOutputStream();
+                    pcOut.write((primeira + "|" + Build.MODEL.replace("|", " ") + "\n").getBytes("UTF-8")); pcOut.flush();
+                    BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
+                    String l; while ((l = in.readLine()) != null) js("window.pcDiz && pcDiz(" + JSONObject.quote(l) + ")");
+                } catch (Exception e) {}
+                js("window.pcCaiu && pcCaiu()");
+            }).start();
+        }
+        @JavascriptInterface public void pcEnviar(String linha) {
+            envio.execute(() -> { try { if (pcOut != null) { pcOut.write((linha + "\n").getBytes("UTF-8")); pcOut.flush(); } } catch (Exception e) { pcFechar(); js("window.pcCaiu && pcCaiu()"); } });
+        }
+        @JavascriptInterface public void pcSair() { envio.execute(MainActivity.this::pcFechar); }
+        @JavascriptInterface public void vibrar(int ms) {
+            try { android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE); if (Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createOneShot(ms, 60)); else v.vibrate(ms); } catch (Exception e) {}
         }
         @JavascriptInterface public boolean ehPadrao() {
             Intent i = new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_HOME);

@@ -47,6 +47,8 @@ const regras = [
     () => /sendCmd\(inGame \? 'key\|paste'/.test(main) && /cmd == "key\|paste"/.test(helper)],
   ['Desinstalar: procura a pasta em todos os discos e launchers; Minecraft Java guarda os mundos',
     () => /function findFolder\(/.test(main) && /ipcMain\.handle\('uninstall:mcjava'/.test(main)],
+  ['Controle pelo celular: o PC escuta o celular e só aceita com o código da TV',
+    () => /function remotoIniciar\(\)/.test(main) && /c === 'PIN' && v === remotoPin/.test(main) && /cmd\.StartsWith\("mmove\|"\)/.test(helper) && /remotoIniciar\(\); \} catch/.test(main)],
   ['Segurança: nenhuma chave do GitHub dentro do app',
     () => ![main, app, pre].some(s => /github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}/.test(s))],
   ['C# do ajudante: sem barra invertida (quebrava o ajudante)',

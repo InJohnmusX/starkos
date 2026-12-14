@@ -804,6 +804,10 @@ function setRows(cat) {
         { label: 'Continuar', fn: async () => { toast('Responda o aviso do Windows'); const ok = await S.adminSetup(); toast(ok ? 'Pronto! Não vai perguntar mais' : 'A permissão não foi dada'); await loadSetInfo(); renderSetPanel(true); } },
         { label: 'Voltar' }]);
     } },
+    { t: 'Controle pelo celular', d: 'Use o app StarkOS do celular como controle, mouse e teclado do PC. No celular, abra "Controle do PC" e digite o código que aparecer aqui', v: '', fn: async () => {
+      const r = await S.remotoInfo();
+      modal('Controle pelo celular', 'Código para conectar: ' + r.pin + '\n\n' + (r.celulares.length ? 'Celulares conectados: ' + r.celulares.join(', ') : 'Nenhum celular conectado ainda') + '\n\nO celular e o PC precisam estar no mesmo Wi-Fi.', [{ label: 'Ok' }, ...(r.celulares.length ? [{ label: 'Desconectar todos os celulares', danger: true, fn: async () => { await S.remotoEsquecer(); toast('Celulares desconectados'); } }] : [])]);
+    } },
     { t: 'Windows leve', d: 'Desliga coisas do Windows que você não usa (propagandas, coleta de dados, gravação da Xbox Game Bar, busca do menu Iniciar). Dá pra voltar quando quiser', v: yes(cfg.leve), fn: async () => {
       if (!I.adm) return toast('Ligue antes "Instalar e desinstalar sem perguntar"');
       const on = !cfg.leve; toast(on ? 'Deixando o Windows mais leve...' : 'Voltando o Windows ao normal...');

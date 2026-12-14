@@ -8,7 +8,7 @@
 </head>
 <body>
 <div id="boot"><div class="logo">StarkOS</div><div class="bar"><i></i></div></div>
-<div id="fundo"><img id="fundoImg" alt=""><div id="fundoCor"></div></div>
+<div id="fundo"><div id="papel"></div><img id="fundoImg" alt=""><div id="fundoCor"></div></div>
 
 <header>
   <div class="logo">StarkOS</div>
@@ -22,6 +22,7 @@
 <nav id="abas">
   <button class="aba on" data-v="inicio">Início</button>
   <button class="aba" data-v="apps">Biblioteca</button>
+  <button class="redondo" id="btnTrocar" aria-label="Trocar de app"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="14" rx="2.5"/><path d="M17 6.5V18M20.5 8v8.5"/></svg></button>
   <button class="redondo" id="btnBusca" aria-label="Procurar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
   <button class="redondo" id="btnAjustes" aria-label="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
 </nav>
@@ -52,6 +53,34 @@
   <button id="bLoja" class="pilula">Procurar na Play Store</button>
 </div>
 
+<div id="trocar" class="tela" hidden>
+  <div class="topoTela"><b>Apps abertos</b><button class="redondo" id="tFechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="cartas"></div>
+  <div id="semUso" hidden><p>Pra mostrar os apps que você usou por último, o StarkOS precisa da permissão "Acesso ao uso". É só ligar para o StarkOS na tela que vai abrir.</p><button class="pilula branca" id="btnUso">Permitir</button></div>
+</div>
+
+<div id="pc" class="tela" hidden>
+  <div class="topoTela"><b id="pcTitulo">Controle do PC</b><button class="redondo" id="pcFechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="pcBusca">
+    <div id="pcMsg">Procurando o StarkOS do PC no seu Wi-Fi...</div>
+    <div id="pcLista"></div>
+    <div id="pcPin" hidden><p>Digite o código que apareceu na TV</p><input id="pcPinTxt" inputmode="numeric" maxlength="4" autocomplete="off"><button class="pilula branca" id="pcPinOk">Conectar</button></div>
+    <button class="pilula" id="pcDeNovo">Procurar de novo</button>
+  </div>
+  <div id="pcControle" hidden>
+    <div id="touch"><span>Arraste pra mexer o mouse · toque = clique · dois dedos = rolar ou clique direito</span></div>
+    <div id="pcBaixo">
+      <div class="dpad"><button data-k="up" class="dp cima">▲</button><button data-k="left" class="dp esq">◀</button><button data-k="right" class="dp dir">▶</button><button data-k="down" class="dp baixo">▼</button></div>
+      <div class="meio"><button data-k="guide" class="guia">S</button><button id="pcTeclado" class="tecla"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10"/></svg></button></div>
+      <div class="abxy"><button data-k="y" class="bt y">Y</button><button data-k="x" class="bt x">X</button><button data-k="b" class="bt b">B</button><button data-k="a" class="bt a">A</button></div>
+    </div>
+    <input id="pcTexto" placeholder="Escreva aqui e aperte enviar" enterkeyhint="send" autocomplete="off" hidden>
+  </div>
+</div>
+
+<div id="abre" hidden><div id="abreCor"></div><img id="abreIco" alt=""></div>
+<div id="dls"></div>
+<div id="anim" hidden></div>
 <div id="veu" hidden></div>
 <div id="folha" class="folha" hidden></div>
 <div id="aviso" hidden></div>

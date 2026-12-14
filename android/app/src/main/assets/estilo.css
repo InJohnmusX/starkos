@@ -16,7 +16,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 #fundoImg{position:absolute;left:50%;top:6%;width:150vw;height:150vw;transform:translateX(-50%);object-fit:cover;filter:blur(60px) saturate(1.4);opacity:.55;transition:opacity .5s}
 #fundoCor{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,9,26,.15) 0%,rgba(5,9,26,.65) 45%,#05091a 80%)}
 
-header{position:relative;display:flex;align-items:center;justify-content:space-between;padding:14px 20px 4px}
+header{position:relative;display:flex;align-items:center;justify-content:space-between;padding:max(16px,calc(env(safe-area-inset-top) + 6px)) 20px 4px}
 .logo{font-weight:700;font-size:20px;letter-spacing:1px}
 .dir{display:flex;align-items:center;gap:12px;font-size:14px;color:#dbe4ff}
 .st{display:flex;align-items:center;gap:4px}
@@ -29,7 +29,7 @@ nav{position:relative;display:flex;align-items:center;gap:8px;padding:10px 16px 
 .redondo{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#dbe4ff;background:rgba(255,255,255,.08)}
 #btnBusca{margin-left:auto}
 
-main{position:relative;height:calc(100% - 112px);overflow:hidden}
+main{position:relative;height:calc(100% - 112px - env(safe-area-inset-top));overflow:hidden}
 .vista{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding-bottom:40px;opacity:0;pointer-events:none;transform:translateY(12px);transition:opacity .25s,transform .25s;scrollbar-width:none}
 .vista::-webkit-scrollbar{display:none}
 .vista.on{opacity:1;pointer-events:auto;transform:none}
@@ -90,3 +90,80 @@ main{position:relative;height:calc(100% - 112px);overflow:hidden}
 .op small{margin-left:auto;color:#9fb0dc;font-size:13px}
 
 #aviso{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:40;background:#fff;color:#0a1530;padding:12px 20px;border-radius:22px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:sobe .2s ease-out;max-width:88%;text-align:center}
+
+/* papel de parede (foto ou vídeo) */
+#papel{position:absolute;inset:0}
+#papel img,#papel video{width:100%;height:100%;object-fit:cover;display:block}
+body.compapel #fundoImg{display:none}
+body.compapel #fundoCor{background:linear-gradient(180deg,rgba(5,9,26,.35) 0%,rgba(5,9,26,.55) 50%,rgba(5,9,26,.9) 100%)!important}
+#btnTrocar{margin-left:auto}#btnBusca{margin-left:0}
+
+/* abrir app: o ícone cresce e a cor dele enche a tela */
+#abre{position:fixed;inset:0;z-index:45;pointer-events:none}
+#abreCor{position:absolute;border-radius:50%;transform:scale(0);opacity:1}
+#abreIco{position:absolute;border-radius:18px;object-fit:cover;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+#abre.vai #abreCor{transition:transform .42s cubic-bezier(.3,.7,.2,1)}
+#abre.vai #abreIco{transition:transform .42s cubic-bezier(.3,.7,.2,1),opacity .3s .2s}
+#abre.some{transition:opacity .35s;opacity:0}
+
+/* baixando (Play Store): cartão embaixo com o progresso */
+#dls{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:25;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.dl{display:flex;align-items:center;gap:12px;background:rgba(19,33,74,.96);border-radius:18px;padding:10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.45);animation:sobe .25s ease-out;pointer-events:auto}
+.dl .anel{width:46px;height:46px;border-radius:50%;padding:3px;background:conic-gradient(#fff var(--p,0%),rgba(255,255,255,.15) 0);flex:none;transition:--p .3s}
+.dl .anel img{width:100%;height:100%;border-radius:50%;object-fit:cover;background:#1b2a55;display:block}
+.dl b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl small{color:#b7c4e6;font-size:13px}
+.dl .tx{min-width:0;flex:1}
+.dl.fim{animation:somebaixo .4s ease-in forwards}
+@keyframes somebaixo{to{opacity:0;transform:translateY(30px)}}
+
+/* instalou / desinstalou */
+#anim{position:fixed;inset:0;z-index:44;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:18px;background:rgba(5,9,26,.9);backdrop-filter:blur(10px);pointer-events:none;animation:aparece .2s}
+@keyframes aparece{from{opacity:0}}
+#anim img{width:120px;height:120px;border-radius:28px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#anim b{font-size:22px}
+#anim .sub{color:#b7c4e6;font-size:15px;margin-top:-10px}
+#anim.entrou img{animation:pula .7s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes pula{0%{transform:scale(.2) rotate(-12deg);opacity:0}60%{transform:scale(1.12) rotate(3deg);opacity:1}100%{transform:none}}
+#anim.entrou .brilho{position:absolute;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(61,107,255,.55),transparent 65%);animation:brilha 1.2s ease-out both}
+@keyframes brilha{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
+#anim.saiu img{animation:treme .35s ease-in-out 2,desfaz .7s .7s ease-in forwards}
+@keyframes treme{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+@keyframes desfaz{to{transform:scale(.2) translateY(60px);opacity:0;filter:blur(8px) grayscale(1)}}
+#anim .pedaco{position:absolute;width:10px;height:10px;border-radius:3px;animation:voa 1s 1s ease-out forwards;opacity:0}
+@keyframes voa{0%{opacity:1;transform:translate(0,0)}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(200deg)}}
+#anim.fora{transition:opacity .35s;opacity:0}
+
+/* trocar de app */
+.topoTela{display:flex;align-items:center;justify-content:space-between;padding:max(18px,calc(env(safe-area-inset-top) + 8px)) 18px 8px;font-size:20px}
+#cartas{flex:1;display:flex;align-items:center;gap:18px;overflow-x:auto;padding:0 18vw;scroll-snap-type:x mandatory;scrollbar-width:none}
+#cartas::-webkit-scrollbar{display:none}
+.carta{flex:none;width:64vw;height:62vh;border-radius:30px;scroll-snap-align:center;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:transform .25s;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.carta .bg{position:absolute;inset:0;background-size:cover;filter:blur(30px) saturate(1.5);transform:scale(1.4);opacity:.8}
+.carta .vidro{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,9,26,.1),rgba(5,9,26,.75))}
+.carta img.i{position:relative;width:96px;height:96px;border-radius:24px}
+.carta b{position:relative;font-size:22px}
+.carta small{position:relative;color:#dbe4ff}
+#semUso{padding:30px 26px;text-align:center;color:#dbe4ff;line-height:1.5}
+
+/* controle do PC */
+#pcBusca{flex:1;display:flex;flex-direction:column;gap:14px;padding:20px}
+#pcMsg{color:#dbe4ff;text-align:center;padding:20px 0}
+.pcItem{display:flex;align-items:center;gap:14px;padding:16px;border-radius:18px;background:#13214a;font-size:17px;text-align:left;width:100%}
+.pcItem small{display:block;color:#9fb0dc;font-size:13px}
+#pcPin{text-align:center;color:#dbe4ff}
+#pcPinTxt{width:170px;height:60px;border-radius:16px;border:0;background:#13214a;color:#fff;font-size:34px;letter-spacing:12px;text-align:center;outline:none;margin:6px 0 14px}
+#pcControle{flex:1;display:flex;flex-direction:column;padding:0 14px calc(16px + env(safe-area-inset-bottom))}
+#touch{flex:1;border-radius:24px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);display:flex;align-items:flex-end;justify-content:center;padding:14px;color:#7f93c9;font-size:12px;text-align:center;touch-action:none}
+#pcBaixo{display:flex;align-items:center;justify-content:space-between;padding-top:16px}
+.dpad{position:relative;width:150px;height:150px}
+.dp{position:absolute;width:50px;height:50px;border-radius:14px;background:#1b2a55;font-size:16px;color:#dbe4ff}
+.dp:active,.bt:active,.guia:active,.tecla:active{transform:scale(.9);filter:brightness(1.4)}
+.cima{left:50px;top:0}.baixo{left:50px;bottom:0}.esq{left:0;top:50px}.dir{right:0;top:50px}
+.meio{display:flex;flex-direction:column;align-items:center;gap:14px}
+.guia{width:58px;height:58px;border-radius:50%;background:#fff;color:#0a1530;font-weight:800;font-size:24px}
+.tecla{width:46px;height:46px;border-radius:50%;background:#1b2a55;display:flex;align-items:center;justify-content:center}
+.abxy{position:relative;width:150px;height:150px}
+.bt{position:absolute;width:52px;height:52px;border-radius:50%;font-weight:800;font-size:18px;color:#fff}
+.bt.y{left:49px;top:0;background:#e0a800}.bt.a{left:49px;bottom:0;background:#2f9e44}.bt.x{left:0;top:49px;background:#1c7ed6}.bt.b{right:0;top:49px;background:#d6336c}
+#pcTexto{margin-top:12px;height:48px;border-radius:24px;border:0;padding:0 18px;font-size:16px;background:#13214a;color:#fff;outline:none}

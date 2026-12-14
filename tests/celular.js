@@ -13,9 +13,12 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(String(e)));
   await pg.addInitScript(apps => {
-    window.__abertos = []; window.__acoes = [];
+    window.__abertos = []; window.__acoes = []; window.__apps0 = JSON.stringify(apps);
     window.Stark = { apps: () => JSON.stringify(apps), abrir: p => (__abertos.push(p), true), desinstalar: p => __acoes.push('desinst:' + p), info: p => __acoes.push('info:' + p),
-      ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => false };
+      ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => false, virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
+      temUso: () => true, pedirUso: () => 0, usados: () => JSON.stringify([{ p: 'com.spotify.music', t: Date.now() - 120000 }, { p: 'com.whatsapp', t: Date.now() - 3600000 }]),
+      procurarPCs: () => setTimeout(() => pcsAchados([{ ip: '192.168.0.10', nome: 'PC-JOAO', porta: 47800 }]), 50), conectarPC: (ip, po, l) => { __acoes.push('conectar:' + l); setTimeout(() => pcDiz(l.startsWith('PEDIR') ? 'PIN' : l === 'PIN|1234' ? 'OK|tk1|PC-JOAO' : 'NAO'), 50); },
+      pcEnviar: l => __acoes.push('pc:' + l), pcSair: () => 0, vibrar: () => 0 };
   }, APPS);
   await pg.route('https://starkos.local/**', async r => {
     const u = new URL(r.request().url());
@@ -35,17 +38,22 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   check('Fileira tem a Loja e os apps', await pg.evaluate(() => document.querySelectorAll('#fila .bloco').length >= 6 && !!document.querySelector('#fila .loja')));
   check('Jogos aparecem (Roblox e Fortnite)', await pg.evaluate(() => document.querySelectorAll('#jogos .bloco').length === 2));
   check('Aviso pra deixar como tela inicial', await pg.evaluate(() => !document.getElementById('padrao').hidden));
-  const segundo = await pg.evaluate(() => document.querySelectorAll('#fila .bloco')[2].dataset.p);
+  const segundo = await pg.evaluate(() => document.querySelectorAll('#fila .bloco')[3].dataset.p);
   await pg.tap(`#fila .bloco[data-p="${segundo}"]`); await pg.waitForTimeout(400);
   check('Tocar uma vez escolhe o app (aparece em destaque)', await pg.evaluate(p => document.querySelector('#fila .bloco.sel').dataset.p === p && __abertos.length === 0, segundo));
-  await pg.tap(`#fila .bloco[data-p="${segundo}"]`); await pg.waitForTimeout(300);
+  await pg.tap(`#fila .bloco[data-p="${segundo}"]`); await pg.waitForTimeout(150);
+  check('Animação de abrir aparece', await pg.evaluate(() => !document.getElementById('abre').hidden));
+  await pg.waitForTimeout(400);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-abrindo.png' });
+  await pg.evaluate(() => aoVoltar()); await pg.waitForTimeout(600);
+  check('Ao voltar pro StarkOS a animação some', await pg.evaluate(() => document.getElementById('abre').hidden));
   check('Tocar de novo abre o app', await pg.evaluate(p => __abertos.includes(p), segundo));
-  await pg.tap('#hAbrir'); await pg.waitForTimeout(200);
+  await pg.tap('#hAbrir'); await pg.waitForTimeout(700); await pg.evaluate(() => aoVoltar()); await pg.waitForTimeout(500);
   check('Botão Abrir abre o app escolhido', await pg.evaluate(() => __abertos.length === 2));
   await pg.evaluate(() => menuApp('com.roblox.client')); await pg.waitForTimeout(300);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-menu.png' });
   await pg.tap('.op[data-o="fixar"]'); await pg.waitForTimeout(300);
-  check('Fixar coloca o app na frente da fileira', await pg.evaluate(() => document.querySelectorAll('#fila .bloco')[1].dataset.p === 'com.roblox.client'));
+  check('Fixar coloca o app na frente da fileira', await pg.evaluate(() => document.querySelectorAll('#fila .bloco')[2].dataset.p === 'com.roblox.client'));
   await pg.tap('.aba[data-v="apps"]'); await pg.waitForTimeout(500);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-biblioteca.png' });
   check('Biblioteca mostra todos os apps', await pg.evaluate(n => document.querySelectorAll('#grade .item').length === n, APPS.length));
@@ -57,6 +65,34 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.tap('#btnAjustes'); await pg.waitForTimeout(300);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-ajustes.png' });
   check('Ajustes abre', await pg.evaluate(() => !document.getElementById('folha').hidden));
+  await pg.evaluate(() => voltar()); await pg.waitForTimeout(300);
+  // instalou / desinstalou / baixando
+  await pg.evaluate(() => baixando({ p: 'com.novo.jogo', n: 'Jogo Novo', pct: 42, estado: 'baixando' })); await pg.waitForTimeout(300);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-baixando.png' });
+  check('Download da Play Store aparece com a porcentagem', await pg.evaluate(() => document.querySelector('.dl small').textContent.includes('42%')));
+  await pg.evaluate(() => { window.Stark.apps = () => JSON.stringify(JSON.parse(window.__apps0).concat([{ p: 'com.novo.jogo', n: 'Jogo Novo', c: 0, s: false, t: 2 }])); appsMudaram('entrou', 'com.novo.jogo'); }); await pg.waitForTimeout(500);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-instalou.png' });
+  check('Instalou: animação e o app vai pra tela inicial', await pg.evaluate(() => document.getElementById('anim').className.includes('entrou') && document.querySelectorAll('#fila .bloco')[3].dataset.p === 'com.novo.jogo'));
+  await pg.waitForTimeout(2600);
+  await pg.evaluate(() => { window.Stark.apps = () => window.__apps0; appsMudaram('saiu', 'com.novo.jogo'); }); await pg.waitForTimeout(900);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-desinstalou.png' });
+  check('Desinstalou: animação e o app sai da tela inicial', await pg.evaluate(() => document.getElementById('anim').className.includes('saiu') && !document.querySelector('#fila .bloco[data-p="com.novo.jogo"]')));
+  await pg.waitForTimeout(2600);
+  // trocar de app
+  await pg.tap('#btnTrocar'); await pg.waitForTimeout(400);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar.png' });
+  check('Trocar de app mostra os apps usados', await pg.evaluate(() => document.querySelectorAll('#cartas .carta').length === 2));
+  await pg.evaluate(() => voltar()); await pg.waitForTimeout(300);
+  // controle do PC
+  await pg.evaluate(() => abrir('__pc__')); await pg.waitForTimeout(400);
+  await pg.tap('.pcItem'); await pg.waitForTimeout(300);
+  check('Controle do PC: acha o PC e pede o código', await pg.evaluate(() => !document.getElementById('pcPin').hidden));
+  await pg.fill('#pcPinTxt', '1234'); await pg.tap('#pcPinOk'); await pg.waitForTimeout(300);
+  check('Controle do PC: código certo conecta', await pg.evaluate(() => !document.getElementById('pcControle').hidden));
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-pc.png' });
+  await pg.tap('.bt.a'); await pg.tap('.dp.cima'); await pg.waitForTimeout(200);
+  check('Controle do PC: botões mandam pro PC', await pg.evaluate(() => __acoes.includes('pc:k|a') && __acoes.includes('pc:k|up')));
+  await pg.evaluate(() => voltar()); await pg.waitForTimeout(300);
   check('Sem erros na tela', errs.length === 0);
   if (errs.length) console.log('   erros: ' + errs.join(' | '));
   await b.close();

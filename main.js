@@ -625,6 +625,10 @@ public static class StarkHelper {
                 Thread.Sleep(400); FullWorkArea(true); Out("SHELLKILLED");
               }
             }
+            else if (cmd.StartsWith("mmove|")) { var mv = cmd.Split('|'); int mx2, my2; if (mv.Length == 3 && int.TryParse(mv[1], out mx2) && int.TryParse(mv[2], out my2)) { mouse_event(0x0001, mx2, my2, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; ShowCursor(); } } // controle pelo celular
+            else if (cmd == "mclick|l" || cmd == "mclick|r") { bool rr = cmd.EndsWith("r"); mouse_event(rr ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(30); mouse_event(rr ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; }
+            else if (cmd.StartsWith("mscroll|")) { int sn; if (int.TryParse(cmd.Substring(8), out sn)) { mouse_event(0x0800, 0, 0, sn * 120, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } }
+            else if (cmd.StartsWith("vk|")) { int vkn; if (int.TryParse(cmd.Substring(3), out vkn) && vkn > 0 && vkn < 256) { Key((byte)vkn, true); Thread.Sleep(20); Key((byte)vkn, false); lastInject = DateTime.UtcNow.Ticks; } }
             else if (cmd == "click|here") { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } // clica de novo no campo de texto antes de escrever
             else if (cmd == "key|chat") {
               if (gamePid != 0 && PName(gamePid).Contains("roblox")) {
@@ -963,6 +967,85 @@ ipcMain.handle('win:leve', async (e, on) => {
   }
   return 'demorou';
 });
+
+// ---------- Controle pelo celular: o app StarkOS do celular vira controle, mouse e teclado do PC ----------
+// O celular acha o PC na rede de casa (pergunta "STARKOS?" pra rede) e conecta com um código de 4 números que aparece na TV.
+const REMOTO_PORTA = 47800;
+const remotoFile = () => path.join(ud(), 'remoto.json');
+let remotoPin = String(Math.floor(1000 + Math.random() * 9000));
+let remotoMx = 0, remotoMy = 0, remotoMT = null;
+function remotoTela() { // a janela do StarkOS que está na frente (teclado, menu do meio, app de TV ou a tela inicial)
+  for (const w of [kbdWin, overlay, appWin, win]) if (w && !w.isDestroyed() && w.isVisible() && (w === kbdWin || w === overlay || w.isFocused())) return w;
+  return null;
+}
+function remotoTecla(k) {
+  const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', a: 'Enter', b: 'Escape', x: 'X', y: 'Y' };
+  const VK = { up: 0x26, down: 0x28, left: 0x25, right: 0x27, a: 0x0D, b: 0x1B, x: 0x58, y: 0x59 };
+  if (k === 'guide') return onHelper('GUIDE');
+  if (!KEYS[k]) return;
+  const w = remotoTela();
+  if (w === kbdWin || w === overlay) { w.webContents.send('pad', k); return; } // teclado da tela e menu do meio usam o mesmo caminho do controle
+  if (w) { w.webContents.sendInputEvent({ type: 'keyDown', keyCode: KEYS[k] }); w.webContents.sendInputEvent({ type: 'keyUp', keyCode: KEYS[k] }); return; }
+  sendCmd('vk|' + VK[k]); // um app ou jogo está na frente: aperta a tecla nele
+}
+function remotoLinha(l) {
+  const [c, a, b] = l.split('|');
+  if (c === 'k') remotoTecla(a);
+  else if (c === 'm') { remotoMx += +a || 0; remotoMy += +b || 0; if (!remotoMT) remotoMT = setTimeout(() => { remotoMT = null; sendCmd('mmove|' + Math.round(remotoMx) + '|' + Math.round(remotoMy)); remotoMx = remotoMy = 0; }, 30); }
+  else if (c === 'c') sendCmd('mclick|' + (a === 'r' ? 'r' : 'l'));
+  else if (c === 's') sendCmd('mscroll|' + (Math.max(-10, Math.min(10, +a || 0))));
+  else if (c === 't' && a) sendCmd('type|' + a); // texto já vem em base64
+  else if (c === 'enter') sendCmd('key|enter');
+  else if (c === 'apagar') sendCmd('key|back');
+}
+function remotoIniciar() {
+  const net0 = require('net'), dgram = require('dgram'), crypto = require('crypto');
+  const srv = net0.createServer(sock => {
+    sock.setNoDelay(true); sock.setEncoding('utf8');
+    let ok = false, buf = '', nome = 'Celular';
+    const resp = t => { try { sock.write(t + '\n'); } catch (e) {} };
+    sock.on('data', d => {
+      buf += d; if (buf.length > 100000) return sock.destroy();
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!l) continue;
+        if (!ok) {
+          const [c, v, n] = l.split('|'); if (n) nome = n.slice(0, 40);
+          const r = readJson(remotoFile(), {}) || {}; r.tokens = r.tokens || {};
+          if (c === 'PEDIR') { notice('Conectar o celular "' + nome + '"', 'Código: ' + remotoPin + ' · digite no celular'); resp('PIN'); }
+          else if (c === 'PIN' && v === remotoPin) {
+            const tk = crypto.randomBytes(16).toString('hex'); r.tokens[tk] = { nome, desde: Date.now() }; writeJson(remotoFile(), r);
+            remotoPin = String(Math.floor(1000 + Math.random() * 9000)); ok = true; resp('OK|' + tk + '|' + os.hostname());
+            notice('Celular conectado', nome + ' agora controla o StarkOS');
+          }
+          else if (c === 'TOKEN' && r.tokens[v]) { ok = true; resp('OK|' + v + '|' + os.hostname()); notice('Celular conectado', nome); }
+          else { resp('NAO'); }
+          continue;
+        }
+        remotoLinha(l);
+      }
+    });
+    sock.on('error', () => {});
+  });
+  srv.on('error', e => log('controle pelo celular: ' + e.message));
+  srv.listen(REMOTO_PORTA, '0.0.0.0');
+  // o celular pergunta na rede de casa onde está o StarkOS
+  const u = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  u.on('message', (m, rinfo) => { if (String(m).trim() === 'STARKOS?') u.send('STARKOS|' + os.hostname() + '|' + REMOTO_PORTA, rinfo.port, rinfo.address); });
+  u.on('error', e => log('controle pelo celular (procura): ' + e.message));
+  u.bind(REMOTO_PORTA + 1);
+  // libera no firewall do Windows (uma vez, com a permissão de administrador que o StarkOS já tem)
+  setTimeout(async () => {
+    const r = readJson(remotoFile(), {}) || {};
+    if (r.firewall || !app.isPackaged || !(await adminReady())) return;
+    const exe = process.execPath;
+    const id = await adminRun(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'netsh.exe'), `advfirewall firewall add rule name="StarkOS controle pelo celular" dir=in action=allow program="${exe}" enable=yes profile=private,domain,public`);
+    if (id) { r.firewall = true; writeJson(remotoFile(), r); log('controle pelo celular: liberado no firewall'); }
+  }, 15000);
+}
+ipcMain.handle('remoto:info', () => { const r = readJson(remotoFile(), {}) || {}; return { pin: remotoPin, celulares: Object.values(r.tokens || {}).map(t => t.nome) }; });
+ipcMain.handle('remoto:esquecer', () => { const r = readJson(remotoFile(), {}) || {}; r.tokens = {}; writeJson(remotoFile(), r); return true; });
 
 async function startHelperAdmin(ps1, hwnd, token) {
   const outF = path.join(ud(), 'ajudante-saida.txt');
@@ -3522,6 +3605,7 @@ ipcMain.handle('update:install', () => {
 app.whenReady().then(() => {
   if (!gotLock) return;
   log('StarkOS ' + app.getVersion() + ' abrindo');
+  try { remotoIniciar(); } catch (e) { log('controle pelo celular não iniciou: ' + e.message); }
   applyAuto();
   // deixa a Steam pronta escondida: os jogos da Steam abrem bem mais rápido
   setTimeout(steamWarm, 20000);
