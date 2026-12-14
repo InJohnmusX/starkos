@@ -40,7 +40,7 @@ app.on('second-instance', () => goStark());
 // Esconde/mostra a barra, percebe quando o jogo fecha, lê o controle de Xbox no meio do jogo.
 // Se o StarkOS fechar ou travar, ele devolve a barra do Windows sozinho.
 const HELPER_PS = `
-param([int]$starkPid, [long]$hwnd, [string]$dir)
+param([int]$starkPid, [long]$hwnd, [string]$dir, [string]$outF, [string]$token)
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.IO; using System.Text; using System.Threading; using System.Diagnostics; using System.Collections.Generic; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
 public static class StarkHelper {
@@ -251,7 +251,9 @@ public static class StarkHelper {
   static volatile int psButtons = 0, psLX = 0, psLY = 0, psRX = 0, psRY = 0; static long psTime = 0;
   static HashSet<string> openPads = new HashSet<string>();
 
-  static void Out(string s) { try { lock (typeof(StarkHelper)) { Console.Out.WriteLine(s); Console.Out.Flush(); } } catch {} }
+  // com permissão de administrador o ajudante escreve num arquivo (o StarkOS lê de lá)
+  public static string outFile = null, token = null;
+  static void Out(string s) { try { lock (typeof(StarkHelper)) { if (!string.IsNullOrEmpty(outFile)) { for (int i = 0; i < 5; i++) { try { File.AppendAllText(outFile, s + (char)10); break; } catch { Thread.Sleep(5); } } } else { Console.Out.WriteLine(s); Console.Out.Flush(); } } } catch {} }
   static string Cls(IntPtr h) { var b = new StringBuilder(256); GetClassName(h, b, 256); return b.ToString(); }
   static string Title(IntPtr h) { var b = new StringBuilder(512); GetWindowText(h, b, 512); return b.ToString().Replace("|", "-"); }
   static bool taskbarShown = true, first = true;
@@ -428,7 +430,7 @@ public static class StarkHelper {
     bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
-    Out("PRONTO");
+    Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
     ScanPads();
     snapDir = dir; var snapTh = new Thread(SnapLoop); snapTh.IsBackground = true; snapTh.Start();
     while (true) {
@@ -442,6 +444,8 @@ public static class StarkHelper {
           string mode = "windows"; try { mode = File.ReadAllText(modeF).Trim(); } catch {}
           bool alive = false; try { alive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hbF)).TotalSeconds < 12; } catch {}
           stark = mode == "starkos" && alive;
+          // outro ajudante assumiu: este sai
+          if (!string.IsNullOrEmpty(token)) { string tk = null; try { tk = File.ReadAllText(Path.Combine(dir, "dono.txt")).Trim(); } catch {} if (tk != null && tk != token) return; }
           Taskbar(!stark);
         }
         if (tick % 200 == 0) ScanPads();
@@ -561,6 +565,8 @@ public static class StarkHelper {
                 string kind; pidKind.TryGetValue(fp, out kind);
                 // janela de jogo (Unity, Unreal, pasta de jogos...) nunca vira "app": o controle continua sendo controle dentro dele
                 fgApp = bp ? false : kind == "game" ? false : (!steamUi && IsGameProc(fp, c)) ? false : kind == "app" ? true : steamUi ? true : true;
+                // janela pequena de um jogo (login, aviso, configurações do launcher): só funciona com mouse, então o controle vira mouse
+                if (!fgApp && !bp) { RECT wr; GetWindowRect(fg, out wr); int sw2 = GetSystemMetrics(0), sh2 = GetSystemMetrics(1); if ((wr.r - wr.l) < sw2 * 8 / 10 && (wr.b - wr.t) < sh2 * 8 / 10) fgApp = true; }
               }
             }
           }
@@ -662,6 +668,8 @@ public static class StarkHelper {
   }
 }
 '@
+if ($outF -eq '-') { $outF = '' }
+[StarkHelper]::outFile = $outF; [StarkHelper]::token = $token
 [StarkHelper]::Run($starkPid, $hwnd, $dir)
 `;
 
@@ -672,12 +680,29 @@ function setMode(m) { try { fs.writeFileSync(modeFile(), m); } catch (e) {} }
 let cmdN = 0;
 function sendCmd(c) { try { fs.writeFileSync(path.join(ud(), `comando-${Date.now()}-${String(cmdN++).padStart(4, '0')}.txt`), c); } catch (e) {} }
 
+// O ajudante (controle, barra de tarefas, foco...) roda com a permissão de administrador quando ela existe:
+// assim ele também consegue mexer em jogos que abrem como administrador (mouse do controle, tela cheia).
+let helperPid = 0, helperTail = null, elevFailed = false, helperWatch = null;
 function startHelper() {
   try {
     const ps1 = path.join(ud(), 'ajudante.ps1');
-    fs.writeFileSync(ps1, '﻿' + HELPER_PS, 'utf8');
+    fs.writeFileSync(ps1, '\ufeff' + HELPER_PS, 'utf8');
     const hwnd = win.getNativeWindowHandle().readBigInt64LE(0).toString();
-    helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud()],
+    const token = 't' + Date.now();
+    fs.writeFileSync(path.join(ud(), 'dono.txt'), token);
+    adminReady().then(async ok => {
+      if (ok && !elevFailed && !quitting) {
+        if (await startHelperAdmin(ps1, hwnd, token)) return;
+        elevFailed = true; log('ajudante: sem permissão de administrador, usando o normal');
+      }
+      const t2 = 't' + Date.now(); fs.writeFileSync(path.join(ud(), 'dono.txt'), t2);
+      startHelperNormal(ps1, hwnd, t2);
+    });
+  } catch (e) { log('ajudante não iniciou: ' + e); }
+}
+function startHelperNormal(ps1, hwnd, token) {
+  try {
+    helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud(), '-', token],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '';
     helper.stdout.on('data', d => {
@@ -692,8 +717,49 @@ function startHelper() {
     });
   } catch (e) { log('ajudante não iniciou: ' + e); }
 }
+async function startHelperAdmin(ps1, hwnd, token) {
+  const outF = path.join(ud(), 'ajudante-saida.txt');
+  try { fs.writeFileSync(outF, ''); } catch (e) {}
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  const dq = x => q('"' + x + '"');
+  const cmd = `Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',${dq(ps1)},'${process.pid}','${hwnd}',${dq(ud())},${dq(outF)},'${token}')`;
+  const id = await adminRun(PS_EXE(), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + Buffer.from(cmd, 'utf16le').toString('base64'));
+  if (!id) return false;
+  let pos = 0, buf = '', ready = false;
+  clearInterval(helperTail);
+  helperTail = setInterval(() => {
+    try {
+      const st = fs.statSync(outF);
+      if (st.size < pos) pos = 0;
+      if (st.size === pos) return;
+      const fd = fs.openSync(outF, 'r'), b = Buffer.alloc(st.size - pos);
+      fs.readSync(fd, b, 0, b.length, pos); fs.closeSync(fd); pos = st.size;
+      buf += b.toString('utf8');
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line === 'PRONTO') ready = true;
+        onHelper(line);
+      }
+      // o arquivo não cresce pra sempre
+      if (pos > 2000000 && !buf) { fs.writeFileSync(outF, ''); pos = 0; }
+    } catch (e) {}
+  }, 30);
+  for (let i = 0; i < 100 && !ready; i++) await new Promise(r => setTimeout(r, 100));
+  if (!ready) { clearInterval(helperTail); return false; }
+  log('ajudante rodando com permissão de administrador');
+  clearInterval(helperWatch);
+  helperWatch = setInterval(() => {
+    if (!helperPid || quitting) return;
+    let alive = true;
+    try { process.kill(helperPid, 0); } catch (e) { alive = e.code === 'EPERM'; }
+    if (!alive) { clearInterval(helperWatch); clearInterval(helperTail); helperPid = 0; log('ajudante (administrador) saiu'); setTimeout(() => { if (!quitting && win) startHelper(); }, 2000); }
+  }, 4000);
+  return true;
+}
 function onHelper(line) {
   if (!line) return;
+  if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'PRONTO') log('ajudante pronto');
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') showOverlay();
@@ -1196,6 +1262,26 @@ function storeStartApps() {
     } catch (er) { r([]); }
   }));
 }
+// jogo de fora da Steam (Blood Strike, Epic...): usa a capa oficial da Steam em alta resolução, se o jogo existir lá
+async function steamArtFor(list) {
+  if (!list.length) return;
+  const f = path.join(ud(), 'capas.json'), cache = readJson(f, {});
+  const n = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  let changed = false;
+  const one = async g => {
+    const k = n(g.name); if (k.length < 3) return;
+    if (!(k in cache)) {
+      try {
+        const j = await getJson(`${STEAM}/api/storesearch/?term=${encodeURIComponent(g.name)}&l=portuguese&cc=br`, 86400000);
+        const hit = (j.items || []).find(x => n(x.name) === k);
+        cache[k] = hit ? String(hit.id) : null; changed = true;
+      } catch (e) { return; }
+    }
+    if (cache[k]) { g.art = CDN(cache[k]) + 'library_600x900.jpg'; g.art2 = CDN(cache[k]) + 'header.jpg'; }
+  };
+  await Promise.race([Promise.all(list.map(one)), new Promise(r => setTimeout(r, 6000))]);
+  if (changed) writeJson(f, cache);
+}
 async function scanAll() {
   log('procura: começando');
   const env = process.env, sc = [];
@@ -1254,6 +1340,7 @@ async function scanAll() {
   }
   const sInfo = storeApps.length ? await shortcutInfo(storeApps.map(u => 'shell:AppsFolder' + String.fromCharCode(92) + u.id)) : {};
   Object.assign(info, sInfo);
+  await steamArtFor(games.filter(g => !g.art && !String(g.id).startsWith('steam:')));
   const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
   games.sort(byName); apps.sort(byName);
   const all = [...fixedItems(), ...games, ...apps];
@@ -1392,6 +1479,37 @@ async function openExplorer() {
   }
   spawn(exe, ['shell:MyComputerFolder'], { detached: true, stdio: 'ignore' }).unref();
 }
+// se o Windows perguntar "Deseja permitir...?" logo depois de abrir, da próxima vez o jogo já abre pela permissão do StarkOS
+function watchConsent(item) {
+  let n = 0;
+  const t = setInterval(() => {
+    if (++n > 30) return clearInterval(t);
+    exec('tasklist /FI "IMAGENAME eq consent.exe" /NH', { windowsHide: true }, (e, so) => {
+      if (!/consent\.exe/i.test(String(so))) return;
+      clearInterval(t);
+      const f = path.join(ud(), 'jogos-admin.json'), j = readJson(f, {});
+      if (!j[item.id]) { j[item.id] = true; writeJson(f, j); log('o Windows pediu permissão pra abrir ' + item.name + ': da próxima vez abre sem perguntar'); }
+    });
+  }, 2000);
+}
+// o programa pede permissão de administrador? (está escrito dentro do próprio .exe)
+const adminCache = {};
+function needsAdmin(exe) {
+  if (exe in adminCache) return adminCache[exe];
+  let r = false;
+  try {
+    const fd = fs.openSync(exe, 'r'), size = fs.fstatSync(fd).size, chunk = 4 * 1048576, b = Buffer.alloc(chunk + 64);
+    const want = [Buffer.from('requireAdministrator'), Buffer.from('highestAvailable')];
+    // o pedido fica no fim do arquivo (nos recursos), então lê de trás pra frente até 64 MB
+    for (let end = size, read = 0; end > 0 && read < 64 * 1048576 && !r; end -= chunk, read += chunk) {
+      const start = Math.max(0, end - chunk - 64), n = fs.readSync(fd, b, 0, end - start, start);
+      const part = b.subarray(0, n);
+      if (want.some(w => part.includes(w))) r = true;
+    }
+    fs.closeSync(fd);
+  } catch (e) {}
+  adminCache[exe] = r; return r;
+}
 ipcMain.handle('launch', async (e, item) => {
   try {
     pendingLaunch = { id: item.id, name: item.name, at: Date.now() };
@@ -1406,7 +1524,18 @@ ipcMain.handle('launch', async (e, item) => {
       return '';
     }
     if (l.type === 'uri') await shell.openExternal(l.value);
-    else { const r = await shell.openPath(l.value); if (r) return r; }
+    else {
+      // programa que pede "Deseja permitir...?": abre pela permissão do StarkOS (aquela tela não aceita o controle)
+      const exe = item.target || (/\.exe$/i.test(l.value) ? l.value : '');
+      const askedBefore = readJson(path.join(ud(), 'jogos-admin.json'), {})[item.id];
+      if ((askedBefore || (exe && needsAdmin(exe))) && await adminReady()) {
+        const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+        const id = await adminRun(PS_EXE(), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + Buffer.from('Start-Process -FilePath ' + q(l.value), 'utf16le').toString('base64'));
+        if (id) { log('abrindo como administrador (sem a pergunta do Windows): ' + item.name); return ''; }
+      }
+      const r = await shell.openPath(l.value); if (r) return r;
+      watchConsent(item);
+    }
     return '';
   } catch (err) { return String(err); }
 });
