@@ -765,7 +765,7 @@ async function menuGh() {
   };
   modal('Enviar relatórios sozinho', (on ? 'Está ligado: quando algo der errado, o relatório vai sozinho pro GitHub.\n\n' : 'Pra ligar, crie uma chave no GitHub (a conversa com o Claude tem o passo a passo), copie ela e escolha "Colar a chave que copiei".\n\n') + 'A chave fica guardada só neste PC.', [
     { label: 'Colar a chave que copiei', fn: async () => { const k = await S.ghClip(); if (!k) return toast('Nada copiado. Copie a chave no GitHub primeiro'); save(k); } },
-    { label: 'Digitar a chave', fn: async () => { const k = await askText('Chave do GitHub', ''); if (k) save(k); } },
+    { label: 'Digitar a chave', fn: async () => { const k = await askSecret('Chave do GitHub (ABC muda maiúscula/minúscula)', { visible: true }); if (k) save(k); } },
     ...(on ? [{ label: 'Enviar um relatório agora', fn: async () => { toast('Enviando...'); toast(await S.ghSendNow() ? 'Relatório enviado!' : 'Não deu pra enviar agora'); } }, { label: 'Desligar', fn: async () => { await S.ghSet(''); setInfo.gh = false; renderSetPanel(true); toast('Envio automático desligado'); } }] : []),
     { label: 'Cancelar' }]);
 }
@@ -858,11 +858,11 @@ function askText(title, initial) {
   });
 }
 // teclado pra senha: maiúsculas e minúsculas, símbolos, e a senha aparece como bolinhas
-function askSecret(title) {
+function askSecret(title, opts) {
   return new Promise(res => {
     askResolve = res; askVal = '';
-    let up = false, show = false;
-    const rows = ['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm', '!@#$%&*-_.'];
+    let up = false, show = !!(opts && opts.visible);
+    const rows = ['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm_-.', '!@#$%&*/:?'];
     const draw = () => { $('askQ').textContent = show ? askVal : '•'.repeat(askVal.length); };
     const build = () => {
       const keep = focused && focused.dataset ? focused.dataset.k : null;
