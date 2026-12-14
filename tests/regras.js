@@ -1,7 +1,7 @@
 // Erros que já aconteceram e NÃO podem voltar (ver docs/erros-que-nao-podem-voltar.md).
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
-const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
 const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
