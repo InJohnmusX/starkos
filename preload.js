@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('stark', {
   onOverlay: fn => ipcRenderer.on('overlay', (e, d) => fn(d)),
   onRunning: fn => ipcRenderer.on('running', (e, d) => fn(d)),
   onOverlayInfo: fn => ipcRenderer.on('overlay-info', (e, d) => fn(d)),
+  onOverlayMusic: fn => ipcRenderer.on('overlay-music', (e, d) => fn(d)),
   overlayAction: a => call('overlay:action', a),
   uninstall: item => call('uninstall', item),
   uninstallDone: () => call('uninstall:done'),

@@ -227,12 +227,17 @@ public static class StarkHelper {
   [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessCtl2 { int C1(); int C2(); int C3(); int C4(); int C5(); int C6(); int C7(); int C8(); int C9(); int C10(); int C11(); [PreserveSig] int GetProcessId(out uint pid); }
   [Guid("87CE5498-68D6-44E5-9215-6F7D4B9B8E8D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISimpleVol { int S1(); int S2(); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
   static HashSet<uint> mutedPids = new HashSet<uint>();
+  static bool IsMusicApp(string n) {
+    foreach (var m in new[] { "spotify", "deezer", "tidal", "amazon music", "amazonmusic", "applemusic", "itunes", "musicbee", "aimp", "foobar2000", "winamp", "vlc", "youtube music", "soundcloud", "groove", "music.ui" }) if (n.Contains(m)) return true;
+    return false;
+  }
   static void MuteGame(uint gamePid, bool mute) {
     try {
       var en = (IMMEnum)(new MMEnum()); IMMDev dev; if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0) return;
       Guid iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"); object o; dev.Activate(ref iid, 23, IntPtr.Zero, out o);
       var mgr = (ISessMgr2)o; ISessEnum se; mgr.GetSessionEnumerator(out se); int n; se.GetCount(out n);
       string gname = gamePid != 0 ? PName(gamePid) : "";
+      if (mute && IsMusicApp(gname)) return; // app de música: continua tocando com a tela inicial na frente
       for (int i = 0; i < n; i++) {
         ISessCtl2 c; se.GetSession(i, out c); uint p; c.GetProcessId(out p);
         var v = (ISimpleVol)c; Guid g0 = Guid.Empty;
@@ -600,6 +605,15 @@ public static class StarkHelper {
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
+            else if (cmd.StartsWith("media|")) { byte mv = cmd == "media|next" ? (byte)0xB0 : cmd == "media|prev" ? (byte)0xB1 : (byte)0xB3; keybd_event(mv, 0, 1, UIntPtr.Zero); keybd_event(mv, 0, 3, UIntPtr.Zero); }
+            else if (cmd == "killshell") {
+              // um app (ex.: Spotify) abriu a área de trabalho do Windows sem o jogador pedir: a barra dela brigava com a tela cheia
+              // (o app ficava tremendo e sobrava um espaço embaixo). Fecha, se não tiver nenhuma pasta aberta.
+              if (FindWindow("Shell_TrayWnd", null) != IntPtr.Zero && FindWindow("CabinetWClass", null) == IntPtr.Zero) {
+                foreach (var ex in Process.GetProcessesByName("explorer")) { try { ex.Kill(); } catch {} }
+                Thread.Sleep(400); FullWorkArea(true); Out("SHELLKILLED");
+              }
+            }
             else if (cmd == "click|here") { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } // clica de novo no campo de texto antes de escrever
             else if (cmd == "key|chat") {
               if (gamePid != 0 && PName(gamePid).Contains("roblox")) {
@@ -1312,6 +1326,7 @@ async function showOverlay() {
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
   overlay.webContents.send('overlay-info', await centerInfo(true));
   overlay.show(); overlay.focus();
+  musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
@@ -1324,10 +1339,57 @@ function hideOverlay() {
   // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
   if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); } }, 180); }
 }
+// ---------- Música tocando (Spotify, Deezer, YouTube...): aparece na central do botão do meio ----------
+const MUSIC_PS = String.raw`
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + '`' + String.raw`1' })[0]
+  function Await($op, $t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(4000) | Out-Null; $task.Result }
+  $M = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+  $mgr = Await ($M::RequestAsync()) $M
+  $s = $mgr.GetCurrentSession()
+  if (-not $s) { 'null'; exit }
+  $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime])
+  $img = ''
+  if ($p.Thumbnail) {
+    try {
+      $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime])
+      $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st); $ms = New-Object IO.MemoryStream; $net.CopyTo($ms); $img = [Convert]::ToBase64String($ms.ToArray())
+    } catch {}
+  }
+  [pscustomobject]@{ app = $s.SourceAppUserModelId; title = $p.Title; artist = $p.Artist; playing = ($s.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing'); img = $img } | ConvertTo-Json -Compress
+} catch { 'null' }
+`;
+function musicInfo() {
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from('[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + MUSIC_PS, 'utf16le').toString('base64')], { windowsHide: true, timeout: 12000, maxBuffer: 20e6 }, (e, so) => {
+    try { const m = JSON.parse(String(so || '').trim() || 'null'); res(m && m.title ? m : null); } catch (er) { res(null); }
+  }));
+}
+let musicNow = null;
+function musicRefresh(delay) {
+  setTimeout(() => musicInfo().then(m => { musicNow = m; if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.webContents.send('overlay-music', m); }), delay || 0);
+}
+function musicClose() {
+  const m = musicNow; if (!m) return;
+  const app0 = String(m.app || '');
+  musicNow = null;
+  if (/starkos|electron/i.test(app0)) { if (appWin && !appWin.isDestroyed()) appWin.close(); return; }
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  let cmd;
+  if (/\.exe$/i.test(app0)) cmd = `Stop-Process -Name ${q(path.basename(app0, path.extname(app0)))} -Force -ErrorAction SilentlyContinue`;
+  else { const fam = app0.split('!')[0].split('_')[0]; if (!fam) return; cmd = `Get-Process | Where-Object { $_.Path -and $_.Path -like ${q('*WindowsApps*' + fam + '*')} } | Stop-Process -Force -ErrorAction SilentlyContinue`; }
+  execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 20000 }, () => {});
+  notice('Música fechada', (m.title || '') + (m.artist ? ' · ' + m.artist : ''));
+}
+// um app abriu a área de trabalho do Windows sem o jogador pedir (ex.: Spotify): o ajudante fecha ela
+setInterval(() => { if (app.isPackaged && getAuto() && !windowsMode && !quitting) sendCmd('killshell'); }, 5000);
 function overlayAction(a) {
   if (a.startsWith('vol|') || a === 'mute') { sendCmd(a); return; }
   if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
   if (a === 'bat') { sendCmd('bat|get'); return; }
+  if (a === 'm_prev' || a === 'm_next' || a === 'm_play') { sendCmd('media|' + a.slice(2)); musicRefresh(900); return; }
+  if (a === 'm_close') { musicClose(); return; }
   hideOverlay();
   // volta pra onde estava: o jogo, ou a tela inicial (antes ela ficava sem foco e o controle parava)
   const back = () => { if (overlayFromGame) sendCmd('resume'); else goStark(); };

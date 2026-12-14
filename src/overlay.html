@@ -57,10 +57,26 @@ h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:
 #bEdit.on{background:#2f9e44}
 .edtip{display:none;text-align:center;margin-top:44px;font-size:15px;color:#c9d5f5}
 .editing .edtip{display:block}
+.mus{display:flex;align-items:center;gap:14px;padding-top:26px}
+.mcard{display:flex;align-items:center;gap:14px;height:76px;border-radius:18px;background:rgba(255,255,255,.1);padding:0 22px 0 8px;text-align:left;max-width:46vw}
+.mcard img{width:60px;height:60px;border-radius:12px;object-fit:cover;background:#13214a;flex:none}
+.mcard .mt{min-width:0}.mcard .mtt{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcard .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcard.focus{background:#fff;color:#0a1530}.mcard.focus .kick,.mcard.focus .sub{color:#33427a}
+.mbtns{display:flex;gap:10px}.mbtns .b svg{width:22px;height:22px;display:block}
 </style>
 </head>
 <body>
 <div class="cc" id="cc">
+  <div class="mus" id="mus" hidden>
+    <button class="mcard nav" data-a="m_card" id="mCard"><img id="mImg" alt=""><div class="mt"><div class="kick">Tocando agora</div><div class="mtt" id="mTitle"></div><div class="sub" id="mArt"></div></div></button>
+    <div class="mbtns" id="mBtns" hidden>
+      <button class="b nav" data-a="m_prev" title="Música anterior"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="b nav" data-a="m_play" id="mPlay" title="Pausar ou tocar"></button>
+      <button class="b nav" data-a="m_next" title="Próxima música"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <button class="b danger nav" data-a="m_close">Fechar o app de música</button>
+    </div>
+  </div>
   <div class="game" id="game">
     <div class="gtxt"><div class="kick">Aberto agora</div><h1 id="title">Jogo</h1><div class="sub" id="played"></div></div>
     <div class="gbtns">
