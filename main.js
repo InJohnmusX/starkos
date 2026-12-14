@@ -1300,6 +1300,19 @@ function watchLib() {
 ipcMain.handle('scan', async () => { try { return await scanAll(); } catch (e) { log('procura: ' + e); return { games: [], apps: [], fixed: [] }; } });
 ipcMain.handle('version', () => app.getVersion());
 
+// Arquivos: quando o StarkOS abre no lugar do Windows, o Explorer ainda não está rodando.
+// Aí o primeiro clique só ligava a "área de trabalho" escondida e a janela não abria. Agora ele
+// liga o Explorer primeiro (escondido atrás do StarkOS), espera ficar pronto e abre a janela de uma vez.
+async function openExplorer() {
+  const exe = path.join(process.env.windir || 'C:\\Windows', 'explorer.exe');
+  if (!(await explorerRunning())) {
+    spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
+    for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500));
+    await new Promise(r => setTimeout(r, 2500));
+    sendCmd('launch|app');
+  }
+  spawn(exe, ['shell:MyComputerFolder'], { detached: true, stdio: 'ignore' }).unref();
+}
 ipcMain.handle('launch', async (e, item) => {
   try {
     pendingLaunch = { id: item.id, name: item.name, at: Date.now() };
@@ -1307,6 +1320,7 @@ ipcMain.handle('launch', async (e, item) => {
     sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
     const l = item.launch || {};
     if (l.type === 'webapp') { openWebApp(l.value); return ''; }
+    if (item.id === 'explorer') { await openExplorer(); return ''; }
     if (l.type === 'uri') await shell.openExternal(l.value);
     else { const r = await shell.openPath(l.value); if (r) return r; }
     return '';
