@@ -1498,6 +1498,23 @@ async function openExplorer() {
   }
   spawn(exe, ['shell:MyComputerFolder'], { detached: true, stdio: 'ignore' }).unref();
 }
+// antes de abrir: fecha as partes do programa que ficaram rodando escondidas, sem janela nenhuma
+// (senão alguns programas dizem "já está em execução" e não abrem)
+function clearGhosts(o) {
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  let dir;
+  if (o.family) dir = `$p = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq ${q(o.family)} } | Select-Object -First 1; if (-not $p) { exit }; $d = $p.InstallLocation`;
+  else {
+    const d = String(o.dir || '');
+    if (d.length < 8 || /\\windows(\\|$)/i.test(d) || /\\(steam|microsoft\\edge)(\\|$)/i.test(d)) return Promise.resolve();
+    dir = `$d = ${q(d)}`;
+  }
+  const cmd = `${dir}; $ps = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($d, 'OrdinalIgnoreCase') }); if ($ps.Count -gt 0 -and -not ($ps | Where-Object { $_.MainWindowHandle -ne 0 })) { $ps | Stop-Process -Force -ErrorAction SilentlyContinue; 'FECHOU ' + $ps.Count }`;
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true, timeout: 15000 }, (e, so) => {
+    if (/FECHOU/.test(String(so))) log('fechei partes escondidas que ficaram rodando: ' + String(so).trim());
+    r();
+  }));
+}
 // abre um app da Microsoft Store pelo próprio Windows (o jeito que a Microsoft recomenda; funciona sem a área de trabalho)
 function activateStoreApp(aumid) {
   const cs = "$t=@'\nusing System; using System.Runtime.InteropServices;\n[ComImport, Guid(\"2e941141-7f97-4756-ba1d-9decde894a3d\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IStarkAAM { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int opts, out uint pid); }\n[ComImport, Guid(\"45BA127D-10A8-46EA-8AB7-56EA9078943C\")] public class StarkAAM {}\npublic static class StarkAct { public static string Go(string id) { uint p; int hr = ((IStarkAAM)new StarkAAM()).ActivateApplication(id, null, 0, out p); return hr == 0 ? \"OK \" + p : \"ERR \" + hr; } }\n'@; Add-Type -TypeDefinition $t; [StarkAct]::Go([Console]::In.ReadToEnd().Trim())";
@@ -1551,6 +1568,7 @@ ipcMain.handle('launch', async (e, item) => {
     if (item.id === 'explorer') { await openExplorer(); return ''; }
     if (l.type === 'aumid') { // app da Microsoft Store: abre direto pelo Windows (sem depender da área de trabalho)
       const aumid = String(l.value).split(String.fromCharCode(92)).pop();
+      await clearGhosts({ family: aumid.split('!')[0] });
       if (await activateStoreApp(aumid)) return '';
       // plano B: liga a área de trabalho escondida e abre por ela
       if (!(await explorerRunning())) { spawn(path.join(process.env.windir || 'C:' + String.fromCharCode(92) + 'Windows', 'explorer.exe'), [], { detached: true, stdio: 'ignore' }).unref(); for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 2000)); }
@@ -1561,6 +1579,7 @@ ipcMain.handle('launch', async (e, item) => {
     else {
       // programa que pede "Deseja permitir...?": abre pela permissão do StarkOS (aquela tela não aceita o controle)
       const exe = item.target || (/\.exe$/i.test(l.value) ? l.value : '');
+      if (exe && !(gameInfo().game && gameInfo().id === item.id)) await clearGhosts({ dir: path.dirname(exe) });
       const askedBefore = readJson(path.join(ud(), 'jogos-admin.json'), {})[item.id];
       if ((askedBefore || (exe && needsAdmin(exe))) && await adminReady()) {
         const q = x => "'" + String(x).replace(/'/g, "''") + "'";
