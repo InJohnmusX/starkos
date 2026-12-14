@@ -390,7 +390,16 @@ public static class StarkHelper {
           string[] cmds = new string[0]; try { cmds = Directory.GetFiles(dir, "comando-*.txt"); Array.Sort(cmds); } catch {}
           foreach (var cf in cmds) {
             string cmd = ""; try { cmd = File.ReadAllText(cf).Trim(); File.Delete(cf); } catch { continue; }
-            if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindow(f0, 6); Front(me); }
+            if (cmd == "home" || cmd == "homemin") {
+              // tela inicial com o jogo aberto: o jogo vai pra trás (ou minimiza se ele insistir em ficar na frente)
+              IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindow(f0, 6);
+              if (game != IntPtr.Zero && IsWindow(game)) {
+                if (cmd == "homemin") ShowWindow(game, 6);
+                else { SetWindowPos(game, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); SetWindowPos(game, new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }
+              }
+              Front(me);
+            }
+            else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindow(f0, 6); Front(me); }
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
             else if (cmd == "overlay|off") overlayMode = false;
@@ -435,6 +444,8 @@ public static class StarkHelper {
             IntPtr fg = GetForegroundWindow(); uint fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
             mine = fp == (uint)pid;
             fgApp = false;
+            // janelinhas de aviso do Windows (OK, Sim, Não): o controle vira mouse pra clicar
+            if (!mine && fg != IntPtr.Zero && Cls(fg) == "#32770" && IsWindowVisible(fg)) fgApp = true;
             if (!mine) {
               string c = fg == IntPtr.Zero ? "" : Cls(fg);
               if (fg == IntPtr.Zero || c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") { Front(me); Out("FRONT"); }
@@ -903,7 +914,11 @@ function bringToFront() {
   if (win.isMinimized()) win.restore();
   win.show(); win.setFullScreen(true); win.focus();
 }
-function goStark() { windowsMode = false; setMode('starkos'); sendCmd('front'); bringToFront(); }
+function goStark() {
+  windowsMode = false; setMode('starkos'); sendCmd('home'); bringToFront();
+  // se o jogo não deixou a tela inicial aparecer, minimiza ele
+  setTimeout(() => { if (win && !win.isFocused() && !(overlay && overlay.isVisible())) { sendCmd('homemin'); setTimeout(bringToFront, 300); } }, 1200);
+}
 
 // Batimento: só deixa a barra escondida enquanto a tela do StarkOS estiver respondendo
 setInterval(() => {

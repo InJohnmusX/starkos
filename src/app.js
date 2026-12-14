@@ -418,7 +418,9 @@ function finishLoading() {
   setTimeout(() => { $('loading').classList.add('out'); setTimeout(() => { if (!ld) $('loading').hidden = true; }, 300); }, 500);
 }
 function hideLoading(now) { if (ld) clearTimeout(ld.raf); ld = null; $('loading').hidden = true; }
-window.addEventListener('blur', () => { if (ld && !ld.game && Date.now() - ld.t0 > 300) finishLoading(); });
+// o jogo/app apareceu na frente: terminou de abrir. Voltou pra tela inicial: o cartão some.
+window.addEventListener('blur', () => { if (ld && Date.now() - ld.t0 > 300) { ld.blurred = true; if (!ld.game || Date.now() - ld.t0 > 2500) finishLoading(); } });
+window.addEventListener('focus', () => { if (ld && ld.blurred) hideLoading(); });
 
 // ===================== Menus =====================
 function modal(title, text, buttons, media) {
@@ -585,7 +587,7 @@ async function menuJogo(info) {
   ]);
 }
 function setRunning(info) {
-  if (ld && info && info.game && (info.id === ld.it.id || info.web)) finishLoading();
+  if (ld && info && info.game && (info.id === ld.it.id || info.web || Date.now() - ld.t0 > 2500)) finishLoading();
   const was = running.game;
   running = info || { game: false };
   musicKey = null; updateMusic();
