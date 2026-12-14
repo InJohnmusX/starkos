@@ -78,7 +78,7 @@ function onKey(k) {
   else if (k === 'x' && volAdj) { beep(700, 1300, 0.18); S.overlayAction('mute'); }
   else if (k === 'b' && editing) { beep(700, 380, 0.16); setEdit(false); }
   else if (k === 'b' && volAdj) { beep(700, 380, 0.16); setAdj(false); }
-  else if (k === 'b') { beep(700, 380, 0.16); S.overlayAction(info.game ? 'resume' : 'hide'); }
+  else if (k === 'b') { beep(700, 380, 0.16); S.overlayAction('hide'); }
 }
 S.onPad(onKey);
 document.addEventListener('keydown', e => {

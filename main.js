@@ -242,8 +242,9 @@ public static class StarkHelper {
   static void TypeText(string t) { foreach (char ch in t) TypeChar(ch); }
   // fecha também os programas que ficam escondidos perto do relógio
   static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk" };
+  static volatile bool keepSteam = false; // a Steam está baixando um jogo: não pode ser fechada
   static void KillBackground() {
-    foreach (var n in BG) foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch {} }
+    foreach (var n in BG) { if (keepSteam && n.StartsWith("steam")) continue; foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch {} } }
   }
 
   // estado do controle de PS no formato do Xbox
@@ -480,7 +481,9 @@ public static class StarkHelper {
             }
             else if (cmd == "sleepscreen") { ShowCursor(); PostMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); }
             else if (cmd == "perf|get") Perf();
-            else if (cmd == "killbg") { foreach (var n in BG) foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } }
+            else if (cmd == "keepsteam|on") keepSteam = true;
+            else if (cmd == "keepsteam|off") keepSteam = false;
+            else if (cmd == "killbg") { foreach (var n in BG) { if (keepSteam && n.StartsWith("steam")) continue; foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } } }
             else if (cmd == "gamemute|on") MuteGame(gamePid, true);
             else if (cmd == "gamemute|off") MuteGame(0, false);
             else if (cmd == "snap|on") { snapWin = game; snapOn = game != IntPtr.Zero; }
@@ -1004,17 +1007,19 @@ function overlayAction(a) {
   if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
   if (a === 'bat') { sendCmd('bat|get'); return; }
   hideOverlay();
-  if (a === 'hide') { if (overlayFromGame) overlayAction('resume'); return; }
-  if (a === 'shot') { setTimeout(screenshot, 350); if (overlayFromGame) sendCmd('resume'); return; }
+  // volta pra onde estava: o jogo, ou a tela inicial (antes ela ficava sem foco e o controle parava)
+  const back = () => { if (overlayFromGame) sendCmd('resume'); else goStark(); };
+  if (a === 'hide') { if (overlayFromGame) overlayAction('resume'); else goStark(); return; }
+  if (a === 'shot') { setTimeout(screenshot, 350); back(); return; }
   if (a === 'rest') { setTimeout(() => sendCmd('sleepscreen'), 500); return; }
   if (a === 'bt') { goStark(); win && win.webContents.send('open-view', 'ajustes:bluetooth'); return; }
   if (a === 'wifi') { goStark(); win && win.webContents.send('open-view', 'ajustes:internet'); return; }
-  if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); if (overlayFromGame) sendCmd('resume'); return; }
+  if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); back(); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { showKbd(); return; } // o teclado aparece direto por cima do jogo
   if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
-  if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); return; }
-  if (a === 'rec') { toggleRec(); if (overlayFromGame) sendCmd('resume'); return; }
+  if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); back(); return; }
+  if (a === 'rec') { toggleRec(); back(); return; }
   if (a === 'downloads') { goStark(); win && win.webContents.send('open-view', 'downloads'); return; }
   const g = gameInfo();
   if (g.web) {
@@ -2059,7 +2064,8 @@ setInterval(async () => {
     const now = Date.now();
     const lg = steamLog(d.appid), nb = await netBytes();
     const total = m.total || (lg && lg.total) || 0;
-    const base = Math.max(m.done, lg ? lg.done : 0);
+    // nunca volta pra trás (depois de reiniciar, o arquivo da Steam ainda mostra um número velho)
+    const base = Math.max(m.done, lg ? lg.done : 0, (total && d.total === total) ? (d.done || 0) : 0);
     if (!d.base || base > d.base.done || (lg && lg.line !== d.base.line)) d.base = { done: base, net: nb, line: lg && lg.line };
     let done = base;
     // números da Steam: 4 instalado, 2 precisa atualizar, 256 atualizando, 512 pausado, 1024 começou, 1048576 baixando
@@ -2073,11 +2079,39 @@ setInterval(async () => {
     if ((m.flags & 4) && !(m.flags & (2 | 256 | 512 | 1024 | 1048576 | 2097152 | 4194304))) { dlDone(d); continue; }
     if (d.state !== 'pausado') d.state = (m.flags & (256 | 1024 | 1048576)) || total ? 'baixando' : 'aguardando';
     changed = true;
+    if (d.state !== 'pausado' && now - (d.saveT || 0) > 15000) { d.saveT = now; dlSave(); }
   }
   } catch (e) {}
   steamBusy = false;
   if (changed) dlSend();
+  steamKeepAlive();
 }, 2500);
+
+// enquanto a Steam tem jogo pra baixar: ela fica aberta (escondida), ninguém fecha ela e o PC não dorme sozinho
+let keepSteamOn = null, sleepBlock = null, steamStartT = 0;
+function steamExe() {
+  const root = path.dirname(steamLibs[0] || '');
+  const c = [root && path.join(root, 'steam.exe'), path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam', 'steam.exe')];
+  return c.find(f => { try { return f && fs.existsSync(f); } catch (e) { return false; } });
+}
+function steamKeepAlive() {
+  const busy = [...downloads.values()].some(d => d.kind === 'steam' && d.state !== 'concluido');
+  const anyDl = busy || [...downloads.values()].some(d => d.kind === 'app' && (d.state === 'baixando' || d.state === 'instalando' || d.state === 'na fila'));
+  if (busy !== keepSteamOn) { keepSteamOn = busy; sendCmd('keepsteam|' + (busy ? 'on' : 'off')); }
+  try {
+    const { powerSaveBlocker } = require('electron');
+    if (anyDl && sleepBlock == null) sleepBlock = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!anyDl && sleepBlock != null) { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; }
+  } catch (e) {}
+  if (!busy || Date.now() - steamStartT < 60000) return;
+  steamStartT = Date.now();
+  exec('tasklist /FI "IMAGENAME eq steam.exe" /NH', { windowsHide: true }, (e, so) => {
+    if (/steam\.exe/i.test(String(so))) return;
+    const exe = steamExe(); if (!exe) return;
+    log('a Steam estava fechada com download pendente: abrindo escondida pra continuar');
+    try { spawn(exe, ['-silent'], { detached: true, stdio: 'ignore' }).unref(); } catch (er) {}
+  });
+}
 
 // Apps: o instalador oficial do Windows (winget) baixa e instala
 let wingetBusy = null;
