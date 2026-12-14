@@ -761,6 +761,7 @@ async function menuGh() {
     if (r === 'ok') { toast('Pronto! Os relatórios vão sozinhos pro GitHub'); setInfo.gh = true; renderSetPanel(true); }
     else if (r === 'formato') modal('Chave inválida', 'Isso não parece uma chave do GitHub. Ela começa com "github_pat_". Copie de novo e tente outra vez.', [{ label: 'OK' }]);
     else if (r === 'recusada') modal('Chave recusada', 'O GitHub não aceitou essa chave. Confira se escolheu o projeto "starkos" e a permissão "Issues: Read and write".', [{ label: 'OK' }]);
+    else if (r === 'semescrita') modal('Falta uma permissão', 'A chave funciona, mas está só com leitura. No GitHub, abra a chave (Settings > Developer settings > Fine-grained tokens > StarkOS relatórios), troque "Issues" de Read-only pra Read and write e salve. Depois tente colar de novo: a chave continua a mesma.', [{ label: 'OK' }]);
     else toast('Não deu pra guardar a chave');
   };
   modal('Enviar relatórios sozinho', (on ? 'Está ligado: quando algo der errado, o relatório vai sozinho pro GitHub.\n\n' : 'Pra ligar, crie uma chave no GitHub (a conversa com o Claude tem o passo a passo), copie ela e escolha "Colar a chave que copiei".\n\n') + 'A chave fica guardada só neste PC.', [

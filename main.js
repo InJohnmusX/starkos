@@ -2999,6 +2999,9 @@ ipcMain.handle('gh:set', async (e, key) => {
   if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(key)) return 'formato';
   if (!(await ghCheck(key))) return 'recusada';
   try { const { safeStorage } = require('electron'); fs.writeFileSync(ghKeyFile(), safeStorage.encryptString(key)); } catch (er) { return 'erro'; }
+  // manda um teste de verdade: se a chave só tiver "Read-only", aqui ela falha e o StarkOS avisa
+  const ok = await ghSend('Teste: StarkOS conectado', 'StarkOS ' + app.getVersion() + ' conectado. A partir de agora os relatórios chegam aqui sozinhos.');
+  if (!ok) { try { fs.unlinkSync(ghKeyFile()); } catch (er) {} return 'semescrita'; }
   return 'ok';
 });
 ipcMain.handle('gh:clip', () => { try { return require('electron').clipboard.readText().trim(); } catch (e) { return ''; } });
