@@ -600,6 +600,7 @@ public static class StarkHelper {
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
+            else if (cmd == "click|here") { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } // clica de novo no campo de texto antes de escrever
             else if (cmd == "key|chat") {
               if (gamePid != 0 && PName(gamePid).Contains("roblox")) {
                 SendScan(0x35, false, false); Thread.Sleep(30); SendScan(0x35, true, false); Thread.Sleep(300);
@@ -1051,13 +1052,16 @@ function hideKbd(text, enter) {
   sendCmd('overlay|off');
   const g = gameInfo();
   if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('kbdback'); // volta pra janela de antes (jogo, navegador ou app)
+  // jogos (ex.: Marvel Rivals) demoram para voltar e "esquecem" o campo de texto: espera mais e clica de novo nele (a setinha do Cursor ficou em cima dele)
+  const inGame = g.game && !g.web;
+  if (text && inGame && gameMouse) setTimeout(() => sendCmd('click|here'), 1100);
   if (text || enter) setTimeout(() => {
-    if (text && g.game && !g.web) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever
+    if (text && inGame) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever
     setTimeout(() => {
       if (text) sendCmd('type|' + Buffer.from(String(text), 'utf8').toString('base64'));
       if (enter) setTimeout(() => sendCmd('key|enter'), 350);
     }, 350);
-  }, 700);
+  }, inGame ? 1500 : 700);
 }
 ipcMain.handle('kbd:send', (e, t) => hideKbd(t, true));
 ipcMain.handle('kbd:type', (e, t) => sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')));
