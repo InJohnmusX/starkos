@@ -83,7 +83,7 @@ function applyWallpaper() {
 }
 let liveStream = null, liveBusy = false;
 async function startLive() {
-  if (liveBusy || liveStream || !running.game) return;
+  if (liveBusy || liveStream || !running.game || !document.hasFocus()) return; // só grava a janela com o StarkOS na frente (o Windows desenha uma borda amarela no app enquanto grava)
   liveBusy = true;
   try {
     const id = await ST.liveSource();
@@ -132,6 +132,7 @@ setInterval(() => {
     if (liveBlack >= 1) { liveBlack = 0; stopLive(); if (!running.web) useSnap(true); else startLive(); } // vídeo preto: troca pro plano B
   } catch (e) {}
 }, 3000);
+window.addEventListener('blur', () => { stopLive(); });
 window.addEventListener('focus', () => { const v = $('live'); if (snapMode) ST.liveSnap(true); else if (liveStream) v.play().catch(() => {}); else startLive(); });
 
 let steamUser = null, profs = null;

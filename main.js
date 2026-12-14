@@ -1376,7 +1376,8 @@ function goStark() {
 
 // Batimento: só deixa a barra escondida enquanto a tela do StarkOS estiver respondendo
 setInterval(() => {
-  if (Date.now() - rendererPing < 8000) { try { fs.writeFileSync(path.join(ud(), 'vivo.txt'), String(Date.now())); } catch (e) {} }
+  if (Date.now() - rendererPing < 30000) { try { fs.writeFileSync(path.join(ud(), 'vivo.txt'), String(Date.now())); } catch (e) {} }
+  if (!windowsMode && !quitting) setMode('starkos'); // garante: a barra do Windows não aparece por cima dos apps (ex.: o Spotify abriu a área de trabalho do Windows)
 }, 2000);
 ipcMain.on('alive', () => { rendererPing = Date.now(); });
 
@@ -1385,7 +1386,7 @@ function createWin() {
   log('criando janela');
   setTimeout(() => {
     if (!win) return;
-    win.on('focus', () => { if (helperGame) sendCmd('gamemute|on'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(true); });
+    win.on('focus', () => { if (windowsMode && !quitting) { windowsMode = false; setMode('starkos'); } if (helperGame) sendCmd('gamemute|on'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(true); });
     win.on('blur', () => { sendCmd('snap|off'); sendCmd('gamemute|off'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(false); });
   }, 0);
   win = new BrowserWindow({
