@@ -1,0 +1,39 @@
+name: Publicar StarkOS do celular
+on:
+  push:
+    branches: [main]
+    paths: ['android/versao.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  celular:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # testes da tela do celular: se falhar, nada é publicado
+      - name: Tela do celular funcionando
+        run: |
+          npm i --prefix tests/pw --no-save --no-package-lock playwright@1.63.0
+          (cd tests/pw && npx playwright install --with-deps chromium)
+          NODE_PATH=tests/pw/node_modules node tests/celular.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Montar o app
+        run: gradle -p android assembleRelease --no-daemon
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(cat android/versao.txt | tr -d '[:space:]')
+          cp android/app/build/outputs/apk/release/app-release.apk "StarkOS-celular-$V.apk"
+          # fica como "pré-lançamento" pra não atrapalhar a atualização do StarkOS do PC
+          gh release create "celular-v$V" "StarkOS-celular-$V.apk" --title "StarkOS celular $V" --notes "StarkOS para celular Android, versão $V" --prerelease --latest=false

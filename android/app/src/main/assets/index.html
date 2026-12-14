@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>StarkOS</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div id="boot"><div class="logo">StarkOS</div><div class="bar"><i></i></div></div>
+<div id="fundo"><img id="fundoImg" alt=""><div id="fundoCor"></div></div>
+
+<header>
+  <div class="logo">StarkOS</div>
+  <div class="dir">
+    <span id="net" class="st"></span>
+    <span id="bat" class="st"></span>
+    <span id="hora"></span>
+  </div>
+</header>
+
+<nav id="abas">
+  <button class="aba on" data-v="inicio">Início</button>
+  <button class="aba" data-v="apps">Biblioteca</button>
+  <button class="redondo" id="btnBusca" aria-label="Procurar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+  <button class="redondo" id="btnAjustes" aria-label="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
+</nav>
+
+<main>
+  <section id="v-inicio" class="vista on">
+    <div id="padrao" hidden><span>Deixe o StarkOS como a tela inicial do celular</span><button id="btnPadrao">Ativar</button></div>
+    <div id="heroi">
+      <img id="hIco" alt="">
+      <div id="hNome"></div>
+      <div id="hSub"></div>
+      <button id="hAbrir" class="pilula branca">Abrir</button>
+    </div>
+    <div class="titulo">Recentes</div>
+    <div id="fila" class="fila"></div>
+    <div class="titulo" id="tJogos">Jogos</div>
+    <div id="jogos" class="fila menor"></div>
+  </section>
+
+  <section id="v-apps" class="vista">
+    <div id="grade" class="grade"></div>
+  </section>
+</main>
+
+<div id="busca" class="tela" hidden>
+  <div class="buscaTopo"><input id="bTxt" placeholder="Procurar app ou jogo" autocomplete="off"><button class="redondo" id="bFechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="bRes" class="grade"></div>
+  <button id="bLoja" class="pilula">Procurar na Play Store</button>
+</div>
+
+<div id="veu" hidden></div>
+<div id="folha" class="folha" hidden></div>
+<div id="aviso" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

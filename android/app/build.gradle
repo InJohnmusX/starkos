@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+def ver = rootProject.file('versao.txt').text.trim()
+def p = ver.tokenize('.').collect { it as int }
+android {
+  namespace 'br.com.starkos.celular'
+  compileSdk 34
+  defaultConfig {
+    applicationId 'br.com.starkos.celular'
+    minSdk 24
+    targetSdk 34
+    versionName ver
+    versionCode p[0] * 10000 + p[1] * 100 + p[2]
+  }
+  signingConfigs {
+    stark { storeFile rootProject.file('starkos-celular.jks'); storePassword 'starkos-celular'; keyAlias 'starkos'; keyPassword 'starkos-celular' }
+  }
+  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.stark } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
