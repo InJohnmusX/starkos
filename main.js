@@ -1265,8 +1265,9 @@ function storeStartApps() {
   return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | Select-Object Name, AppID | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
     try {
       let j = JSON.parse(String(so || '').trim() || '[]'); if (!Array.isArray(j)) j = [j];
-      const sys = /^(microsoft\.|windows\.|microsoftwindows\.|microsoftcorporationii\.|ms-|c5e2524a-|e2a4f912-|1527c705-|f46d4000-|realtek|nvidia|amd|intel|dolby|appup\.intel|ad2f1837\.)/i;
-      const okMs = /^microsoft\.(gamingapp|xboxapp|minecraftuwp|todos|whiteboard|microsoftsolitairecollection)/i;
+      // só esconde as peças do próprio Windows (calculadora, fotos, configurações...); o resto aparece
+      const sys = /^(windows\.|microsoftwindows\.|microsoftcorporationii\.|ms-|c5e2524a-|e2a4f912-|1527c705-|f46d4000-|realtek|nvidia|amd|intel|dolby|appup\.intel|ad2f1837\.|microsoft\.(windows|zune|bing|getstarted|gethelp|people|mspaint|paint|office|microsoftofficehub|yourphone|mixedreality|microsoft3dviewer|screensketch|xboxgameoverlay|xboxgamingoverlay|xboxidentityprovider|xboxspeechtotextoverlay|wallet|microsoftstickynotes|549981c3f5f10|microsoftedge|skypeapp|outlookforwindows|powerautomatedesktop|todos|whiteboard|clipchamp|copilot|desktopappinstaller|storepurchaseapp|vp9|hevc|webp|heif|raw|av1|mpeg2|vclibs|net\.|ui\.xaml|services\.store|secHealthui|sechealthui|immersivecontrolpanel|bingweather|bingnews))/i;
+      const okMs = /^microsoft\.(gamingapp|xboxapp|minecraftuwp|4297127d64ec6|microsoftsolitairecollection)/i;
       r(j.filter(x => x && x.AppID && x.Name).map(x => ({ name: x.Name, id: x.AppID })).filter(x => !sys.test(x.id) || okMs.test(x.id)));
     } catch (er) { r([]); }
   }));
@@ -1310,7 +1311,7 @@ async function scanAll() {
   for (const s of sc) {
     const key = norm(s.name);
     if (!key || seen.has(key)) continue;
-    let target = '', isGame = GAME_NAME.test(s.name), uri = null;
+    let target = '', isGame = GAME_NAME.test(s.name) && !/launcher/i.test(s.name), uri = null;
     try {
       if (/\.lnk$/i.test(s.file)) target = (info[s.file] && info[s.file].t) || '';
       else {
@@ -1345,7 +1346,8 @@ async function scanAll() {
     const key = norm(u.name); if (!key || seen.has(key)) continue;
     seen.add(key);
     const p = 'shell:AppsFolder' + String.fromCharCode(92) + u.id;
-    (GAME_NAME.test(u.name) ? games : apps).push({ id: 'uwp:' + u.id.split('_')[0], name: u.name, kind: GAME_NAME.test(u.name) ? 'game' : 'app', launch: { type: 'aumid', value: p }, iconPath: p, target: p });
+    const g2 = GAME_NAME.test(u.name) && !/launcher/i.test(u.name);
+    (g2 ? games : apps).push({ id: 'uwp:' + u.id.split('_')[0], name: u.name, kind: g2 ? 'game' : 'app', launch: { type: 'aumid', value: p }, iconPath: p, target: p });
   }
   const sInfo = storeApps.length ? await shortcutInfo(storeApps.map(u => 'shell:AppsFolder' + String.fromCharCode(92) + u.id)) : {};
   Object.assign(info, sInfo);
@@ -1462,6 +1464,14 @@ async function shortcutInfo(paths) {
 ipcMain.handle('config:get', () => readJson(cfgFile(), null));
 ipcMain.handle('config:set', (e, c) => { writeJson(cfgFile(), c); return true; });
 let libT = null;
+// apps instalados pela Microsoft Store não criam atalho: confere de vez em quando se apareceu algum novo
+let storeSig = null;
+setInterval(async () => {
+  if (!win || quitting) return;
+  const l = await storeStartApps(), sig = l.map(x => x.id).sort().join('|');
+  if (storeSig !== null && sig !== storeSig) win.webContents.send('lib-changed');
+  storeSig = sig;
+}, 45000);
 function watchLib() {
   const env = process.env;
   const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), ...steamLibs];
@@ -2151,7 +2161,7 @@ const APPS = [
   ['VLC', 'VideoLAN.VLC', 'videolan.org'], ['OBS Studio', 'OBSProject.OBSStudio', 'obsproject.com'], ['Telegram', 'Telegram.TelegramDesktop', 'telegram.org'],
   ['Zoom', 'Zoom.Zoom', 'zoom.us'], ['Steam', 'Valve.Steam', 'steampowered.com'], ['Epic Games', 'EpicGames.EpicGamesLauncher', 'epicgames.com'],
   ['EA app', 'ElectronicArts.EADesktop', 'ea.com'], ['Ubisoft Connect', 'Ubisoft.Connect', 'ubisoft.com'], ['GOG Galaxy', 'GOG.Galaxy', 'gog.com'],
-  ['Battle.net', 'Blizzard.BattleNet', 'battle.net'], ['Roblox', 'Roblox.Roblox', 'roblox.com'], ['Minecraft Launcher', 'Mojang.MinecraftLauncher', 'minecraft.net'],
+  ['Battle.net', 'Blizzard.BattleNet', 'battle.net'], ['Roblox', 'Roblox.Roblox', 'roblox.com'],
   ['Parsec', 'Parsec.Parsec', 'parsec.app'], ['Kodi', 'XBMCFoundation.Kodi', 'kodi.tv'], ['Stremio', 'Stremio.Stremio', 'stremio.com'],
   ['7-Zip', '7zip.7zip', '7-zip.org'], ['WinRAR', 'RARLab.WinRAR', 'win-rar.com'], ['Audacity', 'Audacity.Audacity', 'audacityteam.org'],
   ['HandBrake', 'HandBrake.HandBrake', 'handbrake.fr'], ['Blender', 'BlenderFoundation.Blender', 'blender.org'], ['Krita', 'KDE.Krita', 'krita.org'],
@@ -2162,7 +2172,7 @@ const APPS = [
 ];
 // apps da Microsoft Store (filmes, séries, música, redes sociais...). "?" = o código é achado pelo nome na hora de instalar
 const STORE_APPS = [
-  ['Netflix', '9WZDNCRFJ3TJ', 'netflix.com'], ['Prime Video', '9P6RC76MSMMJ', 'primevideo.com'], ['Disney+', '?Disney+', 'disneyplus.com'],
+  ['Minecraft Launcher', '?Minecraft Launcher', 'minecraft.net'], ['Netflix', '9WZDNCRFJ3TJ', 'netflix.com'], ['Prime Video', '9P6RC76MSMMJ', 'primevideo.com'], ['Disney+', '?Disney+', 'disneyplus.com'],
   ['Max', '?Max: Stream HBO, TV, & Movies', 'max.com'], ['Crunchyroll', '?Crunchyroll', 'crunchyroll.com'], ['Apple TV', '?Apple TV', 'tv.apple.com'],
   ['Apple Music', '?Apple Music', 'music.apple.com'], ['Paramount+', '?Paramount+', 'paramountplus.com'], ['Globoplay', '?Globoplay', 'globoplay.globo.com'],
   ['Spotify', '9NCBCSZSJRSB', 'spotify.com'], ['Deezer', '?Deezer', 'deezer.com'], ['Amazon Music', '?Amazon Music', 'music.amazon.com'],
@@ -2265,7 +2275,7 @@ ipcMain.handle('store:get', async (e, what, arg) => {
       const base = [...APPS_PAD.map(a => [...a, true]), ...APPS.filter(a => !APPS_PAD.some(p => p[1] === a[1]))].map(([name, id, dom, pad]) => ({ id, name, pad: !!pad, src: 'winget', icon: ico(dom) }));
       const store = STORE_APPS.filter(a => !base.some(b => b.name === a[0])).map(([name, id, dom]) => ({ id: id.startsWith('?') ? 'msq:' + id.slice(1) : id, name, pad: false, src: 'msstore', icon: ico(dom) }));
       // os mais famosos (filmes e séries) primeiro
-      return [...store.slice(0, 9), ...base, ...store.slice(9)];
+      return [...store.slice(0, 10), ...base, ...store.slice(10)];
     }
     if (what === 'img') {
       const j = await getJson(`${STEAM}/api/appdetails?appids=${arg}&cc=br&l=portuguese&filters=basic`);
@@ -2273,6 +2283,18 @@ ipcMain.handle('store:get', async (e, what, arg) => {
     }
     if (what === 'appsearch') return await wingetSearch(arg);
     if (what === 'othergames') return await otherGames(String(arg || ''));
+    if (what === 'ctrl') { // suporte a controle dos jogos da Steam (o que a própria Steam informa)
+      const out = {};
+      await Promise.all((arg || []).slice(0, 24).map(async id => {
+        try {
+          const j = await getJson(`${STEAM}/api/appdetails?appids=${id}&cc=br&l=portuguese`, 7 * 86400000);
+          const d = j[id] && j[id].success && j[id].data; if (!d) return;
+          const cats = (d.categories || []).map(c => c.id);
+          out[id] = d.controller_support === 'full' || cats.includes(28) ? 'sim' : d.controller_support === 'partial' || cats.includes(18) ? 'parcial' : 'nao';
+        } catch (e) {}
+      }));
+      return out;
+    }
   } catch (er) { log('loja: ' + er.message); return null; }
 });
 
@@ -2285,46 +2307,46 @@ async function wingetSearch(term) {
 }
 // jogos de fora da Steam: os famosos de outras plataformas, jogos de navegador e outras lojas (GOG, Epic, EA, Ubisoft...)
 const OTHER_GAMES = [
-  ['Fortnite', 'web', 'https://store.epicgames.com/pt-BR/p/fortnite', 'fortnite.com', 'Epic Games'],
-  ['Rocket League', 'web', 'https://store.epicgames.com/pt-BR/p/rocket-league', 'rocketleague.com', 'Epic Games'],
-  ['Fall Guys', 'web', 'https://store.epicgames.com/pt-BR/p/fall-guys', 'fallguys.com', 'Epic Games'],
-  ['Genshin Impact', 'web', 'https://genshin.hoyoverse.com/pt/', 'hoyoverse.com', 'HoYoverse'],
-  ['Honkai: Star Rail', 'web', 'https://hsr.hoyoverse.com/pt-pt/', 'hoyoverse.com', 'HoYoverse'],
-  ['Zenless Zone Zero', 'web', 'https://zenless.hoyoverse.com/pt-pt/', 'hoyoverse.com', 'HoYoverse'],
-  ['Valorant', 'web', 'https://playvalorant.com/pt-br/download/', 'playvalorant.com', 'Riot Games'],
-  ['League of Legends', 'web', 'https://www.leagueoflegends.com/pt-br/', 'leagueoflegends.com', 'Riot Games'],
-  ['Minecraft', 'winget', 'Mojang.MinecraftLauncher', 'minecraft.net', 'Mojang'],
-  ['Roblox', 'winget', 'Roblox.Roblox', 'roblox.com', 'Roblox'],
-  ['World of Warcraft', 'winget', 'Blizzard.BattleNet', 'worldofwarcraft.blizzard.com', 'Battle.net'],
-  ['Overwatch 2', 'winget', 'Blizzard.BattleNet', 'overwatch.blizzard.com', 'Battle.net'],
-  ['League of Legends: Wild Rift', 'web', 'https://wildrift.leagueoflegends.com/pt-br/', 'leagueoflegends.com', 'Riot Games'],
-  ['Krunker', 'play', 'https://krunker.io/', 'krunker.io', 'Navegador'],
-  ['Slither.io', 'play', 'https://slither.io/', 'slither.io', 'Navegador'],
-  ['Agar.io', 'play', 'https://agar.io/', 'agar.io', 'Navegador'],
-  ['Shell Shockers', 'play', 'https://shellshock.io/', 'shellshock.io', 'Navegador'],
-  ['Smash Karts', 'play', 'https://smashkarts.io/', 'smashkarts.io', 'Navegador'],
-  ['1v1.LOL', 'play', 'https://1v1.lol/', '1v1.lol', 'Navegador'],
-  ['Subway Surfers', 'play', 'https://poki.com/br/g/subway-surfers', 'poki.com', 'Navegador'],
-  ['Poki (jogos grátis)', 'play', 'https://poki.com/br', 'poki.com', 'Navegador'],
-  ['CrazyGames (jogos grátis)', 'play', 'https://www.crazygames.com/', 'crazygames.com', 'Navegador']
+  ['Fortnite', 'web', 'https://store.epicgames.com/pt-BR/p/fortnite', 'fortnite.com', 'Epic Games', 'sim'],
+  ['Rocket League', 'web', 'https://store.epicgames.com/pt-BR/p/rocket-league', 'rocketleague.com', 'Epic Games', 'sim'],
+  ['Fall Guys', 'web', 'https://store.epicgames.com/pt-BR/p/fall-guys', 'fallguys.com', 'Epic Games', 'sim'],
+  ['Genshin Impact', 'web', 'https://genshin.hoyoverse.com/pt/', 'hoyoverse.com', 'HoYoverse', 'sim'],
+  ['Honkai: Star Rail', 'web', 'https://hsr.hoyoverse.com/pt-pt/', 'hoyoverse.com', 'HoYoverse', 'sim'],
+  ['Zenless Zone Zero', 'web', 'https://zenless.hoyoverse.com/pt-pt/', 'hoyoverse.com', 'HoYoverse', 'sim'],
+  ['Valorant', 'web', 'https://playvalorant.com/pt-br/download/', 'playvalorant.com', 'Riot Games', 'nao'],
+  ['League of Legends', 'web', 'https://www.leagueoflegends.com/pt-br/', 'leagueoflegends.com', 'Riot Games', 'nao'],
+  ['Minecraft', 'store', 'msq:Minecraft Launcher', 'minecraft.net', 'Microsoft Store', 'parcial'],
+  ['Roblox', 'winget', 'Roblox.Roblox', 'roblox.com', 'Roblox', 'sim'],
+  ['World of Warcraft', 'winget', 'Blizzard.BattleNet', 'worldofwarcraft.blizzard.com', 'Battle.net', 'parcial'],
+  ['Overwatch 2', 'winget', 'Blizzard.BattleNet', 'overwatch.blizzard.com', 'Battle.net', 'sim'],
+  ['League of Legends: Wild Rift', 'web', 'https://wildrift.leagueoflegends.com/pt-br/', 'leagueoflegends.com', 'Riot Games', 'nao'],
+  ['Krunker', 'play', 'https://krunker.io/', 'krunker.io', 'Navegador', 'nao'],
+  ['Slither.io', 'play', 'https://slither.io/', 'slither.io', 'Navegador', 'nao'],
+  ['Agar.io', 'play', 'https://agar.io/', 'agar.io', 'Navegador', 'nao'],
+  ['Shell Shockers', 'play', 'https://shellshock.io/', 'shellshock.io', 'Navegador', 'nao'],
+  ['Smash Karts', 'play', 'https://smashkarts.io/', 'smashkarts.io', 'Navegador', 'nao'],
+  ['1v1.LOL', 'play', 'https://1v1.lol/', '1v1.lol', 'Navegador', 'nao'],
+  ['Subway Surfers', 'play', 'https://poki.com/br/g/subway-surfers', 'poki.com', 'Navegador', 'nao'],
+  ['Poki (jogos grátis)', 'play', 'https://poki.com/br', 'poki.com', 'Navegador', 'nao'],
+  ['CrazyGames (jogos grátis)', 'play', 'https://www.crazygames.com/', 'crazygames.com', 'Navegador', 'nao']
 ];
 async function otherGames(term) {
   const n = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
   const t = n(term); if (!t) return [];
   const ico = dom => `https://www.google.com/s2/favicons?domain=${dom}&sz=256`;
-  const out = OTHER_GAMES.filter(g => n(g[0]).includes(t) || t.includes(n(g[0]))).map(([name, how, value, dom, store]) => ({ name, how, value, img: ico(dom), store }));
+  const out = OTHER_GAMES.filter(g => n(g[0]).includes(t) || t.includes(n(g[0]))).map(([name, how, value, dom, store, ctrl]) => ({ name, how, value, img: ico(dom), store, ctrl }));
   try {
     // outras lojas de PC (GOG, Epic, EA, Ubisoft, Humble...): os que não estão na Steam
     const j = await getJson(`https://www.cheapshark.com/api/1.0/games?title=${encodeURIComponent(term)}&limit=20`, 3600000);
     for (const g of (Array.isArray(j) ? j : [])) {
       if (g.steamAppID || !g.external || !g.cheapestDealID) continue;
       if (out.some(o => n(o.name) === n(g.external))) continue;
-      out.push({ name: g.external, how: 'web', value: 'https://www.cheapshark.com/redirect?dealID=' + g.cheapestDealID, img: g.thumb, store: 'Outra loja', price: g.cheapest });
+      out.push({ name: g.external, how: 'web', value: 'https://www.cheapshark.com/redirect?dealID=' + g.cheapestDealID, img: g.thumb, store: 'Outra loja', price: g.cheapest, ctrl: '?' });
     }
   } catch (e) {}
   // sempre dá pra procurar também nas lojas e sites de jogos
-  out.push({ name: 'Procurar "' + term + '" na Epic Games', how: 'web', value: 'https://store.epicgames.com/pt-BR/browse?q=' + encodeURIComponent(term), img: ico('epicgames.com'), store: 'Epic Games', more: true });
-  out.push({ name: 'Procurar "' + term + '" nos jogos de navegador', how: 'play', value: 'https://www.crazygames.com/search?q=' + encodeURIComponent(term), img: ico('crazygames.com'), store: 'Navegador', more: true });
+  out.push({ name: 'Procurar "' + term + '" na Epic Games', how: 'web', value: 'https://store.epicgames.com/pt-BR/browse?q=' + encodeURIComponent(term), img: ico('epicgames.com'), store: 'Epic Games', more: true, ctrl: '' });
+  out.push({ name: 'Procurar "' + term + '" nos jogos de navegador', how: 'play', value: 'https://www.crazygames.com/search?q=' + encodeURIComponent(term), img: ico('crazygames.com'), store: 'Navegador', more: true, ctrl: '' });
   return out.slice(0, 24);
 }
 function wingetSearch1(term, source) {
@@ -2552,6 +2574,7 @@ async function runAdminWinget(d, wargs) {
     if (out.length > seen) { parseWinget(d, out.slice(seen)); seen = out.length; dlSend(); }
     const pid = adminFile(id, '.pid'); if (pid) d.adminPid = +pid;
     const dn = adminFile(id, '.done');
+    if (dn != null && !downloads.has(d.id)) { clearInterval(t); if (wingetBusy === d) wingetBusy = null; runQueue(); return; }
     if (dn != null) {
       clearInterval(t); wingetBusy = null;
       const code = parseInt(dn);
@@ -2592,7 +2615,8 @@ function runLocalWinget(d, wargs) {
   p.stdout.on('data', onData); p.stderr.on('data', onData);
   p.on('error', () => { d.state = 'erro'; d.msg = 'O instalador do Windows (winget) não está neste PC'; });
   p.on('exit', code => {
-    wingetBusy = null; d.proc = null;
+    if (wingetBusy === d) wingetBusy = null; d.proc = null;
+    if (!downloads.has(d.id)) { dlSave(); dlSend(); runQueue(); return; } // já foi cancelado
     if (d.stopped === 'pause') { d.state = 'pausado'; d.stopped = null; }
     else if (d.stopped === 'cancel') downloads.delete(d.id);
     else if (code === 0 || code === -1978335189) dlDone(d); // -1978335189 = já estava instalado
@@ -2613,9 +2637,14 @@ ipcMain.handle('dl:resume', (e, id) => { const d = downloads.get(id);
 ipcMain.handle('dl:cancel', (e, id) => {
   const d = downloads.get(id); if (!d) return;
   if (d.kind === 'steam') { if (d.state !== 'aguardando') shell.openExternal('steam://uninstall/' + d.appid); downloads.delete(id); }
-  else if (d.proc) { d.stopped = 'cancel'; exec('taskkill /PID ' + d.proc.pid + ' /T /F', { windowsHide: true }); }
-  else if (d.job && d.adminPid) { d.stopped = 'cancel'; adminKill(d.adminPid); }
-  else downloads.delete(id);
+  else {
+    // cancelar sempre tira da lista na hora (e tenta parar a instalação, se ela ainda estiver rodando)
+    d.stopped = 'cancel';
+    if (d.proc) exec('taskkill /PID ' + d.proc.pid + ' /T /F', { windowsHide: true });
+    if (d.job && d.adminPid) adminKill(d.adminPid);
+    downloads.delete(id);
+    if (wingetBusy === d) { wingetBusy = null; setTimeout(runQueue, 1500); }
+  }
   dlSave(); dlSend();
 });
 ipcMain.handle('dl:clear', () => { for (const [k, d] of downloads) if (d.state === 'concluido') downloads.delete(k); dlSave(); dlSend(); });

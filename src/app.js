@@ -857,44 +857,54 @@ function renderSearchView() {
   setFocus($('bkb').querySelector('[data-k="Q"]'), true);
   if (bq) doBusca(false);
 }
-// A lupa procura em tudo: o que já está no PC, todos os jogos da Steam, jogos de outras plataformas e de navegador, e todos os apps
+// A lupa procura em tudo: o que já está no PC, todos os jogos da Steam, jogos de outras plataformas e de navegador, e todos os apps.
+// Todos os resultados usam o mesmo cartão, com etiqueta dizendo se funciona com controle.
 let bSeq = 0;
+const CTRL_TXT = { sim: 'Funciona com controle', parcial: 'Controle em parte', nao: 'Mouse e teclado', mouse: 'Controle vira mouse', '?': 'Controle: sem informação' };
+const ctrlTag = c => c ? `<div class="rcctrl ${c === 'sim' ? 'ok' : c === 'parcial' || c === 'mouse' ? 'meio' : c === 'nao' ? 'nao' : ''}">${c === 'sim' || c === 'parcial' || c === 'mouse' ? '🎮 ' : ''}${CTRL_TXT[c] || ''}</div>` : '';
+function rcard(o, attrs) {
+  return `<button class="rc nav" ${attrs}><div class="rcimg ${o.icon ? 'ico' : ''}">${o.img ? `<img src="${esc(o.img)}" alt="" onerror="this.remove()">` : `<span>${esc((o.name || '?')[0])}</span>`}</div>
+    <div class="rcname">${esc(o.name)}</div><div class="rcmeta">${o.inst ? '<em class="binst">Instalado</em>' : esc(o.sub || '')}</div>${ctrlTag(o.ctrl)}</button>`;
+}
 async function doBusca(withStore) {
   const t = bq.trim().toLowerCase(), box = $('bres'), seq = ++bSeq;
   if (!t) { box.innerHTML = '<p class="muted">Procure qualquer jogo ou aplicativo: da Steam, de outras plataformas, de navegador e da loja de apps.</p>'; return; }
   const nn = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
   const has = x => nn(x).includes(nn(t));
-  const mine = lib ? [...lib.games, ...lib.apps].filter(g => has(g.name)).slice(0, 12) : [];
+  const mine = lib ? [...lib.games, ...lib.apps].filter(g => has(g.name)).slice(0, 8) : [];
   const instOf = name => lib && [...lib.games, ...lib.apps].find(x => nn(x.name) === nn(name));
-  const sec = (id, title) => `<div id="${id}"></div>`;
-  box.innerHTML = (mine.length ? `<h3 class="frh">No seu PC</h3><div class="bgrid">${mine.map((a, i) => `<button class="card nav" data-mi="${i}"><div class="pic">${picHtml(a)}</div><span>${esc(a.name)}</span><em class="binst">Instalado</em></button>`).join('')}</div>` : '') +
-    sec('bsteam') + sec('bother') + sec('bapps') + '<p class="muted" id="bwait">Procurando em todas as lojas...</p>';
+  box.innerHTML = (mine.length ? `<h3 class="frh">No seu PC</h3><div class="rgrid">${mine.map((a, i) => `<button class="rc nav" data-mi="${i}"><div class="rcimg pic">${picHtml(a)}</div><div class="rcname">${esc(a.name)}</div><div class="rcmeta"><em class="binst">Instalado</em></div></button>`).join('')}</div>` : '') +
+    '<div id="bsteam"></div><div id="bother"></div><div id="bapps"></div><p class="muted" id="bwait">Procurando em todas as lojas...</p>';
   box.querySelectorAll('[data-mi]').forEach(b => { const it = mine[+b.dataset.mi]; paintBg(b.querySelector('.pic'), it); b.onclick = () => jaTenho(it); });
   if (!withStore && t.length < 2) { $('bwait').remove(); return; }
-  const fill = (id, title, items, html, bind) => { const el = $(id); if (!el || seq !== bSeq) return; el.innerHTML = items.length ? `<h3 class="frh">${title}</h3>${html}` : ''; bind && bind(el); };
-  const card = (img, name, sub, inst, attrs) => `<button class="scard nav" ${attrs}><div class="simg"><img src="${esc(img || '')}" alt=""${/favicons/.test(img || '') ? ' class="fav"' : ''} onerror="this.style.opacity=0"></div><div class="sname">${esc(name)}</div><div class="bsub">${inst ? '<em class="binst">Instalado</em>' : esc(sub || '')}</div></button>`;
+  const fill = (id, title, html, bind) => { const el = $(id); if (!el || seq !== bSeq) return; el.innerHTML = html ? `<h3 class="frh">${title}</h3><div class="rgrid">${html}</div>` : ''; bind && bind(el); };
   const jobs = [
-    ST.get('search', { term: t, start: 0 }).then(r => {
-      const items = (r && r.items || []).slice(0, 18);
-      fill('bsteam', 'Jogos da Steam', items, `<div class="bgrid wide">${items.map((g, i) => card(g.img, g.name, priceTxt(g), lib && lib.games.some(x => x.id === 'steam:' + g.id), `data-sg="${i}"`)).join('')}</div>`, el => el.querySelectorAll('[data-sg]').forEach(b => { const g = items[+b.dataset.sg]; b.onclick = () => { const it = lib && lib.games.find(x => x.id === 'steam:' + g.id); if (it) return jaTenho(it); openView('store'); setTimeout(() => go('game', g.id), 400); }; }));
+    ST.get('search', { term: t, start: 0 }).then(async r => {
+      const items = (r && r.items || []).slice(0, 12);
+      fill('bsteam', 'Jogos da Steam', items.map((g, i) => rcard({ img: g.img, name: g.name, sub: priceTxt(g), inst: lib && lib.games.some(x => x.id === 'steam:' + g.id), ctrl: '?' }, `data-sg="${i}"`)).join(''), el => el.querySelectorAll('[data-sg]').forEach(b => { const g = items[+b.dataset.sg]; b.onclick = () => { const it = lib && lib.games.find(x => x.id === 'steam:' + g.id); if (it) return jaTenho(it); openView('store'); setTimeout(() => go('game', g.id), 400); }; }));
+      if (!items.length) return;
+      const c = await ST.get('ctrl', items.map(g => g.id)) || {};
+      if (seq !== bSeq) return;
+      items.forEach((g, i) => { const b = document.querySelector(`#bsteam [data-sg="${i}"]`); if (!b) return; const old = b.querySelector('.rcctrl'); const tmp = document.createElement('div'); tmp.innerHTML = ctrlTag(c[g.id] || '?'); if (old && tmp.firstChild) old.replaceWith(tmp.firstChild); });
     }),
     ST.get('othergames', t).then(r => {
       const items = r || [];
-      fill('bother', 'Outras plataformas e navegador', items, `<div class="bgrid wide">${items.map((g, i) => card(g.img, g.name, g.store + (g.price ? ' · US$ ' + g.price : ''), !g.more && instOf(g.name), `data-og="${i}"`)).join('')}</div>`, el => el.querySelectorAll('[data-og]').forEach(b => { const g = items[+b.dataset.og]; b.onclick = () => {
+      fill('bother', 'Outras plataformas e navegador', items.map((g, i) => rcard({ img: g.img, icon: /favicons/.test(g.img || ''), name: g.name, sub: g.store + (g.price ? ' · US$ ' + g.price : ''), inst: !g.more && instOf(g.name), ctrl: g.ctrl }, `data-og="${i}"`)).join(''), el => el.querySelectorAll('[data-og]').forEach(b => { const g = items[+b.dataset.og]; b.onclick = () => {
         const it = !g.more && instOf(g.name); if (it) return jaTenho(it);
         sndOk();
         if (g.how === 'winget') return appClick({ id: g.value, name: g.name, src: 'winget' });
+        if (g.how === 'store') return appClick({ id: g.value, name: g.name, src: 'msstore' });
         ST.openWeb('web', g.value);
       }; }));
     }),
     (async () => {
       const cat = ((sData && sData.apps) || (sData.apps = await ST.get('apps')) || []).filter(a => has(a.name));
-      const more = await ST.get('appsearch', t) || [];
-      const all = [...cat, ...more.filter(m => !cat.some(c => nn(c.name) === nn(m.name)))].slice(0, 24);
-      fill('bapps', 'Aplicativos', all, `<div class="sapps small">${all.map((a, i) => `<button class="sapp nav" data-ai="${i}" data-appid="${esc(a.id)}"><div class="saico">${a.icon && a.icon.startsWith('data:') ? `<img src="${a.icon}" alt="">` : `<span>${esc(a.name[0])}</span>`}</div><div class="saname">${esc(a.name)}</div><div class="sastate">${installedApp(a) ? 'Instalado' : 'Instalar'}</div></button>`).join('')}</div>`, el => el.querySelectorAll('[data-ai]').forEach(b => {
+      const more = (await ST.get('appsearch', t) || []).filter(m => has(m.name) || cat.length + 0 < 3);
+      const all = [...cat, ...more.filter(m => !cat.some(c => nn(c.name) === nn(m.name)))].slice(0, 12);
+      fill('bapps', 'Aplicativos', all.map((a, i) => rcard({ img: a.icon && a.icon.startsWith('data:') ? a.icon : '', icon: true, name: a.name, sub: a.src === 'msstore' || /^(msq:|[0-9A-Z]{12}$)/.test(a.id) ? 'Microsoft Store' : 'Instalador oficial', inst: installedApp(a), ctrl: a.pad ? 'sim' : 'mouse' }, `data-ai="${i}"`)).join(''), el => el.querySelectorAll('[data-ai]').forEach(b => {
         const a = all[+b.dataset.ai];
         b.onclick = () => { const it = installedApp(a); if (it) return jaTenho(it); appClick(a); };
-        if (a.icon && !a.icon.startsWith('data:')) ST.icon(a.icon).then(d => { if (d) { const ic = b.querySelector('.saico'); if (ic) ic.innerHTML = `<img src="${d}" alt="">`; } });
+        if (a.icon && !a.icon.startsWith('data:')) ST.icon(a.icon).then(d => { if (d) { a.icon = d; const ic = b.querySelector('.rcimg'); if (ic) ic.innerHTML = `<img src="${d}" alt="">`; } });
       }));
     })()
   ];

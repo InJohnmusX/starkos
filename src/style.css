@@ -386,3 +386,16 @@ body.instore #main{padding-bottom:0}
 #bres h3.frh{margin-top:22px}
 #bres .bgrid.wide{grid-template-columns:repeat(auto-fill,minmax(11vw,1fr))}
 #bres .simg img.fav{object-fit:contain;padding:14% 30%;box-sizing:border-box}
+.rgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.rc{border:0;background:rgba(255,255,255,.05);border-radius:16px;padding:10px 10px 12px;text-align:left;color:#fff;display:flex;flex-direction:column;gap:4px;min-width:0;transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.rc.focus{background:rgba(255,255,255,.12);box-shadow:0 0 0 4px #fff,0 0 24px 6px rgba(120,170,255,.55);transform:scale(1.03)}
+.rcimg{aspect-ratio:460/215;border-radius:11px;overflow:hidden;background:#1b2a55;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.rcimg img{width:100%;height:100%;object-fit:cover;display:block}
+.rcimg.ico img{width:auto;height:62%;object-fit:contain}
+.rcimg span{font-size:34px;font-weight:700;color:#cfe0ff}
+.rcimg.pic .art,.rcimg.pic img{width:100%;height:100%;object-fit:cover}
+.rcname{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rcmeta{font-size:13px;color:#9fb0d8;min-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rcmeta .binst{margin:0}
+.rcctrl{font-size:12.5px;font-weight:600;color:#9fb0d8}
+.rcctrl.ok{color:#7dffa8}.rcctrl.meio{color:#ffd77a}.rcctrl.nao{color:#ff9d9d}
