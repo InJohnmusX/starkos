@@ -57,6 +57,8 @@ public static class StarkHelper {
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern short VkKeyScan(char ch);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -420,7 +422,7 @@ public static class StarkHelper {
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
-    long lastPad = 0, lastInject = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
+    long lastPad = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
     Out("PRONTO");
     ScanPads();
     snapDir = dir; var snapTh = new Thread(SnapLoop); snapTh.IsBackground = true; snapTh.Start();
@@ -571,6 +573,14 @@ public static class StarkHelper {
           bool padActive = btn != 0 || Math.Abs(lx) > 9000 || Math.Abs(ly) > 9000 || Math.Abs(ry) > 9000;
           long nowT = DateTime.UtcNow.Ticks;
           if (padActive) { if (nowT - lastPad > 10000000) Out("PADUSE"); lastPad = nowT; }
+          // a tela do StarkOS está aparecendo, mas o Windows deixou o "foco" em outra janela escondida:
+          // o controle parava de funcionar. Agora o StarkOS pega o foco de volta na hora.
+          if (padActive && !mine && !overlayMode && nowT - lastFix > 8000000) {
+            PT cp0; cp0.x = GetSystemMetrics(0) / 2; cp0.y = GetSystemMetrics(1) / 3;
+            IntPtr top = GetAncestor(WindowFromPoint(cp0), 2); uint tp = 0;
+            if (top != IntPtr.Zero) GetWindowThreadProcessId(top, out tp);
+            if (tp == (uint)pid) { lastFix = nowT; Front(me); Out("FRONT"); }
+          }
 
           // central de controle aberta: o controle anda pelo menu (não importa qual janela está na frente)
           if (overlayMode) {
@@ -986,7 +996,7 @@ ipcMain.handle('overlay:action', (e, a) => overlayAction(a));
 function bringToFront() {
   if (!win) return;
   if (win.isMinimized()) win.restore();
-  win.show(); win.setFullScreen(true); win.focus();
+  win.show(); win.setFullScreen(true); win.focus(); try { win.webContents.focus(); } catch (e) {}
 }
 function goStark() {
   windowsMode = false; setMode('starkos'); sendCmd('home'); bringToFront();
