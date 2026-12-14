@@ -324,16 +324,33 @@ function loadStats(it, live) {
     // painel compacto: jogos mostram tempo, dias e as estrelas; apps mostram só o uso (app não tem conquista)
     const game = it.kind === 'game';
     const html = `<div class="stp">
-      <div class="sti"><span>${game ? 'Tempo jogado' : 'Tempo de uso'}</span><b>${d.time ? fmtT(d.time) : '—'}</b></div>
-      <div class="sti"><span>Última vez</span><b>${last ? quando(last) : '—'}</b></div>
-      ${game ? `<div class="sti"><span>Maior sessão</span><b>${d.best ? fmtT(d.best) : '—'}</b></div>
-      <div class="sti"><span>Dias jogados</span><b>${d.days || 0}</b></div>
-      <div class="sti stc"><span>Estrelas · ${d.unlocked} de ${d.list.length}${d.complete ? ' · completa!' : ''}</span>${constelacao(it.id, d.list, 230, 34)}<em>${got.length ? starSvg(got[0].tier, 16) + ' ' + esc(got[0].name) : esc(tip || 'Nenhuma estrela ainda')}</em></div>` : ''}
+      <button class="sti nav" data-st="1"><span>${game ? 'Tempo jogado' : 'Tempo de uso'}</span><b>${d.time ? fmtT(d.time) : '—'}</b></button>
+      <button class="sti nav" data-st="1"><span>Última vez</span><b>${last ? quando(last) : '—'}</b></button>
+      ${game ? `<button class="sti nav" data-st="1"><span>Maior sessão</span><b>${d.best ? fmtT(d.best) : '—'}</b></button>
+      <button class="sti nav" data-st="1"><span>Dias jogados</span><b>${d.days || 0}</b></button>
+      <button class="sti stc nav" data-st="1"><span>Estrelas · ${d.unlocked} de ${d.list.length}${d.complete ? ' · completa!' : ''}</span>${constelacao(it.id, d.list, 230, 34)}<em>${got.length ? starSvg(got[0].tier, 16) + ' ' + esc(got[0].name) : esc(tip || 'Nenhuma estrela ainda')}</em></button>` : ''}
     </div>`;
-    if (html !== statsHtml || box.hidden) { statsHtml = html; box.innerHTML = html; }
+    if (html !== statsHtml || box.hidden) { statsHtml = html; box.innerHTML = html; box.querySelectorAll('[data-st]').forEach(x => x.onclick = () => statsDetail(it, d, last)); }
     if (live && !box.hidden) return; // atualizado sem piscar (o conteúdo já trocou acima)
     box.hidden = false; box.classList.remove('enter'); void box.offsetWidth; box.classList.add('enter');
   }, live ? 0 : 120);
+}
+// tela grande com todas as estatísticas do jogo ou app
+function statsDetail(it, d, last) {
+  sndOk();
+  const game = it.kind === 'game';
+  const dias = d.days || 0, media = dias ? Math.round(d.time / dias) : 0;
+  const linhas = [
+    (game ? 'Tempo jogado no total: ' : 'Tempo de uso no total: ') + (d.time ? fmtT(d.time) : 'nada ainda'),
+    'Última vez: ' + (last ? new Date(last).toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'nunca'),
+    (game ? 'Maior sessão (sem parar): ' : 'Maior tempo seguido: ') + (d.best ? fmtT(d.best) : '—'),
+    (game ? 'Dias jogados: ' : 'Dias usados: ') + dias,
+    'Média por dia: ' + (media ? fmtT(media) : '—'),
+    'Vezes que abriu: ' + (d.launches || 0)
+  ];
+  if (game) linhas.push('Estrelas: ' + d.unlocked + ' de ' + d.list.length + (d.list.length ? ' (' + Math.round(d.unlocked / d.list.length * 100) + '%)' : '') + (d.complete ? ' · constelação completa!' : ''));
+  window.__bigModal = true;
+  modal(it.name, linhas.join('\n'), [...(game ? [{ label: 'Ver as estrelas', fn: () => { starsGame = it.id; openView('estrelas'); } }] : []), { label: 'Fechar' }]);
 }
 function quando(ts) {
   const d = new Date(ts), hoje = new Date();
@@ -509,6 +526,7 @@ function modal(title, text, buttons, media) {
   mm.innerHTML = !media ? '' : /\.(mp4|webm)(\?|$)/i.test(media) ? `<video src="${esc(media)}" autoplay loop muted playsinline></video>` : `<img src="${esc(media)}" alt="">`;
   mm.hidden = !media;
   const bx = document.querySelector('#modal .box'); bx.classList.remove('pop'); void bx.offsetWidth; bx.classList.add('pop');
+  bx.classList.toggle('big', !!window.__bigModal); window.__bigModal = false;
   $('mTitle').textContent = title;
   $('mText').textContent = text || '';
   $('mText').hidden = !text;
@@ -557,7 +575,7 @@ function menuTile(i) {
   modal(it.name, '', [
     { label: isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
     ...(isRun ? [{ label: running.web || it.kind !== 'game' ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', async () => { await S.closeGame(); setRunning({ game: false }); toast(it.name + ' foi fechado'); }) }] : []),
-    { label: 'Ver estrelas do jogo', fn: () => { starsGame = it.id; openView('estrelas'); } },
+    ...(it.kind === 'game' ? [{ label: 'Ver estrelas do jogo', fn: () => { starsGame = it.id; openView('estrelas'); } }] : []),
     ...(it.id.startsWith('epic:') ? [{ label: 'Ver conquistas na Epic', fn: () => { S.achEpic(); toast('Abra o jogo na biblioteca da Epic pra ver as conquistas'); } }] : []),
     { label: it.fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     { label: 'Remover da tela inicial', danger: true, fn: () => { cfg.pinned.splice(p, 1); if (sel > cfg.pinned.length) sel = cfg.pinned.length; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); toast(it.name + ' saiu da tela inicial'); } },
@@ -1222,12 +1240,20 @@ async function renderStars() {
     return;
   }
   $('starsTitle').textContent = 'Estrelas';
-  const games = Object.entries(a.games).filter(([, g]) => g.total).sort((x, y) => y[1].unlocked - x[1].unlocked);
+  const all = lib ? [...lib.games, ...lib.apps] : [];
+  const isApp = id => FIXED.includes(id) || String(id).startsWith('web:') || (lib && lib.apps.some(x => x.id === id));
+  const games = Object.entries(a.games).filter(([id, g]) => g.total && !isApp(id)).sort((x, y) => y[1].unlocked - x[1].unlocked);
+  // foto do jogo de fundo: a capa larga da Steam cabe inteira no cartão (sem cortar)
+  const capa = id => { const sid = (String(id).match(/^steam:(\d+)/) || [])[1]; const it = all.find(x => x.id === id); const art = it && (it.art2 || it.art); const s2 = sid || (String(art || '').match(/steam\/apps\/(\d+)\//) || [])[1];
+    if (s2) return { src: 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + s2 + '/header.jpg', ico: false };
+    if (art) return { src: art, ico: false };
+    return it && it.icon ? { src: it.icon, ico: true } : null; };
+  const bg = id => { const c = capa(id); return c ? `<img class="ccbg${c.ico ? ' ico' : ''}" src="${esc(c.src)}" alt="" onerror="this.remove()">` : ''; };
   const osU = a.os.filter(x => x.unlocked).length;
   body.innerHTML = `${a.steam ? `<p class="muted">Conectado à Steam como <b>${esc(a.steam.name)}</b></p>` : '<p class="muted">Entre com a Steam no seu perfil pra juntar as conquistas dos jogos da Steam.</p>'}
     <div class="constgrid">
       <button class="cc nav" data-g="starkos">${constelacao('starkos', a.os, 300, 90)}<b>StarkOS</b><span>${osU} de ${a.os.length}</span></button>
-      ${games.map(([id, g]) => `<button class="cc nav${g.complete ? ' done' : ''}" data-g="${esc(id)}">${constelacao(id, Array.from({ length: g.total }, (_, i) => ({ unlocked: i < g.unlocked, tier: 'azul' })), 300, 90)}<b>${esc(g.name)}</b><span>${g.unlocked} de ${g.total}${g.complete ? ' · completa' : ''}</span></button>`).join('')}
+      ${games.map(([id, g]) => `<button class="cc nav${g.complete ? ' done' : ''}" data-g="${esc(id)}">${bg(id)}${constelacao(id, Array.from({ length: g.total }, (_, i) => ({ unlocked: i < g.unlocked, tier: 'azul' })), 300, 90)}<b>${esc(g.name)}</b><span>${g.unlocked} de ${g.total}${g.complete ? ' · completa' : ''}</span></button>`).join('')}
     </div>`;
   body.querySelectorAll('.cc').forEach(b => b.onclick = () => { sndOk(); starsGame = b.dataset.g; renderStars(); });
   setFocus(body.querySelector('.nav'), true);

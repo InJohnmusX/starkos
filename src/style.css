@@ -444,3 +444,17 @@ html.borda1,html.borda2{background:#000}
 .iconbtn.focus{box-shadow:0 0 0 2px #fff,0 0 18px 2px rgba(130,170,255,.65)!important;background:rgba(120,170,255,.22)}
 /* hora maior e com destaque */
 #clock{font-size:26px;font-weight:700;letter-spacing:.5px;margin:0 6px}
+/* estatísticas selecionáveis */
+#stats .sti{background:none;border:0;color:#fff;text-align:left;font:inherit;cursor:pointer;border-radius:12px;transition:background .18s,box-shadow .18s}
+#stats .sti.focus{background:rgba(120,170,255,.22);box-shadow:0 0 0 2px #fff,0 0 16px rgba(130,170,255,.55)}
+#stats .sti:first-child{border-left:0}
+/* cartões das constelações com a foto do jogo de fundo */
+.cc{position:relative;overflow:hidden;aspect-ratio:460/215;justify-content:flex-end}
+.cc>*{position:relative;z-index:1}
+.cc .ccbg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0;opacity:.55}
+.cc .ccbg.ico{object-fit:contain;padding:14% 30%;box-sizing:border-box;opacity:.35}
+.cc::before{content:"";position:absolute;inset:0;z-index:0;background:linear-gradient(180deg,rgba(8,14,36,.15),rgba(8,14,36,.85))}
+.cc .const{height:70px}
+#modal .box.big{width:min(900px,80vw)}
+#modal .box.big #mTitle{font-size:34px}
+#modal .box.big #mText{font-size:22px;line-height:1.75}
