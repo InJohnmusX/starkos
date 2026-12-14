@@ -2203,7 +2203,7 @@ app.whenReady().then(() => {
   if (!gotLock) return;
   log('StarkOS ' + app.getVersion() + ' abrindo');
   applyAuto();
-  setTimeout(autologonFix, 15000);
+  // (o conserto automático do "entrar sem senha" foi tirado: o jeito do próprio Windows é o certo)
 
   exec('reg add HKCU\\Software\\Microsoft\\GameBar /v UseNexusForGameBarEnabled /t REG_DWORD /d 0 /f', { windowsHide: true });
   setMode('starkos');
