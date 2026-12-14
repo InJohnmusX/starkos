@@ -1283,7 +1283,8 @@ function createWin() {
   win.setMenu(null);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   // se adapta a qualquer TV: a tela foi feita pra 1920 de largura; em TVs 4K ou com zoom do Windows diferente, tudo fica no mesmo tamanho
-  const fitZoom = () => { try { const { screen } = require('electron'); const w = screen.getPrimaryDisplay().size.width; const z = Math.max(0.6, Math.min(2.5, w / 1920)); if (win && !win.isDestroyed()) win.webContents.setZoomFactor(z); } catch (e) {} };
+  fitZoomFn = () => fitZoom();
+  const fitZoom = () => { try { const { screen } = require('electron'); const w = screen.getPrimaryDisplay().size.width; const z = Math.max(0.6, Math.min(2.5, w / 1920 * (zoomMult || 1.05))); if (win && !win.isDestroyed()) win.webContents.setZoomFactor(z); } catch (e) {} };
   win.webContents.on('did-finish-load', fitZoom);
   try { require('electron').screen.on('display-metrics-changed', fitZoom); } catch (e) {}
   win.webContents.on('render-process-gone', (e, d) => { log('tela caiu: ' + d.reason); if (d.reason !== 'clean-exit') { problem('A tela do StarkOS fechou do nada (' + d.reason + ')'); try { win.reload(); } catch (er) {} } });
@@ -1784,6 +1785,8 @@ function needsAdmin(exe) {
 // informações do controle (bateria, com fio ou sem fio) pra tela do controle
 let lastBat = '', batWaiters = [];
 ipcMain.handle('pad:info', () => new Promise(r => { batWaiters.push(r); sendCmd('bat|get'); setTimeout(() => { const i = batWaiters.indexOf(r); if (i >= 0) { batWaiters.splice(i, 1); r(lastBat || 'BAT|none'); } }, 2500); }));
+let zoomMult = 1.05, fitZoomFn = null;
+ipcMain.handle('zoom:set', (e, m) => { zoomMult = Math.max(0.8, Math.min(1.4, +m || 1.05)); if (fitZoomFn) fitZoomFn(); });
 const kindById = {};
 ipcMain.handle('launch', async (e, item) => {
   if (item && item.id) kindById[item.id] = item.kind;

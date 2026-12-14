@@ -232,7 +232,9 @@ function renderTiles() {
     const was = oldPos[b.dataset.id]; if (was == null) { b.classList.add('chega'); return; }
     const dx = was - b.getBoundingClientRect().left; if (Math.abs(dx) < 2) return;
     b.style.transition = 'none'; b.style.translate = dx + 'px 0';
-    requestAnimationFrame(() => requestAnimationFrame(() => { b.style.transition = ''; b.classList.add('desliza'); b.style.translate = '0 0'; setTimeout(() => b.classList.remove('desliza'), 700); }));
+    const go = () => { if (b.__flip) return; b.__flip = 1; b.style.transition = ''; b.classList.add('desliza'); b.style.translate = '0 0'; setTimeout(() => { b.classList.remove('desliza'); b.style.translate = ''; }, 700); };
+    if (document.hidden) { b.style.translate = ''; return; }
+    requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 120); // nunca deixa um bloco parado no meio do caminho
   });
   t.querySelectorAll('.tile').forEach(b => {
     const i = +b.dataset.i, x = list[i];
@@ -724,6 +726,7 @@ function setRows(cat) {
       { label: 'Foto ou vídeo do PC', fn: async () => { const r = await S.pickWallpaper(); if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); renderSetPanel(true); } } },
       { label: 'Voltar' }]) },
     ...(cfg.wallpaper ? [{ t: 'Tirar o papel de parede', d: 'Volta pro fundo padrão', v: '', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); renderSetPanel(true); } }] : []),
+    { t: 'Tamanho da tela', d: 'Deixa tudo maior ou menor na TV', v: (cfg.tamanho || 105) + '%', fn: () => { const opts = [95, 100, 105, 110, 115, 120]; cfg.tamanho = opts[(opts.indexOf(cfg.tamanho || 105) + 1) % opts.length]; save(); S.setZoom(cfg.tamanho / 100); renderSetPanel(true); } },
     { t: 'Ajustar à borda da TV', d: 'Se a TV corta as beiradas da imagem, afaste tudo um pouco pra dentro', v: ['Sem borda', 'Borda pequena', 'Borda média'][cfg.borda || 0], fn: () => { cfg.borda = ((cfg.borda || 0) + 1) % 3; save(); applyBorda(); renderSetPanel(true); } }
   ];
   if (cat === 'som') return [
@@ -1607,7 +1610,7 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   const saved = await S.getConfig();
   if (saved) {
     cfg = Object.assign(cfg, saved);
-    applyBorda();
+    applyBorda(); S.setZoom((cfg.tamanho || 105) / 100);
     if (saved.v !== 2) { cfg.v = 2; cfg.migrated = false; cfg.pinned = []; cfg.lastPlayed = {}; }
   }
   if (cfg.liveBg == null) cfg.liveBg = true;
