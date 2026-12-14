@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('stark', {
   achGame: (id, name) => call('ach:game', id, name),
   cleanScan: () => call('clean:scan'),
   report: () => call('report:save'),
+  problem: (what, detail) => call('problem', what, detail),
   ctrlFor: (id, name, art) => call('ctrl:for', id, name, art),
   openDownloads: () => call('report:openDl'),
   cleanRun: (recycle) => call('clean:run', recycle),

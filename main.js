@@ -12,8 +12,9 @@ function log(msg) {
 }
 process.on('uncaughtException', err => {
   log('ERRO: ' + (err && err.stack || err));
-  try { dialog.showErrorBox('StarkOS - erro', String(err && err.stack || err)); } catch (e) {}
+  try { problem('Erro interno do StarkOS', err && err.stack || err); } catch (e) {}
 });
+process.on('unhandledRejection', err => { log('ERRO (promessa): ' + (err && err.stack || err)); try { problem('Erro interno do StarkOS', err && err.stack || err); } catch (e) {} });
 
 let autoUpdater = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
@@ -791,7 +792,7 @@ function startHelperNormal(ps1, hwnd, token) {
     });
     helper.stderr.on('data', d => log('ajudante: ' + d.toString().slice(0, 300)));
     helper.on('exit', code => {
-      log('ajudante saiu: ' + code); helper = null;
+      log('ajudante saiu: ' + code); helper = null; if (!quitting && code !== 0) problem('O ajudante do controle fechou do nada (código ' + code + ')');
       if (!quitting) setTimeout(() => { if (!quitting && win) startHelper(); }, 3000);
     });
   } catch (e) { log('ajudante não iniciou: ' + e); }
@@ -840,7 +841,7 @@ function onHelper(line) {
   if (!line) return;
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
-  if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); return; }
+  if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); return; }
   if (line === 'PRONTO') log('ajudante pronto');
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') showOverlay();
@@ -1222,7 +1223,8 @@ function createWin() {
   });
   win.setMenu(null);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
-  win.webContents.on('render-process-gone', (e, d) => log('tela caiu: ' + d.reason));
+  win.webContents.on('render-process-gone', (e, d) => { log('tela caiu: ' + d.reason); if (d.reason !== 'clean-exit') { problem('A tela do StarkOS fechou do nada (' + d.reason + ')'); try { win.reload(); } catch (er) {} } });
+  win.webContents.on('unresponsive', () => problem('A tela do StarkOS travou'));
   win.on('closed', () => { win = null; });
 }
 
@@ -2749,7 +2751,7 @@ async function runAdminWinget(d, wargs) {
       if (d.stopped === 'pause') { d.state = 'pausado'; d.stopped = null; }
       else if (d.stopped === 'cancel') downloads.delete(d.id);
       else if (code === 0 || code === -1978335189) dlDone(d);
-      else { d.state = 'erro'; d.msg = 'A instalação não terminou (código ' + code + ')'; }
+      else { d.state = 'erro'; d.msg = 'A instalação não terminou (código ' + code + ')';  problem('A instalação de ' + d.name + ' deu erro', d.msg); }
       dlSave(); dlSend(); runQueue();
     }
   }, 1000);
@@ -2788,7 +2790,7 @@ function runLocalWinget(d, wargs) {
     if (d.stopped === 'pause') { d.state = 'pausado'; d.stopped = null; }
     else if (d.stopped === 'cancel') downloads.delete(d.id);
     else if (code === 0 || code === -1978335189) dlDone(d); // -1978335189 = já estava instalado
-    else { d.state = 'erro'; d.msg = d.msg || 'A instalação não terminou (código ' + code + ')'; }
+    else { d.state = 'erro'; d.msg = d.msg || 'A instalação não terminou (código ' + code + ')';  problem('A instalação de ' + d.name + ' deu erro', d.msg); }
     dlSave(); dlSend(); runQueue();
   });
 }
@@ -2924,7 +2926,8 @@ ipcMain.handle('ctrl:for', async (e, id, name, art) => {
   ctrlCache[k] = r; return r;
 });
 // relatório de problemas: o registro do StarkOS + informações do PC (sem senhas e sem nada pessoal)
-ipcMain.handle('report:save', async () => {
+ipcMain.handle('report:save', () => makeReport('pedido pelo usuário', app.getPath('downloads')));
+async function makeReport(reason, folder) {
   try {
     let reg = ''; try { reg = fs.readFileSync(path.join(app.getPath('userData'), 'registro.txt'), 'utf8'); } catch (e) {}
     reg = reg.split(/\r?\n/).slice(-3000).join('\n');
@@ -2933,6 +2936,8 @@ ipcMain.handle('report:save', async () => {
     const g = gameInfo();
     const info = [
       'StarkOS ' + app.getVersion() + ' · relatório de ' + new Date().toLocaleString('pt-BR'),
+      'Motivo: ' + reason,
+      'Últimos problemas percebidos: ' + (readJson(path.join(ud(), 'problemas.json'), []).slice(-10).map(x => x.when + ' ' + x.what).join(' | ') || 'nenhum'),
       'Windows: ' + os.release() + ' · ' + os.arch() + ' · memória ' + Math.round(os.totalmem() / 1073741824) + ' GB · processador ' + ((os.cpus()[0] || {}).model || '?'),
       'Tela: ' + (() => { try { const d = require('electron').screen.getPrimaryDisplay(); return d.size.width + 'x' + d.size.height + ' zoom ' + d.scaleFactor; } catch (e) { return '?'; } })(),
       'Permissão de administrador: ' + ((await adminReady()) ? 'sim' : 'não') + ' · ajudante: ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado'),
@@ -2941,11 +2946,30 @@ ipcMain.handle('report:save', async () => {
       '', '----- registro -----', reg
     ].join('\n');
     const name = 'StarkOS-relatorio-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.txt';
-    fs.writeFileSync(path.join(app.getPath('downloads'), name), info, 'utf8');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, name), info, 'utf8');
     log('relatório salvo: ' + name);
     return { name };
   } catch (e) { log('relatório: ' + e); return null; }
-});
+}
+// ===== Perceber problemas sozinho: salva o relatório e avisa na tela =====
+const lastProblem = {}; let lastProblemNotice = 0;
+async function problem(what, detail) {
+  try {
+    const sig = String(what).slice(0, 80), now = Date.now();
+    log('PROBLEMA: ' + what + (detail ? ' · ' + String(detail).slice(0, 500) : ''));
+    if (quitting || (lastProblem[sig] && now - lastProblem[sig] < 10 * 60000)) return; // o mesmo problema só uma vez a cada 10 min
+    lastProblem[sig] = now;
+    const f = path.join(ud(), 'problemas.json'), list = readJson(f, []);
+    list.push({ when: new Date().toLocaleString('pt-BR'), what: sig }); writeJson(f, list.slice(-30));
+    const folder = path.join(app.getPath('downloads'), 'StarkOS-relatorios');
+    const r = await makeReport(what, folder);
+    // guarda só os 10 relatórios mais novos
+    try { fs.readdirSync(folder).filter(x => x.startsWith('StarkOS-relatorio')).sort().reverse().slice(10).forEach(x => fs.unlinkSync(path.join(folder, x))); } catch (e) {}
+    if (r && now - lastProblemNotice > 2 * 60000) { lastProblemNotice = now; notice('Algo deu errado', what + '. O relatório já foi salvo em Downloads > StarkOS-relatorios: é só me mandar.'); }
+  } catch (e) {}
+}
+ipcMain.handle('problem', (e, what, detail) => problem(String(what || 'Erro na tela do StarkOS'), detail));
 ipcMain.handle('report:openDl', async () => {
   const exe = path.join(process.env.windir || 'C:' + String.fromCharCode(92) + 'Windows', 'explorer.exe');
   if (!(await explorerRunning())) { spawn(exe, [], { detached: true, stdio: 'ignore' }).unref(); for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 2000)); }

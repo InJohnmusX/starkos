@@ -1,3 +1,6 @@
+// erros da tela do StarkOS: o próprio StarkOS percebe e salva o relatório
+window.addEventListener('error', e => { try { window.stark.problem('Erro na tela do StarkOS', (e.message || '') + ' ' + (e.filename || '') + ':' + (e.lineno || '')); } catch (er) {} });
+window.addEventListener('unhandledrejection', e => { try { window.stark.problem('Erro na tela do StarkOS', String(e.reason && e.reason.stack || e.reason)); } catch (er) {} });
 // ===================== StarkOS - tela inicial =====================
 const $ = id => document.getElementById(id);
 const S = window.stark;
@@ -439,7 +442,7 @@ async function launch(it) {
   pinFront(it);
   requestAnimationFrame(() => { renderTiles(); save(); });
   const err = await go;
-  if (err) { hideLoading(); toast('Não deu pra abrir ' + it.name); }
+  if (err) { hideLoading(); toast('Não deu pra abrir ' + it.name); S.problem('Não deu pra abrir ' + it.name, err); }
 }
 // Cartãozinho que mostra o jogo ou app abrindo, ao vivo
 let ld = null;
@@ -457,7 +460,7 @@ function showLoading(it) {
     $('ldBar').style.width = pc + '%'; $('ldPct').textContent = pc + '%';
     $('ldState').textContent = t < 2500 ? 'Iniciando...' : pc < 60 ? 'Carregando...' : 'Quase lá...';
     // nunca fica preso: app que não apareceu em até 25 s (jogo: 2 min) some do cartão com um aviso
-    if (t > (ld.game ? 120000 : Math.max(25000, ld.est * 2.5))) { const n = ld.it.name; hideLoading(); return toast(n + ' está demorando pra abrir. Se ele aparecer, é só usar normalmente'); }
+    if (t > (ld.game ? 120000 : Math.max(25000, ld.est * 2.5))) { const n = ld.it.name; hideLoading(); S.problem(n + ' demorou demais pra abrir'); return toast(n + ' está demorando pra abrir. Se ele aparecer, é só usar normalmente'); }
     ld.raf = setTimeout(tick, 200);
   };
   tick();
