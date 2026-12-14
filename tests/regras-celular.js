@@ -22,6 +22,9 @@ const regras = [
   ['Trocar de app: tela própria com os apps usados', () => /function abreTrocar/.test(js) && /queryAndAggregateUsageStats/.test(java)],
   ['Controle do PC: acha o PC, pede o código e manda os botões', () => /STARKOS\?/.test(java) && /PEDIR\|x/.test(js) && /'PIN\|' \+ v/.test(js) && /manda\('k\|' \+ k\)/.test(js)],
   ['Loja e Controle do PC ficam no começo da fileira', () => /return \[LOJA, PC, \.\.\.l\];/.test(js)],
+  ['Barra do StarkOS: voltar, S (início) e trocar de app do StarkOS em todos os apps', () => /GLOBAL_ACTION_BACK/.test(java + R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /br\.com\.starkos\.TROCAR/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /BIND_ACCESSIBILITY_SERVICE/.test(man)],
+  ['Barra do StarkOS: não lê a tela (só aperta os botões)', () => /canRetrieveWindowContent="false"/.test(R('app/src/main/res/xml/barra.xml'))],
+  ['Barra do StarkOS: some quando o celular está deitado e em jogos', () => /ORIENTATION_LANDSCAPE/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /CATEGORY_GAME/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
   ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js)],
 ];
 let falhas = 0;

@@ -15,7 +15,7 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.addInitScript(apps => {
     window.__abertos = []; window.__acoes = []; window.__apps0 = JSON.stringify(apps);
     window.Stark = { apps: () => JSON.stringify(apps), abrir: p => (__abertos.push(p), true), desinstalar: p => __acoes.push('desinst:' + p), info: p => __acoes.push('info:' + p),
-      ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => false, virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
+      ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => window.__padrao || false, barraLigada: () => false, ligarBarra: () => __acoes.push('barra'), virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
       temUso: () => true, pedirUso: () => 0, usados: () => JSON.stringify([{ p: 'com.spotify.music', t: Date.now() - 120000 }, { p: 'com.whatsapp', t: Date.now() - 3600000 }]),
       procurarPCs: () => setTimeout(() => pcsAchados([{ ip: '192.168.0.10', nome: 'PC-JOAO', porta: 47800 }]), 50), conectarPC: (ip, po, l) => { __acoes.push('conectar:' + l); setTimeout(() => pcDiz(l.startsWith('PEDIR') ? 'PIN' : l === 'PIN|1234' ? 'OK|tk1|PC-JOAO' : 'NAO'), 50); },
       pcEnviar: l => __acoes.push('pc:' + l), pcSair: () => 0, vibrar: () => 0 };
@@ -78,10 +78,20 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-desinstalou.png' });
   check('Desinstalou: animação e o app sai da tela inicial', await pg.evaluate(() => document.getElementById('anim').className.includes('saiu') && !document.querySelector('#fila .bloco[data-p="com.novo.jogo"]')));
   await pg.waitForTimeout(2600);
+  // barra do StarkOS
+  await pg.evaluate(() => { window.__padrao = true; aoVoltar(); }); await pg.waitForTimeout(200);
+  check('Barra do StarkOS: aviso pra ativar aparece', await pg.evaluate(() => !document.getElementById('barraAviso').hidden));
+  await pg.tap('#btnBarra'); await pg.waitForTimeout(300);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-barra.png' });
+  await pg.tap('.op[data-o="ligar"]'); await pg.waitForTimeout(200);
+  check('Barra do StarkOS: Ativar abre a tela do Android', await pg.evaluate(() => __acoes.includes('barra')));
   // trocar de app
   await pg.tap('#btnTrocar'); await pg.waitForTimeout(400);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar.png' });
   check('Trocar de app mostra os apps usados', await pg.evaluate(() => document.querySelectorAll('#cartas .carta').length === 2));
+  await pg.evaluate(() => abreTrocar()); await pg.waitForTimeout(200);
+  check('Botão de trocar de app da barra: aperta de novo e fecha', await pg.evaluate(() => document.getElementById('trocar').hidden));
+  await pg.evaluate(() => abreTrocar()); await pg.waitForTimeout(200);
   await pg.evaluate(() => voltar()); await pg.waitForTimeout(300);
   // controle do PC
   await pg.evaluate(() => abrir('__pc__')); await pg.waitForTimeout(400);

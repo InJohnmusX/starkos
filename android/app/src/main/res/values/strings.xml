@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="barra_nome">Barra do StarkOS</string>
+  <string name="barra_desc">Troca os botões de baixo do celular (voltar, início e trocar de app) pelos botões do StarkOS. O StarkOS só aperta esses botões: ele não lê nada do que aparece na sua tela.</string>
+</resources>

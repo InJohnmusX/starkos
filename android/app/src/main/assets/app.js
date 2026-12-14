@@ -220,6 +220,7 @@ $('btnAjustes').onclick = () => {
   vibra(); som('ok');
   folha(`<div class="cab"><div><b>Ajustes</b><small>StarkOS no celular · versão ${esc(VER)}</small></div></div>
     ${novaVersao ? `<button class="op" data-o="atualizar">Atualizar o StarkOS <small>versão ${esc(novaVersao.v)}</small></button>` : '<button class="op" data-o="procurar">Procurar atualização</button>'}
+    <button class="op" data-o="barra">Barra do StarkOS <small>${S.barraLigada() ? 'ligada' : 'desligada'}</small></button>
     <button class="op" data-o="inicio">Tela inicial padrão <small>${S.ehPadrao() ? 'StarkOS' : 'outra'}</small></button>
     <button class="op" data-o="wifi">Wi-Fi</button>
     <button class="op" data-o="bt">Bluetooth</button>
@@ -233,9 +234,19 @@ $('btnAjustes').onclick = () => {
     else if (o === 'papelStark') S.escolherPapel();
     else if (o === 'semPapel') { S.tirarPapel(); papelMudou(); }
     else if (o === 'inicio') S.virarPadrao();
+    else if (o === 'barra') explicaBarra();
     else S.ajustes(o);
   });
 };
+// barra de botões do StarkOS (voltar, S, trocar de app) no lugar da do Android
+function explicaBarra() {
+  folha(`<div class="cab"><div><b>Barra do StarkOS</b><small>Botões de baixo com o visual do StarkOS, em todos os apps</small></div></div>
+    <p style="margin:0 6px 14px;color:#dbe4ff;line-height:1.5;font-size:15px">Na tela que vai abrir, toque em <b>"Barra do StarkOS"</b> e ligue. O Android vai avisar sobre "Acessibilidade": o StarkOS só usa isso pra apertar voltar, início e trocar de app. Ele não lê nada da sua tela.<br><br>Depois: o <b>S</b> volta pro StarkOS, os <b>cartões</b> abrem a tela de trocar de app do StarkOS (segurando, abre a do Android).</p>
+    <button class="op" data-o="ligar">Ativar agora</button>
+    ${S.barraLigada() ? '' : '<button class="op" data-o="nao">Agora não</button>'}
+    <button class="op" data-o="x">Fechar</button>`, o => { if (o === 'ligar') S.ligarBarra(); if (o === 'nao') { guarda('barraNao', true); status(); } });
+}
+$('btnBarra').onclick = () => { som('ok'); explicaBarra(); };
 $('btnPadrao').onclick = () => { som('ok'); S.virarPadrao(); };
 
 // atualização: mesma ideia do PC (procura no GitHub e baixa)
@@ -265,6 +276,7 @@ function status() {
   $('net').innerHTML = SVG[s.net] || SVG.wifi;
   $('bat').innerHTML = s.bat >= 0 ? `<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="4.5" y="9" width="${Math.max(1, 13 * s.bat / 100)}" height="6" rx="1" fill="currentColor" stroke="none"/></svg>${s.bat}%${s.carga ? ' ⚡' : ''}` : '';
   $('padrao').hidden = S.ehPadrao();
+  $('barraAviso').hidden = !S.ehPadrao() || (S.barraLigada ? S.barraLigada() : true) || le('barraNao', false);
 }
 
 // voltar do celular: fecha o que estiver aberto; na tela inicial não sai
@@ -325,7 +337,9 @@ window.papelMudou = () => {
 // trocar de app: cartões grandes dos apps usados por último
 $('btnTrocar').onclick = abreTrocar;
 function abreTrocar() {
-  vibra(); som('ok'); $('trocar').hidden = false;
+  if (!$('trocar').hidden && abreTrocar.ja) { abreTrocar.ja = false; return fechaTrocar(); }
+  fechaFolha(); $('busca').hidden = true; fechaAbrir();
+  abreTrocar.ja = true; vibra(); som('ok'); $('trocar').hidden = false;
   const tem = S.temUso();
   $('semUso').hidden = tem; $('cartas').hidden = !tem;
   if (!tem) return;
@@ -337,7 +351,7 @@ function abreTrocar() {
   const realca = () => { const c = cs.getBoundingClientRect(), mx = c.left + c.width / 2; cs.querySelectorAll('.carta').forEach(k => { const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - mx) / c.width; k.style.transform = `scale(${1 - Math.min(.14, d * .3)})`; }); };
   cs.onscroll = realca; realca();
 }
-function fechaTrocar() { if ($('trocar').hidden) return; som('voltar'); $('trocar').hidden = true; }
+function fechaTrocar() { abreTrocar.ja = false; if ($('trocar').hidden) return; som('voltar'); $('trocar').hidden = true; }
 $('tFechar').onclick = fechaTrocar;
 $('btnUso').onclick = () => S.pedirUso();
 $('cartas').addEventListener('click', e => { const b = e.target.closest('.carta'); if (!b) return; $('trocar').hidden = true; abrir(b.dataset.p, b.querySelector('img')); });
@@ -423,5 +437,6 @@ const passo = (n, f) => { try { f(); } catch (e) { erroTela(n + ': ' + (e && e.m
 passo('apps', carregaApps); passo('início', desenhaInicio); passo('relógio', relogio); passo('status', status); passo('papel', papelMudou);
 setInterval(() => passo('relógio', relogio), 10000); setInterval(() => passo('status', status), 30000);
 setTimeout(() => $('boot').classList.add('fora'), 700);
+if (location.hash === '#trocar') setTimeout(() => passo('trocar', abreTrocar), 750);
 try { const ue = S.ultimoErro && S.ultimoErro(); if (ue) setTimeout(() => aviso('O StarkOS fechou sozinho da última vez. Se acontecer de novo, mande um print desta mensagem: ' + ue.split('\n').slice(0, 2).join(' ').slice(0, 160), 12000), 1500); } catch (e) {}
 if (Date.now() - le('ultimaProcura', 0) > 6 * 3600e3) { guarda('ultimaProcura', Date.now()); setTimeout(() => procuraAtualizacao(false), 4000); }

@@ -34,9 +34,9 @@ main{position:relative;height:calc(100% - 112px - env(safe-area-inset-top));over
 .vista::-webkit-scrollbar{display:none}
 .vista.on{opacity:1;pointer-events:auto;transform:none}
 
-#padrao{margin:8px 16px 0;padding:12px 14px;border-radius:16px;background:rgba(61,107,255,.25);display:flex;align-items:center;gap:12px;font-size:14px}
-#padrao span{flex:1}
-#padrao button{height:34px;padding:0 16px;border-radius:17px;background:#fff;color:#0a1530;font-weight:700}
+#padrao,.faixa{margin:8px 16px 0;padding:12px 14px;border-radius:16px;background:rgba(61,107,255,.25);display:flex;align-items:center;gap:12px;font-size:14px}
+#padrao span,.faixa span{flex:1}
+#padrao button,.faixa button{height:34px;padding:0 16px;border-radius:17px;background:#fff;color:#0a1530;font-weight:700}
 
 /* destaque do app escolhido (como o jogo grande no PS5) */
 #heroi{display:flex;flex-direction:column;align-items:center;text-align:center;padding:28px 24px 8px;min-height:300px}
