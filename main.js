@@ -195,8 +195,8 @@ public static class StarkHelper {
     g = cls == "UnityWndClass" || cls == "UnrealWindow" || cls == "WINDOWSCLIENT" || cls == "GLFW30" || cls == "LWJGL" || cls.StartsWith("Valve001") || cls == "SDL_app" && !PName(pid).StartsWith("steam");
     if (!g) {
       try {
-        string p = Process.GetProcessById((int)pid).MainModule.FileName.ToLower();
-        g = p.Contains("\\steamapps\\common\\") || p.Contains("\\epic games\\") && !p.Contains("launcher") || p.Contains("\\riot games\\") || p.Contains("\\xboxgames\\") || p.Contains("\\roblox\\versions\\") && p.Contains("robloxplayer") || p.Contains("\\games\\") || p.Contains("\\ea games\\") || p.Contains("\\ubisoft game launcher\\games\\");
+        string p = Process.GetProcessById((int)pid).MainModule.FileName.ToLower().Replace((char)92, '/');
+        g = p.Contains("/steamapps/common/") || p.Contains("/epic games/") && !p.Contains("launcher") || p.Contains("/riot games/") || p.Contains("/xboxgames/") || p.Contains("/roblox/versions/") && p.Contains("robloxplayer") || p.Contains("/games/") || p.Contains("/ea games/") || p.Contains("/ubisoft game launcher/games/");
       } catch {}
     }
     gameCache[pid] = g; return g;
@@ -1606,15 +1606,16 @@ setInterval(async () => {
     const base = Math.max(m.done, lg ? lg.done : 0);
     if (!d.base || base > d.base.done || (lg && lg.line !== d.base.line)) d.base = { done: base, net: nb, line: lg && lg.line };
     let done = base;
-    const paused = (m.flags & 512) && !(m.flags & 1024) ? true : (m.flags & 1024) ? false : !!(lg && lg.paused);
+    // números da Steam: 4 instalado, 2 precisa atualizar, 256 atualizando, 512 pausado, 1024 começou, 1048576 baixando
+    const paused = (m.flags & 512) ? true : (m.flags & (256 | 1048576)) ? false : !!(lg && lg.paused);
     if (paused) d.state = 'pausado';
     else { if (nb != null && d.base.net != null) done = Math.min(total || Infinity, d.base.done + Math.max(0, nb - d.base.net)); if (d.state === 'pausado') d.state = 'baixando'; }
     if (now - (d.logT || 0) > 60000) { d.logT = now; log(`steam ${d.appid}: flags ${m.flags} manifest ${m.done}/${m.total} log ${lg ? lg.done + '/' + lg.total : '-'} mostrando ${Math.round(done)}`); }
     if (d.lastT) d.speed = Math.max(0, (done - d.done) / ((now - d.lastT) / 1000));
     d.lastT = now; d.done = done; d.total = total;
     d.percent = total ? Math.min(100, Math.floor(done / total * 100)) : 0;
-    if ((m.flags & 4) && !(m.flags & 2) && !(m.flags & 1024) && (!total || done >= total)) { dlDone(d); continue; }
-    if (d.state !== 'pausado') d.state = (m.flags & 1024) || total ? 'baixando' : 'aguardando';
+    if ((m.flags & 4) && !(m.flags & (2 | 256 | 512 | 1024 | 1048576 | 2097152 | 4194304))) { dlDone(d); continue; }
+    if (d.state !== 'pausado') d.state = (m.flags & (256 | 1024 | 1048576)) || total ? 'baixando' : 'aguardando';
     changed = true;
   }
   } catch (e) {}
