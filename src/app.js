@@ -86,6 +86,7 @@ async function startLive() {
     const id = await ST.liveSource();
     if (id && running.game) {
       liveStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } } });
+      liveHwnd = running.hwnd;
       const v = $('live'); v.srcObject = liveStream; v.hidden = false; v.play().catch(() => {});
       liveStream.getVideoTracks()[0].onended = () => { stopLive(); };
       document.body.classList.add('islive');
@@ -99,8 +100,20 @@ function stopLive() {
   const v = $('live'); v.srcObject = null; v.hidden = true;
   document.body.classList.remove('islive');
 }
-// se a imagem do jogo cair (janela do jogo mudou, etc.), volta sozinha
-setInterval(() => { if (running.game && !liveStream) startLive(); }, 3000);
+// se a imagem do jogo cair ou ficar toda preta (o jogo recarregou, trocou de janela...), volta sozinha
+let liveHwnd = null, liveBlack = 0;
+setInterval(() => {
+  if (running.game && !liveStream) return startLive();
+  const v = $('live');
+  if (!liveStream || !document.hasFocus() || !v.videoWidth) { liveBlack = 0; return; }
+  try {
+    const c = setInterval.cv || (setInterval.cv = document.createElement('canvas')); c.width = 32; c.height = 18;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, 32, 18);
+    const d = x.getImageData(0, 0, 32, 18).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i], d[i + 1], d[i + 2]);
+    liveBlack = m < 12 ? liveBlack + 1 : 0;
+    if (liveBlack >= 2) { liveBlack = 0; stopLive(); startLive(); }
+  } catch (e) {}
+}, 3000);
 window.addEventListener('focus', () => { const v = $('live'); if (liveStream) v.play().catch(() => {}); else startLive(); });
 
 let steamUser = null, profs = null;
@@ -593,7 +606,7 @@ function setRunning(info) {
   musicKey = null; updateMusic();
   renderTiles();
   if (!running.game) stopLive();
-  else if (!was || !liveStream) { stopLive(); startLive(); }
+  else if (!was || !liveStream || info.hwnd !== liveHwnd) { stopLive(); startLive(); }
 }
 S.onOverlay(info => menuJogo(info));
 S.onRunning(info => setRunning(info));

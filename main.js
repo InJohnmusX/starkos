@@ -45,7 +45,8 @@ Add-Type -TypeDefinition @'
 using System; using System.IO; using System.Text; using System.Threading; using System.Diagnostics; using System.Collections.Generic; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
 public static class StarkHelper {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string n);
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -234,18 +235,20 @@ public static class StarkHelper {
     IntPtr t0 = FindWindow("Shell_TrayWnd", null);
     if (!first && show == taskbarShown && (t0 == IntPtr.Zero || IsWindowVisible(t0) == show)) return;
     first = false; taskbarShown = show;
-    foreach (var c in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" }) { IntPtr t = FindWindow(c, null); if (t != IntPtr.Zero) ShowWindow(t, show ? 5 : 0); }
+    foreach (var c in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" }) { IntPtr t = FindWindow(c, null); if (t != IntPtr.Zero) ShowWindowAsync(t, show ? 5 : 0); }
     FullWorkArea(!show);
     if (show) ShowCursor();
   }
+  // nada aqui espera uma janela travada responder (senão o StarkOS travava junto)
   static void Front(IntPtr h) {
+    if (h == IntPtr.Zero || IsHungAppWindow(h)) return;
     IntPtr fg = GetForegroundWindow(); uint fpid; uint ft = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out fpid), me = GetCurrentThreadId();
-    bool att = ft != 0 && ft != me && AttachThreadInput(me, ft, true);
+    bool att = ft != 0 && ft != me && !IsHungAppWindow(fg) && AttachThreadInput(me, ft, true);
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
-    if (IsIconic(h)) ShowWindow(h, 9);
-    ShowWindow(h, 5); BringWindowToTop(h);
-    SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
-    SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+    if (IsIconic(h)) ShowWindowAsync(h, 9);
+    ShowWindowAsync(h, 5);
+    SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040 | 0x4000);
+    SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040 | 0x4000);
     SetForegroundWindow(h);
     if (att) AttachThreadInput(me, ft, false);
   }
@@ -267,8 +270,8 @@ public static class StarkHelper {
       MONINFO mi = new MONINFO(); mi.size = Marshal.SizeOf(typeof(MONINFO));
       GetMonitorInfo(MonitorFromWindow(h, 2), ref mi);
       SetWindowLong(h, -16, st & ~(CAP | FRAME | MAXB | MINB | SYS));
-      SetWindowPos(h, IntPtr.Zero, mi.mon.l, mi.mon.t, mi.mon.r - mi.mon.l, mi.mon.b - mi.mon.t, 0x0020 | 0x0040 | 0x0004);
-    } else ShowWindow(h, 3);
+      SetWindowPos(h, IntPtr.Zero, mi.mon.l, mi.mon.t, mi.mon.r - mi.mon.l, mi.mon.b - mi.mon.t, 0x0020 | 0x0040 | 0x0004 | 0x4000);
+    } else ShowWindowAsync(h, 3);
   }
   static void KillTree(uint pid) {
     try { var p = new ProcessStartInfo("taskkill", "/PID " + pid + " /T /F"); p.CreateNoWindow = true; p.UseShellExecute = false; Process.Start(p); } catch {}
@@ -392,14 +395,11 @@ public static class StarkHelper {
             string cmd = ""; try { cmd = File.ReadAllText(cf).Trim(); File.Delete(cf); } catch { continue; }
             if (cmd == "home" || cmd == "homemin") {
               // tela inicial com o jogo aberto: o jogo vai pra trás (ou minimiza se ele insistir em ficar na frente)
-              IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindow(f0, 6);
-              if (game != IntPtr.Zero && IsWindow(game)) {
-                if (cmd == "homemin") ShowWindow(game, 6);
-                else { SetWindowPos(game, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); SetWindowPos(game, new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }
-              }
+              IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6);
+              if (game != IntPtr.Zero && IsWindow(game)) { SetWindowPos(game, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); SetWindowPos(game, new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); }
               Front(me);
             }
-            else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindow(f0, 6); Front(me); }
+            else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6); Front(me); }
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
             else if (cmd == "overlay|off") overlayMode = false;
@@ -432,7 +432,13 @@ public static class StarkHelper {
             else if (cmd == "close" && game != IntPtr.Zero) {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
-              ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(2000); if (gp != 0 && Alive(gp) && PName(gp) != "explorer") KillTree(gp); });
+              string gn = PName(gp);
+              ThreadPool.QueueUserWorkItem(_ => {
+                Thread.Sleep(2000);
+                if (gp != 0 && Alive(gp) && gn != "explorer") KillTree(gp);
+                // fecha também as outras partes do mesmo jogo que ficaram abertas (som, recarregamento...)
+                if (gn != "" && gn != "explorer" && !gn.StartsWith("steam") && gn != "starkos") foreach (var p in Process.GetProcessesByName(gn)) { try { p.Kill(); } catch {} }
+              });
               game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Front(me);
             }
           }
@@ -453,7 +459,7 @@ public static class StarkHelper {
                 if (pend != null && DateTime.UtcNow < pendUntil) lastPendSeen = DateTime.UtcNow;
                 if (!done.Contains(fg.ToInt64()) && SteamBig(fg) && !(pend != null && DateTime.UtcNow < pendUntil) && (DateTime.UtcNow - lastPendSeen).TotalSeconds > 20) {
                   // a Steam abriu sozinha por cima: manda ela pra barra e volta pra tela certa
-                  done.Add(fg.ToInt64()); ShowWindow(fg, 6);
+                  done.Add(fg.ToInt64()); ShowWindowAsync(fg, 6);
                   if (game != IntPtr.Zero && IsWindow(game)) Front(game); else { Front(me); Out("FRONT"); }
                   Thread.Sleep(15); tick++; continue;
                 }
@@ -465,8 +471,8 @@ public static class StarkHelper {
                     RECT r0; GetWindowRect(fg, out r0);
                     int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
                     if ((GetWindowLong(fg, -16) & 0x00C00000) == 0x00C00000 && (r0.r - r0.l) > sw / 2 && (r0.b - r0.t) > sh / 2) {
-                      if (IsZoomed(fg)) ShowWindow(fg, 9);
-                      ShowWindow(fg, 3);
+                      if (IsZoomed(fg)) ShowWindowAsync(fg, 9);
+                      ShowWindowAsync(fg, 3);
                     }
                   }
                 }
@@ -625,7 +631,7 @@ function onHelper(line) {
 function gameInfo() {
   const web = appWin && !appWin.isDestroyed();
   if (web && (lastActive === 'web' || !helperGame)) return { game: true, web: true, title: appWin.__name, id: 'web:' + appWin.__key };
-  return helperGame ? { game: true, title: helperGame.name || helperGame.title, id: helperGame.id } : { game: false };
+  return helperGame ? { game: true, title: helperGame.name || helperGame.title, id: helperGame.id, hwnd: helperGame.hwnd } : { game: false };
 }
 function sendRunning() { win && win.webContents.send('running', gameInfo()); }
 
@@ -917,7 +923,7 @@ function bringToFront() {
 function goStark() {
   windowsMode = false; setMode('starkos'); sendCmd('home'); bringToFront();
   // se o jogo não deixou a tela inicial aparecer, minimiza ele
-  setTimeout(() => { if (win && !win.isFocused() && !(overlay && overlay.isVisible())) { sendCmd('homemin'); setTimeout(bringToFront, 300); } }, 1200);
+  setTimeout(() => { if (win && !win.isFocused() && !(overlay && overlay.isVisible())) { sendCmd('home'); bringToFront(); } }, 1200);
 }
 
 // Batimento: só deixa a barra escondida enquanto a tela do StarkOS estiver respondendo
