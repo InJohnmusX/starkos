@@ -155,7 +155,7 @@ function steamLogin() {
       'openid.ns': 'http://specs.openid.net/auth/2.0', 'openid.mode': 'checkid_setup', 'openid.return_to': RETURN, 'openid.realm': 'https://starkos.app',
       'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select', 'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select'
     });
-    const w = new BrowserWindow({ fullscreen: true, frame: false, backgroundColor: '#171a21', webPreferences: { partition: 'persist:starkweb' } });
+    const w = new BrowserWindow({ fullscreen: true, frame: false, backgroundColor: '#171a21', webPreferences: { partition: C.partition() } });
     w.setMenu(null);
     let done = false;
     const finish = r => { if (done) return; done = true; C.sendCmd('mousemode|off'); try { w.destroy(); } catch (e) {} C.front(); resolve(r); };
@@ -221,7 +221,7 @@ function summary() {
 }
 
 // ---------- perfil e amigos (usando a conta da Steam que o jogador conectou) ----------
-const web = () => session.fromPartition('persist:starkweb');
+const web = () => session.fromPartition(C.partition());
 async function getText(url) {
   try { const r = await web().fetch(url, { headers: { 'Accept-Language': 'pt-BR' } }); return await r.text(); }
   catch (e) { try { return await (await net.fetch(url)).text(); } catch (er) { return ''; } }
@@ -267,6 +267,7 @@ async function friend(id) {
   };
 }
 
+function reload() { file = path.join(C.ud(), 'estrelas.json'); load(); }
 function init(ctx) {
   C = ctx; file = path.join(ctx.ud(), 'estrelas.json'); load(); checkAll();
   ipcMain.handle('ach:get', () => summary());
@@ -287,4 +288,4 @@ function init(ctx) {
   if (S.steam) setTimeout(refreshProfile, 8000);
 }
 
-module.exports = { init, tick, launched, event, refreshProfile };
+module.exports = { init, reload, tick, launched, event, refreshProfile };

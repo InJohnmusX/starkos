@@ -21,7 +21,13 @@ try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
 let win, tray;
 let windowsMode = false;   // true = usuário escolheu "Ir para o Windows"
 const ud = () => app.getPath('userData');
-const cfgFile = () => path.join(ud(), 'config.json');
+// ---------- vários perfis: cada um tem a sua tela inicial, estrelas, tempo de jogo e conta da Steam ----------
+const profFile = () => path.join(ud(), 'perfis.json');
+let profs = null;
+function loadProfs() { profs = readJson(profFile(), null) || { active: 'principal', list: [{ id: 'principal', name: 'João', color: '#3d6bff' }] }; return profs; }
+function pdir() { if (!profs) loadProfs(); if (profs.active === 'principal') return ud(); const d = path.join(ud(), 'perfis', profs.active); fs.mkdirSync(d, { recursive: true }); return d; }
+const partition = () => 'persist:starkweb' + (profs && profs.active !== 'principal' ? '-' + profs.active : '');
+const cfgFile = () => path.join(pdir(), 'config.json');
 const iconFile = () => path.join(ud(), 'atalhos.json');
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
 const writeJson = (f, o) => { try { fs.writeFileSync(f, JSON.stringify(o)); } catch (e) {} };
@@ -137,6 +143,28 @@ public static class StarkHelper {
     return n;
   }
   static volatile int psBat = -1;
+  [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+  [StructLayout(LayoutKind.Sequential)] class MEMSTAT { public uint len = 64; public uint load; public ulong total, avail, tp, ap, tv, av, ex; }
+  [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] MEMSTAT m);
+  static void Perf() {
+    ThreadPool.QueueUserWorkItem(_ => {
+      try {
+        long i1, k1, u1, i2, k2, u2; GetSystemTimes(out i1, out k1, out u1);
+        var gpus = new List<PerformanceCounter>();
+        try {
+          var cat = new PerformanceCounterCategory("GPU Engine");
+          foreach (var n in cat.GetInstanceNames()) if (n.Contains("engtype_3D")) { var c = new PerformanceCounter("GPU Engine", "Utilization Percentage", n); c.NextValue(); gpus.Add(c); }
+        } catch {}
+        Thread.Sleep(800);
+        GetSystemTimes(out i2, out k2, out u2);
+        long tot = (k2 - k1) + (u2 - u1), idle = i2 - i1;
+        int cpu = tot > 0 ? (int)Math.Round(100.0 * (tot - idle) / tot) : 0;
+        var m = new MEMSTAT(); GlobalMemoryStatusEx(m);
+        double g = 0; foreach (var c in gpus) { try { g += c.NextValue(); } catch {} c.Dispose(); }
+        Out("PERF|" + cpu + "|" + m.load + "|" + (gpus.Count > 0 ? ((int)Math.Min(100, Math.Round(g))).ToString() : "-") + "|" + Math.Round(m.total / 1073741824.0));
+      } catch {}
+    });
+  }
   [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessMgr2 { int N1(); int N2(); [PreserveSig] int GetSessionEnumerator(out ISessEnum e); }
   [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessEnum { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, out ISessCtl2 s); }
   [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessCtl2 { int C1(); int C2(); int C3(); int C4(); int C5(); int C6(); int C7(); int C8(); int C9(); int C10(); int C11(); [PreserveSig] int GetProcessId(out uint pid); }
@@ -356,6 +384,8 @@ public static class StarkHelper {
               Out(r);
             }
             else if (cmd == "sleepscreen") { ShowCursor(); PostMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); }
+            else if (cmd == "perf|get") Perf();
+            else if (cmd == "killbg") { foreach (var n in BG) foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } }
             else if (cmd == "gamemute|on") MuteGame(gamePid, true);
             else if (cmd == "gamemute|off") MuteGame(0, false);
             else if (cmd == "mousemode|on") forceMouse = true;
@@ -530,7 +560,7 @@ function onHelper(line) {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
     else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
   }
-  else if (line.startsWith('VOL|') || line.startsWith('BAT|')) { if (overlay && overlay.isVisible()) overlay.webContents.send('status', line); }
+  else if (line.startsWith('VOL|') || line.startsWith('BAT|') || line.startsWith('PERF|')) { if (overlay && overlay.isVisible()) overlay.webContents.send('status', line); }
   else if (line.startsWith('CLOSED|')) { sendRunning(); notice('Apps fechados', line.slice(7) + ' janela(s) fechada(s)'); }
   else if (line.startsWith('GAME|')) {
     const [, pid, hwnd, ...rest] = line.split('|'); const title = rest.join('|');
@@ -696,8 +726,27 @@ ipcMain.handle('shots:save', (e, url, bytes) => {
 });
 ipcMain.handle('shots:delete', (e, url) => { try { fs.unlinkSync(require('url').fileURLToPath(url)); } catch (er) {} return true; });
 
+ipcMain.handle('prof:list', () => loadProfs());
+ipcMain.handle('prof:create', (e, name, color) => { loadProfs(); const p = { id: 'p' + Date.now(), name: String(name).slice(0, 24) || 'Jogador', color: color || '#7b3fe4' }; profs.list.push(p); writeJson(profFile(), profs); return profs; });
+ipcMain.handle('prof:rename', (e, id, name) => { loadProfs(); const p = profs.list.find(x => x.id === id); if (p) p.name = String(name).slice(0, 24); writeJson(profFile(), profs); return profs; });
+ipcMain.handle('prof:delete', (e, id) => {
+  loadProfs(); if (id === 'principal' || id === profs.active) return profs;
+  profs.list = profs.list.filter(x => x.id !== id); writeJson(profFile(), profs);
+  try { fs.rmSync(path.join(ud(), 'perfis', id), { recursive: true, force: true }); } catch (er) {}
+  return profs;
+});
+ipcMain.handle('prof:switch', (e, id) => {
+  loadProfs(); if (!profs.list.some(x => x.id === id) || id === profs.active) return false;
+  profs.active = id; writeJson(profFile(), profs);
+  playtime = readJson(playFile(), {});
+  estrelas.reload();
+  if (appWin && !appWin.isDestroyed()) appWin.destroy();
+  win.webContents.reload();
+  return true;
+});
+
 // ---------- tempo jogado ----------
-const playFile = () => path.join(ud(), 'tempo.json');
+const playFile = () => path.join(pdir(), 'tempo.json');
 let playtime = {};
 setInterval(() => {
   const g = gameInfo();
@@ -744,18 +793,27 @@ function createOverlay() {
   overlay.loadFile(path.join(__dirname, 'src', 'overlay.html'));
   overlay.on('closed', () => { overlay = null; });
 }
-let overlayFromGame = false;
+let overlayFromGame = false, perfT = null;
+// modo desempenho máximo: energia no máximo e fecha o que pesa em segundo plano
+let perfMode = false, oldScheme = null;
+function setPerfMode(on) {
+  perfMode = on;
+  if (on) exec('powercfg /getactivescheme', { windowsHide: true }, (e, so) => { oldScheme = (String(so).match(/([0-9a-f-]{36})/i) || [])[1] || null; exec('powercfg /setactive SCHEME_MIN', { windowsHide: true }); sendCmd('killbg'); });
+  else exec('powercfg /setactive ' + (oldScheme || 'SCHEME_BALANCED'), { windowsHide: true });
+  notice(on ? 'Desempenho máximo ligado' : 'Desempenho normal', on ? 'Energia no máximo e apps pesados fechados' : 'Plano de energia normal de volta');
+}
 async function centerInfo() {
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+  return { ...g, perfMode, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
 }
 async function showOverlay() {
   if (!overlay) createOverlay();
   overlayFromGame = !(win && win.isFocused());
   overlay.webContents.send('overlay-info', await centerInfo());
   overlay.show(); overlay.focus();
-  sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get');
+  sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
+  clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
 }
 function hideOverlay() { if (overlay) overlay.hide(); sendCmd('overlay|off'); }
@@ -769,6 +827,7 @@ function overlayAction(a) {
   if (a === 'bt') { shell.openExternal('ms-settings:bluetooth'); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { if (overlayFromGame) sendCmd('resume'); setTimeout(showKbd, 300); return; }
+  if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); return; }
   if (a === 'rec') { toggleRec(); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'downloads') { goStark(); win && win.webContents.send('open-view', 'downloads'); return; }
   const g = gameInfo();
@@ -1273,6 +1332,9 @@ const TV_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like G
 const WEBAPPS = {
   youtube: { name: 'YouTube', url: 'https://www.youtube.com/tv', ua: TV_UA, keys: true },
   steamstore: { name: 'Loja da Steam', url: 'https://store.steampowered.com/', mouse: true },
+  xcloud: { name: 'Xbox Cloud Gaming', url: 'https://www.xbox.com/pt-BR/play', ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' },
+  gfn: { name: 'GeForce NOW', url: 'https://play.geforcenow.com/', ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
+  luna: { name: 'Amazon Luna', url: 'https://luna.amazon.com/', ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
   twitch: { name: 'Twitch', url: 'https://www.twitch.tv/', mouse: true },
   plutotv: { name: 'Pluto TV', url: 'https://pluto.tv/br/live-tv', mouse: true },
   ytmusic: { name: 'YouTube Music', url: 'https://music.youtube.com/', mouse: true },
@@ -1287,7 +1349,7 @@ function openWebApp(key, url) {
   }
   appWin = new BrowserWindow({
     fullscreen: true, frame: false, backgroundColor: '#000000', show: true,
-    webPreferences: { preload: path.join(__dirname, 'webapp-preload.js'), partition: 'persist:starkweb', backgroundThrottling: false }
+    webPreferences: { preload: path.join(__dirname, 'webapp-preload.js'), partition: partition(), backgroundThrottling: false }
   });
   appWin.__key = key; appWin.__name = def.name; appWin.__keys = !!def.keys;
   appWin.setMenu(null);
@@ -1690,7 +1752,7 @@ app.whenReady().then(() => {
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
   playtime = readJson(playFile(), {});
-  estrelas.init({ ud, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
+  estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);
   createWin();
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });

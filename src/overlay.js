@@ -40,6 +40,7 @@ function showVol(v, muted) { $('vVal').textContent = muted ? 'Mudo' : v + '%'; $
 function act(a) {
   if (busy) return;
   if (a === 'vol') { beep(700, 1300, 0.18); return S.overlayAction('mute'); }
+  if (a === 'perf') { beep(700, 1300, 0.18); return; }
   if (a === 'bat' || a === 'wifi') { beep(700, 1300, 0.18); return S.overlayAction('bat'); }
   if (a === 'close' && !$('bClose').dataset.sure) { $('bClose').dataset.sure = 1; $('bClose').textContent = (info.web ? 'Fechar o app' : 'Fechar o jogo') + '? Aperte de novo'; beep(500, 800, 0.16); return; }
   if (a === 'closeall' && !$('cAll').dataset.sure) { $('cAll').dataset.sure = 1; $('aSub').textContent = 'Tem certeza? Aperte de novo'; beep(500, 800, 0.16); return; }
@@ -70,7 +71,9 @@ function hints(ps) {
 }
 const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 S.onOverlayInfo(d => {
+  if (d === null) { info.perfMode = !info.perfMode; $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal'; return; }
   info = d || {};
+  $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal';
   $('game').hidden = !info.game;
   $('title').textContent = info.title || '';
   $('played').textContent = info.played ? 'Tempo jogado: ' + fmtT(info.played) : '';
@@ -92,6 +95,11 @@ S.onOverlayInfo(d => {
 });
 S.onStatus(line => {
   const p = line.split('|');
+  if (p[0] === 'PERF') {
+    $('pVal').textContent = `CPU ${p[1]}% · RAM ${p[2]}%` + (p[3] !== '-' ? ` · Vídeo ${p[3]}%` : '');
+    $('pSub').textContent = `Memória total: ${p[4]} GB`;
+    [['pb1', p[1]], ['pb2', p[2]], ['pb3', p[3] === '-' ? 0 : p[3]]].forEach(([id, v]) => $(id).style.setProperty('--p', v + '%'));
+  }
   if (p[0] === 'VOL') { vol = +p[1]; showVol(vol, p[2] === '1'); }
   if (p[0] === 'BAT') {
     if (p[1] === 'xbox') {

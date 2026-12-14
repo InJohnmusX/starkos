@@ -13,6 +13,12 @@ const TVAPPS = [
   { id: 'web:ytmusic', name: 'YouTube Music', kind: 'app', launch: { type: 'webapp', value: 'ytmusic' }, iconUrl: 'https://www.google.com/s2/favicons?domain=music.youtube.com&sz=256' },
   { id: 'web:kick', name: 'Kick', kind: 'app', launch: { type: 'webapp', value: 'kick' }, iconUrl: 'https://www.google.com/s2/favicons?domain=kick.com&sz=256' }
 ];
+const CLOUD = [
+  { id: 'web:xcloud', name: 'Xbox Cloud Gaming', kind: 'app', launch: { type: 'webapp', value: 'xcloud' }, iconUrl: 'https://www.google.com/s2/favicons?domain=xbox.com&sz=256' },
+  { id: 'web:gfn', name: 'GeForce NOW', kind: 'app', launch: { type: 'webapp', value: 'gfn' }, iconUrl: 'https://www.google.com/s2/favicons?domain=nvidia.com&sz=256' },
+  { id: 'web:luna', name: 'Amazon Luna', kind: 'app', launch: { type: 'webapp', value: 'luna' }, iconUrl: 'https://www.google.com/s2/favicons?domain=luna.amazon.com&sz=256' }
+];
+TVAPPS.push(...CLOUD);
 const YOUTUBE = { id: 'web:youtube', name: 'YouTube', kind: 'app', launch: { type: 'webapp', value: 'youtube' }, iconUrl: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=256' };
 
 let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true };
@@ -60,10 +66,11 @@ setInterval(tick, 5000); tick();
 
 // ===================== Papel de parede e jogo ao vivo =====================
 function applyWallpaper() {
-  const w = $('wall'); w.innerHTML = '';
+  const w = $('wall'); w.innerHTML = ''; cancelAnimationFrame(animRaf);
   const wp = cfg.wallpaper;
   document.body.classList.toggle('haswall', !!wp);
   if (!wp) return;
+  if (wp.anim) return startAnim(wp.anim);
   if (wp.video) {
     const v = document.createElement('video');
     v.src = wp.url; v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
@@ -96,11 +103,13 @@ function stopLive() {
 setInterval(() => { if (running.game && !liveStream) startLive(); }, 3000);
 window.addEventListener('focus', () => { const v = $('live'); if (liveStream) v.play().catch(() => {}); else startLive(); });
 
-let steamUser = null;
+let steamUser = null, profs = null;
+const curProf = () => profs ? profs.list.find(p => p.id === profs.active) || profs.list[0] : { name: 'João', color: '#3d6bff' };
 async function refreshSteamUser() { try { steamUser = (await S.achGet()).steam; } catch (e) {} cfg.photo = steamUser && steamUser.avatar || null; applyPhoto(); }
 function applyPhoto() {
   const a = $('avatar'), u = steamUser && steamUser.avatar;
-  a.innerHTML = !u ? esc(((steamUser && steamUser.name) || 'J')[0].toUpperCase()) : /\.(mp4|webm)(\?|$)/i.test(u) ? `<video src="${esc(u)}" autoplay loop muted playsinline></video>` : `<img src="${esc(u)}" alt="">`;
+  a.style.background = u ? '' : curProf().color;
+  a.innerHTML = !u ? esc((curProf().name || 'J')[0].toUpperCase()) : /\.(mp4|webm)(\?|$)/i.test(u) ? `<video src="${esc(u)}" autoplay loop muted playsinline></video>` : `<img src="${esc(u)}" alt="">`;
 }
 
 // ===================== Ícones (cheios no bloco) =====================
@@ -314,8 +323,9 @@ function openView(v) {
   $('viewGrid').hidden = !(v === 'apps' || v === 'biblioteca');
   $('viewDownloads').hidden = v !== 'downloads';
   $('viewShots').hidden = v !== 'capturas';
+  $('viewSearch').hidden = v !== 'busca';
   $('viewStars').hidden = v !== 'estrelas';
-  const shown = { amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
+  const shown = { busca: 'viewSearch', amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
   if (shown) { const el = $(shown); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
   $('viewStore').hidden = v !== 'store';
   document.body.classList.toggle('instore', v === 'store');
@@ -324,6 +334,7 @@ function openView(v) {
   else if (v === 'store') { if (window.storeEnter) storeEnter(); }
   else if (v === 'capturas') renderShots();
   else if (v === 'estrelas') renderStars();
+  else if (v === 'busca') renderSearchView();
   else if (v === 'amigos') { friendId = null; $('frBody').innerHTML = ''; renderFriends(); }
   else { renderGrid(); setFocus($('grid').querySelector('.card') || $('btnRescan'), true); }
   renderHints();
@@ -486,10 +497,11 @@ async function menuAjustes() {
     { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
     { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
     { label: 'Música na tela inicial: ' + (cfg.music === false ? 'Não' : 'Sim'), keep: true, fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); menuAjustes(); } },
-    { label: 'Papel de parede', fn: async () => {
-      const r = await S.pickWallpaper();
-      if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); }
-    } }
+    { label: 'Papel de parede', fn: () => setTimeout(() => modal('Papel de parede', '', [
+      ...Object.entries(ANIMS).map(([k, n]) => ({ label: 'Animado: ' + n, fn: () => { cfg.wallpaper = { anim: k }; save(); applyWallpaper(); toast('Papel de parede: ' + n); } })),
+      { label: 'Foto ou vídeo do PC', fn: async () => { const r = await S.pickWallpaper(); if (r) { cfg.wallpaper = r; save(); applyWallpaper(); toast('Papel de parede trocado'); } } },
+      { label: 'Voltar' }
+    ]), 0) }
   ];
   if (cfg.wallpaper) btns.push({ label: 'Tirar o papel de parede', fn: async () => { await S.clearWallpaper(); cfg.wallpaper = null; save(); applyWallpaper(); } });
   if ((cfg.hidden || []).length) btns.push({ label: 'Mostrar apps e jogos escondidos', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); } });
@@ -509,11 +521,12 @@ async function menuAjustes() {
 async function menuPerfil() {
   const a = await S.achGet(), L = a.level;
   steamUser = a.steam;
-  modal(a.steam ? a.steam.name : 'Perfil', `Nível ${L.level} · ${L.name} · ${L.points} pontos`, [
+  modal(curProf().name + (a.steam ? ' · ' + a.steam.name : ''), `Nível ${L.level} · ${L.name} · ${L.points} pontos`, [
     ...(a.steam && a.steam.avatar ? [{ label: 'Ver foto em tela cheia', fn: () => { shots = [a.steam.avatar]; openShot(0); } }] : []),
     a.steam ? { label: 'Mudar foto de perfil (na Steam)', fn: () => { S.editAvatar(); toast('Troque a foto na página da Steam e feche quando terminar'); } }
       : { label: 'Entrar com a Steam', fn: async () => { toast('Entre na sua conta na página da Steam'); const r = await S.steamLogin(); toast(r ? 'Conectado como ' + r.name : 'Não deu pra entrar na Steam'); refreshSteamUser(); } },
     { label: 'Minhas estrelas', fn: () => { starsGame = null; openView('estrelas'); } },
+    { label: 'Trocar de perfil', fn: () => setTimeout(menuPerfis, 0) },
     ...(a.steam ? [{ label: 'Sair da Steam', danger: true, fn: async () => { await S.steamLogout(); toast('Saiu da Steam'); refreshSteamUser(); } }] : []),
     { label: 'Voltar' }
   ], a.steam && a.steam.avatar);
@@ -544,6 +557,114 @@ S.onRunning(info => setRunning(info));
 let libBusy = false;
 S.onLibChanged(async () => { if (libBusy) return; libBusy = true; await scan(false); libBusy = false; });
 S.onOpenView(v => { if (modalOpen) closeModal(true); openView(v); });
+
+// ===================== Teclado na tela (dentro do StarkOS) =====================
+const KB_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKLÇ', 'ZXCVBNM'];
+function buildKb(box, onKey) {
+  box.innerHTML = KB_ROWS.map(r => `<div>${[...r].map(c => `<button class="key nav" data-k="${c}">${c}</button>`).join('')}</div>`).join('') +
+    `<div><button class="key wide nav" data-k=" ">Espaço</button><button class="key wide nav" data-k="del">Apagar</button><button class="key wide go nav" data-k="ok">OK</button></div>`;
+  box.querySelectorAll('.key').forEach(b => b.onclick = () => { sndMove(); onKey(b.dataset.k); });
+}
+let askResolve = null, askVal = '';
+function askText(title, initial) {
+  return new Promise(res => {
+    askResolve = res; askVal = initial || '';
+    $('askT').textContent = title; $('askQ').textContent = askVal;
+    buildKb($('askKb'), k => {
+      if (k === 'ok') return closeAsk(askVal.trim() || null);
+      askVal = k === 'del' ? askVal.slice(0, -1) : (askVal + (askVal ? k.toLowerCase() : k)).slice(0, 24);
+      $('askQ').textContent = askVal;
+    });
+    $('ask').hidden = false; modalOpen = true;
+    setFocus($('askKb').querySelector('[data-k="Q"]'), true);
+  });
+}
+function closeAsk(v) { $('ask').hidden = true; modalOpen = false; const r = askResolve; askResolve = null; restoreFocus(); if (r) r(v); }
+
+// ===================== Busca geral =====================
+let bq = '', bT = null, friendsCache = null;
+function renderSearchView() {
+  $('bq').textContent = bq;
+  buildKb($('bkb'), k => {
+    if (k === 'ok') return doBusca(true);
+    bq = k === 'del' ? bq.slice(0, -1) : (bq + k.toLowerCase());
+    $('bq').textContent = bq;
+    clearTimeout(bT); bT = setTimeout(() => doBusca(false), 450);
+  });
+  setFocus($('bkb').querySelector('[data-k="Q"]'), true);
+  if (bq) doBusca(false);
+}
+async function doBusca(withStore) {
+  const t = bq.trim().toLowerCase(), box = $('bres');
+  if (!t) { box.innerHTML = '<p class="muted">Procure jogos, apps, amigos e a loja.</p>'; return; }
+  const has = x => String(x).toLowerCase().includes(t);
+  const games = lib ? lib.games.filter(g => has(g.name)).slice(0, 12) : [];
+  const apps = lib ? lib.apps.filter(a => has(a.name)).slice(0, 12) : [];
+  if (steamUser && !friendsCache) { const r = await S.friends(); friendsCache = r ? r.list : []; }
+  const frs = (friendsCache || []).filter(f => has(f.name)).slice(0, 8);
+  const sec = (title, html) => html ? `<h3 class="frh">${title}</h3>${html}` : '';
+  const cardsOf = (l, tp) => l.length ? `<div class="bgrid">${l.map((a, i) => `<button class="card nav" data-bt="${tp}" data-bi="${i}"><div class="pic">${picHtml(a)}</div><span>${esc(a.name)}</span></button>`).join('')}</div>` : '';
+  box.innerHTML = sec('Seus jogos', cardsOf(games, 'g')) + sec('Apps', cardsOf(apps, 'a')) +
+    sec('Amigos', frs.length ? `<div class="frgrid">${frs.map(f => `<button class="fr nav ${f.state}" data-fid="${f.id}"><img src="${esc(f.avatar)}" alt=""><div><b>${esc(f.name)}</b><span>${f.state === 'jogando' ? 'Jogando ' + esc(f.text) : esc(f.text || f.state)}</span></div></button>`).join('')}</div>` : '') +
+    `<div id="bstore">${withStore || t.length >= 3 ? '<p class="muted">Procurando na Stark Store...</p>' : ''}</div>`;
+  box.querySelectorAll('[data-bt]').forEach(b => { const l = b.dataset.bt === 'g' ? games : apps, it = l[+b.dataset.bi]; paintBg(b.querySelector('.pic'), it); b.onclick = () => launch(it); });
+  box.querySelectorAll('[data-fid]').forEach(b => b.onclick = () => { openView('amigos'); friendId = b.dataset.fid; renderFriend(friendId); });
+  if (withStore || t.length >= 3) {
+    const r = await ST.get('search', { term: t, start: 0 });
+    const el = $('bstore'); if (!el || bq.trim().toLowerCase() !== t) return;
+    const items = r && r.items ? r.items.slice(0, 8) : [];
+    el.innerHTML = items.length ? `<h3 class="frh">Stark Store</h3><div class="bgrid wide">${items.map(g => `<button class="scard nav" data-gid="${esc(g.id)}"><div class="simg"><img src="${esc(g.img)}" alt=""></div><div class="sname">${esc(g.name)}</div></button>`).join('')}</div>` : '';
+    el.querySelectorAll('[data-gid]').forEach(b => b.onclick = () => { openView('store'); setTimeout(() => go('game', b.dataset.gid), 400); });
+  }
+}
+
+// ===================== Papéis de parede animados =====================
+const ANIMS = { espaco: 'Espaço', chuva: 'Chuva', aurora: 'Aurora', cidade: 'Cidade à noite' };
+let animRaf = null;
+function startAnim(kind) {
+  const cv = document.createElement('canvas'); $('wall').appendChild(cv);
+  const x = cv.getContext('2d'); let W, H;
+  const size = () => { W = cv.width = innerWidth; H = cv.height = innerHeight; };
+  size(); addEventListener('resize', size);
+  const R = n => Math.random() * n;
+  const stars = Array.from({ length: 260 }, () => ({ x: R(1), y: R(1), r: R(1.6) + 0.3, p: R(6) }));
+  const drops = Array.from({ length: 380 }, () => ({ x: R(1), y: R(1), l: R(18) + 10, v: R(0.012) + 0.012 }));
+  const build = Array.from({ length: 40 }, (_, i) => ({ x: i / 40, w: 1 / 40 + R(0.02), h: R(0.35) + 0.12 }));
+  const wins = build.flatMap(b => Array.from({ length: 14 }, () => ({ b, x: R(1), y: R(1), on: Math.random() < 0.4 })));
+  let shoot = null, t = 0;
+  const draw = () => {
+    t += 1;
+    if (!document.hasFocus()) { animRaf = requestAnimationFrame(draw); return; }
+    if (kind === 'espaco') {
+      const g = x.createRadialGradient(W * 0.3, H * 0.3, 0, W * 0.5, H * 0.5, W * 0.8); g.addColorStop(0, '#18265a'); g.addColorStop(1, '#03050f'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      for (const s of stars) { const a = 0.5 + 0.5 * Math.sin(t / 40 + s.p); x.fillStyle = `rgba(220,230,255,${a})`; x.beginPath(); x.arc(((s.x + t * 0.00002) % 1) * W, s.y * H, s.r, 0, 7); x.fill(); }
+      if (!shoot && Math.random() < 0.004) shoot = { x: R(W), y: R(H * 0.4), k: 0 };
+      if (shoot) { shoot.k += 1; const sx = shoot.x + shoot.k * 14, sy = shoot.y + shoot.k * 6; const gr = x.createLinearGradient(sx - 120, sy - 50, sx, sy); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,.9)'); x.strokeStyle = gr; x.lineWidth = 2; x.beginPath(); x.moveTo(sx - 120, sy - 50); x.lineTo(sx, sy); x.stroke(); if (shoot.k > 40) shoot = null; }
+    } else if (kind === 'chuva') {
+      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1a33'); g.addColorStop(1, '#050a14'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      x.strokeStyle = 'rgba(160,190,255,.35)'; x.lineWidth = 1.2; x.beginPath();
+      for (const d of drops) { d.y += d.v; if (d.y > 1) { d.y = -0.05; d.x = R(1); } x.moveTo(d.x * W, d.y * H); x.lineTo(d.x * W - 3, d.y * H + d.l); }
+      x.stroke();
+    } else if (kind === 'aurora') {
+      x.fillStyle = '#030a16'; x.fillRect(0, 0, W, H);
+      for (let k = 0; k < 3; k++) {
+        const g = x.createLinearGradient(0, 0, 0, H); const c = ['54,255,170', '120,90,255', '40,180,255'][k];
+        g.addColorStop(0, `rgba(${c},0)`); g.addColorStop(0.45, `rgba(${c},.28)`); g.addColorStop(1, `rgba(${c},0)`);
+        x.fillStyle = g; x.beginPath(); x.moveTo(0, H);
+        for (let i = 0; i <= 40; i++) { const px = i / 40 * W; x.lineTo(px, H * 0.35 + Math.sin(i / 5 + t / (90 + k * 30) + k) * H * 0.12); }
+        x.lineTo(W, H); x.fill();
+      }
+      for (const s of stars.slice(0, 120)) { x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(s.x * W, s.y * H * 0.5, 1.2, 1.2); }
+    } else {
+      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#120a2e'); g.addColorStop(0.7, '#3a1a4f'); g.addColorStop(1, '#ff7a59'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      for (const b of build) { x.fillStyle = '#0a0716'; x.fillRect(b.x * W, H * (1 - b.h), b.w * W + 2, H * b.h); }
+      if (t % 30 === 0) for (const w of wins) if (Math.random() < 0.02) w.on = !w.on;
+      for (const w of wins) if (w.on) { x.fillStyle = 'rgba(255,214,120,.85)'; x.fillRect((w.b.x + w.x * w.b.w * 0.8) * W, H * (1 - w.b.h + w.y * w.b.h * 0.9), 4, 6); }
+    }
+    animRaf = requestAnimationFrame(draw);
+  };
+  draw();
+}
 
 // ===================== Música de fundo =====================
 // Com um jogo aberto: a música do jogo (o som do jogo fica mudo). Sem jogo: a música do jogo selecionado.
@@ -605,7 +726,7 @@ function updateMusic() {
     let url = null;
     if (it) {
       if (!(it.id in steamMusicCache)) {
-        const list = it.id.startsWith('steam:') ? await ST.steamMusic(it.id.slice(6)) : await ST.findMusic(it.name);
+        const list = it.id.startsWith('steam:') ? await S.steamMusic(it.id.slice(6)) : await S.findMusic(it.name);
         steamMusicCache[it.id] = list && list.length ? list[Math.floor(Math.random() * list.length)] : null;
       }
       url = steamMusicCache[it.id];
@@ -621,11 +742,21 @@ window.addEventListener('blur', stopMusic);
 window.addEventListener('focus', () => { musicKey = null; updateMusic(); });
 
 // ===================== Tela de boas-vindas =====================
-let welcomeOn = false;
+let welcomeOn = false, wSel = 0;
+function pickProfile() {
+  const p = profs.list[wSel];
+  if (p && p.id !== profs.active) { S.profSwitch(p.id); return; }
+  showWelcome.close();
+}
 async function showWelcome() {
   const w = $('welcome'); welcomeOn = true;
   const h = new Date().getHours();
-  const name = steamUser && steamUser.name ? steamUser.name : 'João';
+  profs = await S.profList();
+  const name = curProf().name;
+  wSel = Math.max(0, profs.list.findIndex(p => p.id === profs.active));
+  $('wProfs').innerHTML = profs.list.length > 1 ? profs.list.map((p, i) => `<button class="wp${i === wSel ? ' on' : ''}" data-i="${i}"><span style="background:${p.color}">${esc(p.name[0].toUpperCase())}</span>${esc(p.name)}</button>`).join('') : '';
+  $('wProfs').querySelectorAll('.wp').forEach(b => b.onclick = () => { wSel = +b.dataset.i; pickProfile(); });
+  $('wGo').textContent = profs.list.length > 1 ? 'Escolha o seu perfil: ◀ ▶ e A' : 'Aperte A (ou ✕) pra começar';
   $('wHi').textContent = (h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', ' + name;
   const tickW = () => { const d = new Date(); $('wClock').textContent = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); const ds = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); $('wDate').textContent = ds[0].toUpperCase() + ds.slice(1); };
   tickW(); const ti = setInterval(tickW, 1000);
@@ -639,7 +770,23 @@ async function showWelcome() {
   beep([392, 523, 659, 784], 0.6, 0.12, 'triangle');
   const close = () => { if (!welcomeOn) return; welcomeOn = false; clearInterval(ti); w.classList.add('out'); setTimeout(() => { w.hidden = true; w.classList.remove('in', 'out'); }, 600); updateMusic(); };
   showWelcome.close = close;
-  setTimeout(close, 9000);
+  if (profs.list.length < 2) setTimeout(close, 9000);
+}
+
+// ===================== Perfis =====================
+const PCOLORS = ['#3d6bff', '#7b3fe4', '#d6336c', '#1f8a5b', '#e09b1a', '#0b8f9a'];
+async function menuPerfis() {
+  profs = await S.profList();
+  modal('Perfis', 'Cada perfil tem a sua tela inicial, estrelas, tempo de jogo e conta da Steam.', [
+    ...profs.list.map(p => ({ label: (p.id === profs.active ? '● ' : '') + p.name, fn: () => { if (p.id !== profs.active) { toast('Trocando pra ' + p.name + '...'); S.profSwitch(p.id); } } })),
+    { label: '+ Novo perfil', fn: async () => { const n = await askText('Nome do novo perfil'); if (n) { profs = await S.profCreate(n, PCOLORS[profs.list.length % PCOLORS.length]); toast('Perfil ' + n + ' criado'); } } },
+    { label: 'Mudar o nome deste perfil', fn: async () => { const n = await askText('Novo nome', curProf().name); if (n) { profs = await S.profRename(profs.active, n); applyPhoto(); toast('Nome trocado'); } } },
+    ...(profs.list.length > 1 ? [{ label: 'Apagar um perfil', danger: true, fn: () => setTimeout(() => modal('Apagar qual?', 'Apaga a tela inicial, as estrelas e o tempo de jogo dele.', [
+      ...profs.list.filter(p => p.id !== 'principal' && p.id !== profs.active).map(p => ({ label: p.name, danger: true, fn: () => confirmar('Apagar ' + p.name + '?', async () => { profs = await S.profDelete(p.id); toast('Perfil apagado'); }) })),
+      { label: 'Voltar' }
+    ]), 0) }] : []),
+    { label: 'Voltar' }
+  ]);
 }
 
 // ===================== Amigos (Steam) =====================
@@ -907,10 +1054,10 @@ function setFocus(el, silent) {
   if (i != null && focused.classList.contains('tile') && +i !== sel) { if (silent) sel = +i; select(+i, true); }
   else if (!silent) sndMove();
 }
-function navRoot() { return !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : $('main'); }
+function navRoot() { return !$('ask').hidden ? $('ask') : !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : $('main'); }
 function navCandidates() { return [...navRoot().querySelectorAll('.nav')].filter(e => e.offsetParent !== null && !e.disabled); }
 function move(dir) {
-  if (welcomeOn) return;
+  if (welcomeOn) return press(dir);
   const list = navCandidates();
   if (!focused || !list.includes(focused)) return setFocus(list[0]);
   const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
@@ -947,7 +1094,12 @@ function optionsFor(el) {
   return false;
 }
 function press(btn) {
-  if (welcomeOn) { sndOk(); return showWelcome.close(); }
+  if (welcomeOn) {
+    if ((btn === 'left' || btn === 'right') && profs && profs.list.length > 1) { wSel = (wSel + (btn === 'right' ? 1 : profs.list.length - 1)) % profs.list.length; $('wProfs').querySelectorAll('.wp').forEach((b, i) => b.classList.toggle('on', i === wSel)); sndMove(); return; }
+    if (btn === 'up' || btn === 'down') return;
+    sndOk(); return profs && profs.list.length > 1 ? pickProfile() : showWelcome.close();
+  }
+  if (!$('ask').hidden && btn === 'b') { sndBack(); return closeAsk(null); }
   if (ed) return edKey(btn);
   if (shotIdx >= 0) {
     if (btn === 'b') { sndBack(); return closeShot(); }
@@ -974,7 +1126,7 @@ function press(btn) {
   }
   if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
     const order = ['jogos', 'apps', 'amigos', 'downloads'];
-    const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas'].includes(view) ? 'jogos' : view));
+    const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas', 'busca'].includes(view) ? 'jogos' : view));
     openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);
   }
 }
@@ -1041,6 +1193,7 @@ $('tabFriends').onclick = () => openView('amigos');
 $('btnFrRefresh').onclick = () => { if (friendId) renderFriend(friendId); else renderFriends(); };
 $('btnEnergia').onclick = menuEnergia;
 $('btnAjustes').onclick = menuAjustes;
+$('btnBusca').onclick = () => openView('busca');
 $('avatar').onclick = menuPerfil;
 $('btnJogar').onclick = () => openTile(sel);
 $('btnMais').onclick = () => menuTile(sel);
@@ -1057,6 +1210,7 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   if (cfg.liveBg == null) cfg.liveBg = true;
   cfg.pinned = (cfg.pinned || []).slice(0, MAX_TILES);
   applyWallpaper();
+  profs = await S.profList();
   refreshSteamUser();
   playtime = await S.playtime();
   setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 60000);
