@@ -1242,7 +1242,8 @@ ipcMain.handle('wallpaper:clear', () => { try { fs.rmSync(path.join(ud(), 'fundo
 const TV_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Cobalt/25.lts.30.1034943-gold (unlike Gecko) v8/8.8.278.17-jit gles Starboard/15, Google_ATV_ARM_2023/RQ1A (Google, Chromecast, Wireless) uk.co.starkos';
 const WEBAPPS = {
   youtube: { name: 'YouTube', url: 'https://www.youtube.com/tv', ua: TV_UA, keys: true },
-  steamstore: { name: 'Loja da Steam', url: 'https://store.steampowered.com/', mouse: true }
+  steamstore: { name: 'Loja da Steam', url: 'https://store.steampowered.com/', mouse: true },
+  steamedit: { name: 'Foto de perfil da Steam', url: 'https://steamcommunity.com/my/edit/avatar', mouse: true }
 };
 function openWebApp(key, url) {
   const def = WEBAPPS[key]; if (!def) return;
@@ -1261,7 +1262,7 @@ function openWebApp(key, url) {
   appWin.loadURL(url || def.url);
   appWin.on('focus', () => { lastActive = 'web'; sendCmd('mousemode|' + (def.mouse ? 'on' : 'off')); });
   appWin.on('blur', () => sendCmd('mousemode|off'));
-  appWin.on('closed', () => { appWin = null; sendCmd('mousemode|off'); sendRunning(); goStark(); });
+  appWin.on('closed', () => { appWin = null; sendCmd('mousemode|off'); sendRunning(); goStark(); if (key === 'steamedit') setTimeout(() => estrelas.refreshProfile(), 1500); });
   lastActive = 'web';
   sendRunning();
 }
@@ -1637,7 +1638,7 @@ app.whenReady().then(() => {
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
   playtime = readJson(playFile(), {});
-  estrelas.init({ ud, sendCmd, front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
+  estrelas.init({ ud, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);
   createWin();
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });

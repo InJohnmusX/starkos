@@ -1,7 +1,7 @@
 // ===================== Estrelas e Constelações do StarkOS =====================
 // Cada conquista é uma estrela (Branca, Azul, Dourada, Supernova).
 // Cada jogo tem a sua constelação. O perfil do jogador vira uma Galáxia que sobe de nível.
-const { BrowserWindow, net, screen, ipcMain, shell } = require('electron');
+const { BrowserWindow, net, screen, ipcMain, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -184,16 +184,16 @@ function steamLogin() {
 }
 
 // ---------- tempo de jogo (chamado a cada 30 s) ----------
-let session = { id: null, s: 0 };
+let sess = { id: null, s: 0 };
 function tick(g) {
   const d = today();
   if (!S.days.includes(d)) { S.days.push(d); S.days = S.days.slice(-400); }
-  if (!g || !g.game || !g.id) { session = { id: null, s: 0 }; checkAll(); return; }
+  if (!g || !g.game || !g.id) { sess = { id: null, s: 0 }; checkAll(); return; }
   const x = S.games[g.id] = S.games[g.id] || { name: g.title, launches: 0, time: 0, best: 0, days: [] };
   if (g.title) x.name = g.title;
   x.time += 30;
-  session = session.id === g.id ? { id: g.id, s: session.s + 30 } : { id: g.id, s: 30 };
-  x.best = Math.max(x.best || 0, session.s);
+  sess = sess.id === g.id ? { id: g.id, s: sess.s + 30 } : { id: g.id, s: 30 };
+  x.best = Math.max(x.best || 0, sess.s);
   if (!x.days.includes(d)) x.days.push(d);
   const now = new Date(), h = now.getHours(), wd = now.getDay();
   if (h < 5) S.ev.night = true;
@@ -220,6 +220,53 @@ function summary() {
   return { level: level(), steam: S.steam, games, os };
 }
 
+// ---------- perfil e amigos (usando a conta da Steam que o jogador conectou) ----------
+const web = () => session.fromPartition('persist:starkweb');
+async function getText(url) {
+  try { const r = await web().fetch(url, { headers: { 'Accept-Language': 'pt-BR' } }); return await r.text(); }
+  catch (e) { try { return await (await net.fetch(url)).text(); } catch (er) { return ''; } }
+}
+const clean = t => String(t || '').replace(/<br\s*\/?>/gi, ' · ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+async function refreshProfile() {
+  if (!S.steam) return null;
+  const px = await getText(`https://steamcommunity.com/profiles/${S.steam.sid}/?xml=1`);
+  const av = tag(px, 'avatarFull'), nm = tag(px, 'steamID');
+  if (av && av !== S.steam.avatar) { if (S.steam.avatar) event('photo'); S.steam.avatar = av; }
+  if (nm) S.steam.name = nm;
+  save(); C.toRenderer('ach-changed');
+  return S.steam;
+}
+async function friends() {
+  if (!S.steam) return null;
+  const h = await getText(`https://steamcommunity.com/profiles/${S.steam.sid}/friends/?l=portuguese`);
+  const out = [];
+  const re = /<div class="selectable[^"]*friend_block_v2 persona ([\w-]+)"[^>]*data-steamid="(\d+)"[\s\S]*?<img src="([^"]+)"[\s\S]*?<div class="friend_block_content">([\s\S]*?)<\/div>/g;
+  let m;
+  while ((m = re.exec(h))) {
+    const content = m[4], name = clean(content.split(/<br/i)[0]);
+    const small = clean((content.match(/friend_small_text">([\s\S]*?)<\/span>/) || [])[1]);
+    const st = m[1].includes('in-game') ? 'jogando' : m[1].includes('online') ? 'online' : 'offline';
+    const game = st === 'jogando' ? small.replace(/^(In-Game|Em jogo|Jogando)\s*·?\s*/i, '') : '';
+    out.push({ id: m[2], name, avatar: m[3].replace('_medium', '_full'), state: st, text: st === 'jogando' ? game : small });
+  }
+  return { list: out, priv: !out.length && /private|privad/i.test(h) };
+}
+async function friend(id) {
+  const [x, html, shots] = await Promise.all([
+    getText(`https://steamcommunity.com/profiles/${id}/?xml=1&l=portuguese`),
+    getText(`https://steamcommunity.com/profiles/${id}/?l=portuguese`),
+    getText(`https://steamcommunity.com/profiles/${id}/screenshots/?appid=0&sort=newestfirst&browsefilter=myfiles&view=grid&l=portuguese`)
+  ]);
+  const games = [];
+  for (const g of x.matchAll(/<mostPlayedGame>([\s\S]*?)<\/mostPlayedGame>/g)) games.push({ name: tag(g[1], 'gameName'), logo: tag(g[1], 'gameLogo'), recent: tag(g[1], 'hoursPlayed'), total: tag(g[1], 'hoursOnRecord') });
+  const pics = [...shots.matchAll(/(?:imgWallItem[\s\S]*?url\('|apphub_CardContentPreviewImage" src=")([^'"]+)/g)].map(m => m[1]).slice(0, 12);
+  return {
+    id, name: tag(x, 'steamID'), avatar: tag(x, 'avatarFull'), online: tag(x, 'onlineState'), status: clean(tag(x, 'stateMessage')),
+    since: tag(x, 'memberSince'), summary: clean(tag(x, 'summary')).slice(0, 400), location: clean(tag(x, 'location')),
+    level: +((html.match(/friendPlayerLevelNum">(\d+)/) || [])[1] || 0), games, pics, priv: tag(x, 'privacyState') !== 'public'
+  };
+}
+
 function init(ctx) {
   C = ctx; file = path.join(ctx.ud(), 'estrelas.json'); load(); checkAll();
   ipcMain.handle('ach:get', () => summary());
@@ -234,6 +281,10 @@ function init(ctx) {
   ipcMain.handle('ach:steamLogin', () => steamLogin());
   ipcMain.handle('ach:steamLogout', () => { S.steam = null; S.steamCache = {}; save(); return true; });
   ipcMain.handle('ach:epic', () => shell.openExternal('com.epicgames.launcher://library'));
+  ipcMain.handle('steam:friends', () => friends());
+  ipcMain.handle('steam:friend', (e, id) => friend(id));
+  ipcMain.handle('steam:editAvatar', () => { if (S.steam) ctx.openWeb('steamedit', 'https://steamcommunity.com/my/edit/avatar'); });
+  if (S.steam) setTimeout(refreshProfile, 8000);
 }
 
-module.exports = { init, tick, launched, event };
+module.exports = { init, tick, launched, event, refreshProfile };

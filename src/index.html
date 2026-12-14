@@ -16,8 +16,9 @@
   <header>
     <div class="left">
       <span class="logo">StarkOS</span>
-      <button class="tab nav" id="tabJogos">Jogos</button>
+      <button class="tab nav" id="tabJogos">Início</button>
       <button class="tab nav" id="tabApps">Apps</button>
+      <button class="tab nav" id="tabFriends">Amigos</button>
       <button class="tab nav" id="tabDl">Downloads <span id="dlBadge" hidden></span></button>
     </div>
     <div class="right">
@@ -67,6 +68,11 @@
   <section id="viewShots" hidden>
     <div class="gridhead"><h2>Galeria</h2></div>
     <div id="shotGrid"></div>
+  </section>
+
+  <section id="viewFriends" hidden>
+    <div class="gridhead"><h2 id="frTitle">Amigos</h2><button class="pill small nav" id="btnFrRefresh">Atualizar</button></div>
+    <div id="frBody"></div>
   </section>
 
   <section id="viewStars" hidden>

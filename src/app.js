@@ -90,9 +90,11 @@ function stopLive() {
 setInterval(() => { if (running.game && !liveStream) startLive(); }, 3000);
 window.addEventListener('focus', () => { const v = $('live'); if (liveStream) v.play().catch(() => {}); else startLive(); });
 
+let steamUser = null;
+async function refreshSteamUser() { try { steamUser = (await S.achGet()).steam; } catch (e) {} cfg.photo = steamUser && steamUser.avatar || null; applyPhoto(); }
 function applyPhoto() {
-  const a = $('avatar'), u = cfg.photo;
-  a.innerHTML = !u ? 'J' : /\.(mp4|webm)(\?|$)/i.test(u) ? `<video src="${esc(u)}" autoplay loop muted playsinline></video>` : `<img src="${esc(u)}" alt="">`;
+  const a = $('avatar'), u = steamUser && steamUser.avatar;
+  a.innerHTML = !u ? esc(((steamUser && steamUser.name) || 'J')[0].toUpperCase()) : /\.(mp4|webm)(\?|$)/i.test(u) ? `<video src="${esc(u)}" autoplay loop muted playsinline></video>` : `<img src="${esc(u)}" alt="">`;
 }
 
 // ===================== Ícones (cheios no bloco) =====================
@@ -298,12 +300,14 @@ function openView(v) {
   $('tabJogos').classList.toggle('on', v === 'jogos' || v === 'biblioteca');
   $('tabApps').classList.toggle('on', v === 'apps');
   $('tabDl').classList.toggle('on', v === 'downloads');
+  $('tabFriends').classList.toggle('on', v === 'amigos');
+  $('viewFriends').hidden = v !== 'amigos';
   $('viewJogos').hidden = v !== 'jogos';
   $('viewGrid').hidden = !(v === 'apps' || v === 'biblioteca');
   $('viewDownloads').hidden = v !== 'downloads';
   $('viewShots').hidden = v !== 'capturas';
   $('viewStars').hidden = v !== 'estrelas';
-  const shown = { estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
+  const shown = { amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
   if (shown) { const el = $(shown); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
   $('viewStore').hidden = v !== 'store';
   document.body.classList.toggle('instore', v === 'store');
@@ -312,6 +316,7 @@ function openView(v) {
   else if (v === 'store') { if (window.storeEnter) storeEnter(); }
   else if (v === 'capturas') renderShots();
   else if (v === 'estrelas') renderStars();
+  else if (v === 'amigos') { friendId = null; $('frBody').innerHTML = ''; renderFriends(); }
   else { renderGrid(); setFocus($('grid').querySelector('.card') || $('btnRescan'), true); }
   renderHints();
 }
@@ -493,15 +498,15 @@ async function menuAjustes() {
 }
 async function menuPerfil() {
   const a = await S.achGet(), L = a.level;
-  modal('Perfil', `Nível ${L.level} · ${L.name} · ${L.points} pontos${a.steam ? '\nSteam: ' + a.steam.name : ''}`, [
+  steamUser = a.steam;
+  modal(a.steam ? a.steam.name : 'Perfil', `Nível ${L.level} · ${L.name} · ${L.points} pontos`, [
+    ...(a.steam && a.steam.avatar ? [{ label: 'Ver foto em tela cheia', fn: () => { shots = [a.steam.avatar]; openShot(0); } }] : []),
+    a.steam ? { label: 'Mudar foto de perfil (na Steam)', fn: () => { S.editAvatar(); toast('Troque a foto na página da Steam e feche quando terminar'); } }
+      : { label: 'Entrar com a Steam', fn: async () => { toast('Entre na sua conta na página da Steam'); const r = await S.steamLogin(); toast(r ? 'Conectado como ' + r.name : 'Não deu pra entrar na Steam'); refreshSteamUser(); } },
     { label: 'Minhas estrelas', fn: () => { starsGame = null; openView('estrelas'); } },
-    a.steam ? { label: 'Sair da Steam', fn: async () => { await S.steamLogout(); toast('Saiu da Steam'); } }
-      : { label: 'Entrar com a Steam', fn: async () => { toast('Entre na sua conta na página da Steam'); const r = await S.steamLogin(); toast(r ? 'Conectado como ' + r.name : 'Não deu pra entrar na Steam'); } },
-    ...(cfg.photo ? [{ label: 'Ver em tela cheia', fn: () => { shots = [cfg.photo]; openShot(0); } }] : []),
-    { label: 'Mudar foto de perfil', fn: async () => { const u = await S.pickPhoto(); if (u) { cfg.photo = u; save(); applyPhoto(); toast('Foto trocada'); } } },
-    ...(cfg.photo ? [{ label: 'Tirar a foto', fn: () => { cfg.photo = null; save(); applyPhoto(); } }] : []),
+    ...(a.steam ? [{ label: 'Sair da Steam', danger: true, fn: async () => { await S.steamLogout(); toast('Saiu da Steam'); refreshSteamUser(); } }] : []),
     { label: 'Voltar' }
-  ], cfg.photo);
+  ], a.steam && a.steam.avatar);
 }
 
 // Menu do botão do meio (com o StarkOS na frente)
@@ -529,6 +534,55 @@ let libBusy = false;
 S.onLibChanged(async () => { if (libBusy) return; libBusy = true; await scan(false); libBusy = false; });
 S.onOpenView(v => { if (modalOpen) closeModal(true); openView(v); });
 
+// ===================== Amigos (Steam) =====================
+let friendId = null, frTimer = null;
+async function renderFriends() {
+  const body = $('frBody');
+  clearTimeout(frTimer);
+  if (!steamUser) await refreshSteamUser();
+  if (!steamUser) {
+    $('frTitle').textContent = 'Amigos';
+    body.innerHTML = `<div class="frempty"><p class="muted">Entre com a sua conta da Steam pra ver os seus amigos e o que eles estão jogando.</p><button class="pill nav" id="frLogin">Entrar com a Steam</button></div>`;
+    $('frLogin').onclick = async () => { toast('Entre na sua conta na página da Steam'); const r = await S.steamLogin(); await refreshSteamUser(); toast(r ? 'Conectado como ' + r.name : 'Não deu pra entrar'); renderFriends(); };
+    setFocus($('frLogin'), true); return;
+  }
+  if (friendId) return renderFriend(friendId);
+  $('frTitle').textContent = 'Amigos';
+  if (!body.children.length) body.innerHTML = '<p class="muted">Carregando seus amigos...</p>';
+  const r = await S.friends();
+  if (view !== 'amigos' || friendId) return;
+  if (!r || !r.list.length) { body.innerHTML = `<p class="muted">${r && r.priv ? 'A sua lista de amigos está privada na Steam.' : 'Nenhum amigo encontrado (ou sem internet).'}</p>`; return; }
+  const keep = focused && focused.dataset.fid;
+  const grp = (t, l) => l.length ? `<h3 class="frh">${t} <small>${l.length}</small></h3><div class="frgrid">${l.map(f => `<button class="fr nav ${f.state}" data-fid="${f.id}"><img src="${esc(f.avatar)}" alt=""><div><b>${esc(f.name)}</b><span>${f.state === 'jogando' ? 'Jogando ' + esc(f.text) : f.state === 'online' ? 'Online' : esc(f.text || 'Offline')}</span></div></button>`).join('')}</div>` : '';
+  body.innerHTML = grp('Jogando agora', r.list.filter(f => f.state === 'jogando')) + grp('Online', r.list.filter(f => f.state === 'online')) + grp('Offline', r.list.filter(f => f.state === 'offline'));
+  body.querySelectorAll('.fr').forEach(b => b.onclick = () => { sndOk(); friendId = b.dataset.fid; renderFriend(friendId); });
+  const k = keep && body.querySelector(`[data-fid="${keep}"]`);
+  if (k) setFocus(k, true); else if (!focused || !focused.isConnected || focused === $('tabFriends')) setFocus(body.querySelector('.nav'), true);
+  frTimer = setTimeout(() => { if (view === 'amigos' && !friendId) renderFriends(); }, 60000);
+}
+async function renderFriend(id) {
+  const body = $('frBody');
+  body.innerHTML = '<p class="muted">Carregando o perfil...</p>';
+  const p = await S.friend(id);
+  if (friendId !== id) return;
+  $('frTitle').textContent = p.name || 'Perfil';
+  body.innerHTML = `
+    <div class="frprof">
+      <img class="frav" src="${esc(p.avatar)}" alt="">
+      <div class="frinfo">
+        <h2>${esc(p.name)} ${p.level ? `<span class="frlv">Nível ${p.level}</span>` : ''}</h2>
+        <p class="frst ${p.online}">${esc(p.status || p.online)}</p>
+        ${p.since ? `<p class="muted">Na Steam desde ${esc(p.since)}${p.location ? ' · ' + esc(p.location) : ''}</p>` : ''}
+        ${p.summary ? `<p class="frsum">${esc(p.summary)}</p>` : ''}
+      </div>
+    </div>
+    ${p.priv ? '<p class="muted">Este perfil é privado: só aparece o básico.</p>' : ''}
+    ${p.games.length ? `<h3 class="frh">Jogos mais jogados</h3><div class="frgames">${p.games.map(g => `<div class="frg nav" tabindex="-1"><img src="${esc(g.logo)}" alt=""><b>${esc(g.name)}</b><span>${esc(g.total || '0')} h no total · ${esc(g.recent || '0')} h nas últimas 2 semanas</span></div>`).join('')}</div>` : ''}
+    ${p.pics.length ? `<h3 class="frh">Capturas que postou</h3><div class="frpics">${p.pics.map(u => `<button class="frpic nav" data-u="${esc(u)}"><img src="${esc(u)}" alt=""></button>`).join('')}</div>` : ''}`;
+  body.querySelectorAll('.frpic').forEach(b => b.onclick = () => { shots = p.pics; openShot(p.pics.indexOf(b.dataset.u)); });
+  setFocus(body.querySelector('.nav') || $('btnFrRefresh'), true);
+}
+
 // ===================== Estrelas e Constelações =====================
 let starsGame = null;
 async function renderStars() {
@@ -554,7 +608,7 @@ async function renderStars() {
   body.querySelectorAll('.cc').forEach(b => b.onclick = () => { sndOk(); starsGame = b.dataset.g; renderStars(); });
   setFocus(body.querySelector('.nav'), true);
 }
-S.onAchChanged(() => { if (view === 'estrelas') renderStars(); const c = cur(); if (view === 'jogos' && c && c.it) loadStats(c.it); });
+S.onAchChanged(() => { refreshSteamUser(); if (view === 'estrelas') renderStars(); const c = cur(); if (view === 'jogos' && c && c.it) loadStats(c.it); });
 
 // ===================== Capturas de tela =====================
 let shots = [], shotIdx = -1;
@@ -798,6 +852,7 @@ function press(btn) {
     if (modalOpen) return closeModal();
     if (view === 'store' && window.storeBack && storeBack()) return;
     if (view === 'estrelas' && starsGame) { sndBack(); starsGame = null; return renderStars(); }
+    if (view === 'amigos' && friendId) { sndBack(); friendId = null; return renderFriends(); }
     if (view !== 'jogos') { sndBack(); return openView('jogos'); }
     return;
   }
@@ -808,7 +863,7 @@ function press(btn) {
     return;
   }
   if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
-    const order = ['jogos', 'apps', 'downloads'];
+    const order = ['jogos', 'apps', 'amigos', 'downloads'];
     const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas'].includes(view) ? 'jogos' : view));
     openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);
   }
@@ -872,6 +927,8 @@ window.addEventListener('gamepaddisconnected', () => toast('Controle desconectad
 $('tabJogos').onclick = () => openView('jogos');
 $('tabApps').onclick = () => openView('apps');
 $('tabDl').onclick = () => openView('downloads');
+$('tabFriends').onclick = () => openView('amigos');
+$('btnFrRefresh').onclick = () => { if (friendId) renderFriend(friendId); else renderFriends(); };
 $('btnEnergia').onclick = menuEnergia;
 $('btnAjustes').onclick = menuAjustes;
 $('avatar').onclick = menuPerfil;
@@ -890,7 +947,7 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   if (cfg.liveBg == null) cfg.liveBg = true;
   cfg.pinned = (cfg.pinned || []).slice(0, MAX_TILES);
   applyWallpaper();
-  applyPhoto();
+  refreshSteamUser();
   playtime = await S.playtime();
   setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 60000);
   renderTiles();
