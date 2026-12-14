@@ -416,7 +416,7 @@ public static class StarkHelper {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
-  static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero; static bool acWarned = false;
+  static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero; static bool acWarned = false; static IntPtr ovHwnd = IntPtr.Zero; static DateTime homeWantUntil = DateTime.MinValue, lastFrontTry = DateTime.MinValue; static int frontTries = 0;
   static double restX = 0, restY = 0; static int lastLx = 0, lastLy = 0; static long stillSince = 0;
   static bool HasAntiCheat(uint pid) {
     try {
@@ -576,6 +576,7 @@ public static class StarkHelper {
           foreach (var cf in cmds) {
             string cmd = ""; try { cmd = File.ReadAllText(cf).Trim(); File.Delete(cf); } catch { continue; }
             lastCmd = DateTime.UtcNow; if (cmd == "resume") lastResume = DateTime.UtcNow;
+            if (cmd == "home" || cmd == "homemin") { homeWantUntil = DateTime.UtcNow.AddSeconds(5); frontTries = 0; }
             if (cmd == "home" || cmd == "homemin") {
               // tela inicial com o jogo aberto: o jogo vai pra trás (ou minimiza se ele insistir em ficar na frente)
               IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6);
@@ -583,7 +584,7 @@ public static class StarkHelper {
               Front(me);
             }
             else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6); Front(me); }
-            else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
+            else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) { ovHwnd = new IntPtr(v); frontTries = 0; Front(ovHwnd); } }
             else if (cmd.StartsWith("frontpid|")) {
               // app que abriu atrás da tela do StarkOS (apps da Microsoft Store): traz a janela dele pra frente
               uint want; if (uint.TryParse(cmd.Substring(9), out want) && want != 0) {
@@ -663,8 +664,8 @@ public static class StarkHelper {
             else if (cmd == "prio|off") { perfOn = false; Prio(gamePid, false); }
             else if (cmd == "mousemode|on") forceMouse = true;
             else if (cmd == "mousemode|off") forceMouse = false;
-            else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
-            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { freezeWant = 0; Unfreeze(); Front(game); if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd.StartsWith("launch|")) { homeWantUntil = DateTime.MinValue; pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
+            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { homeWantUntil = DateTime.MinValue; freezeWant = 0; Unfreeze(); Front(game); if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd == "close" && game != IntPtr.Zero) {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
@@ -687,6 +688,15 @@ public static class StarkHelper {
           if (tick % 8 == 0) {
             IntPtr fg = GetForegroundWindow(); uint fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
             mine = fp == (uint)pid;
+            // o menu do botão do meio (ou a tela inicial que acabou de ser pedida) TEM que ficar na frente:
+            // se o jogo continuar na frente, o controle mexe nele por trás. Puxa de volta e avisa se não conseguir.
+            if (!mine && fg != IntPtr.Zero && Cls(fg) != "#32770") {
+              IntPtr wantH = overlayMode ? ovHwnd : (DateTime.UtcNow < homeWantUntil ? me : IntPtr.Zero);
+              if (wantH != IntPtr.Zero && IsWindow(wantH) && (DateTime.UtcNow - lastFrontTry).TotalMilliseconds > 300) {
+                lastFrontTry = DateTime.UtcNow; frontTries++; Front(wantH);
+                if (frontTries == 6) Out("FGFAIL|" + PName(fp));
+              }
+            } else if (mine) frontTries = 0;
             fgApp = false;
             // janelinhas de aviso do Windows (OK, Sim, Não): o controle vira mouse pra clicar
             if (!mine && fg != IntPtr.Zero && Cls(fg) == "#32770" && IsWindowVisible(fg)) fgApp = true;
@@ -996,6 +1006,7 @@ function onHelper(line) {
   if (!line) return;
   helperSeen = Date.now();
   if (line === 'VIVO') return;
+  if (line.startsWith('FGFAIL|')) { problem('O jogo não deixou o menu do StarkOS ficar na frente: ' + line.slice(7), 'O controle pode ter mexido no jogo por trás do menu'); return; }
   if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Use só para clicar no que precisa e depois desligue o Cursor no menu do botão do meio'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
