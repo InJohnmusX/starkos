@@ -1164,7 +1164,7 @@ async function showOverlay() {
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
   // o jogo fica pausado por baixo (o controle mexe só no menu) — o ajudante só pausa depois que o menu estiver mesmo na frente
-  if (overlayFromGame && helperGame) setTimeout(() => { if (overlay && overlay.isVisible()) sendCmd('freeze|on'); }, 250);
+  // (pausa do jogo por baixo do menu desligada: estava travando o PC em alguns jogos)
 }
 function hideOverlay() {
   sendCmd('freeze|off'); sendCmd('overlay|off');
