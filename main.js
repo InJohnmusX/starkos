@@ -1351,6 +1351,96 @@ ipcMain.handle('uac:set', async (e, free) => {
 });
 function adminFile(id, ext) { try { return fs.readFileSync(path.join(adminDir(), id + ext), 'utf8'); } catch (e) { return null; } }
 
+// ---------- Entrar sem senha ao ligar o PC (o Windows entra sozinho e abre o StarkOS) ----------
+// A senha fica guardada no cofre protegido do Windows (o mesmo que o próprio Windows usa), nunca em texto aberto.
+const AUTOLOGON_PS = String.raw`
+param($mode, $user, $domain, $encFile)
+$ErrorActionPreference = 'Continue'
+$src = @'
+using System; using System.Runtime.InteropServices;
+public class StarkLsa {
+  [StructLayout(LayoutKind.Sequential)] public struct US { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+  [StructLayout(LayoutKind.Sequential)] public struct OA { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public int Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+  [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr sys, ref OA oa, uint access, out IntPtr h);
+  [DllImport("advapi32.dll")] static extern uint LsaStorePrivateData(IntPtr h, ref US key, IntPtr data);
+  [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr h);
+  [DllImport("advapi32.dll")] static extern uint LsaNtStatusToWinError(uint s);
+  static US Str(string s) { US u = new US(); u.Buffer = Marshal.StringToHGlobalUni(s); u.Length = (ushort)(s.Length * 2); u.MaximumLength = (ushort)(s.Length * 2 + 2); return u; }
+  public static uint Set(string pw) {
+    OA oa = new OA(); oa.Length = Marshal.SizeOf(typeof(OA)); IntPtr h;
+    uint r = LsaOpenPolicy(IntPtr.Zero, ref oa, 0x00000020, out h);
+    if (r != 0) return LsaNtStatusToWinError(r);
+    US key = Str("DefaultPassword"); IntPtr data = IntPtr.Zero;
+    if (pw != null) { US d = Str(pw); data = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(US))); Marshal.StructureToPtr(d, data, false); }
+    r = LsaStorePrivateData(h, ref key, data);
+    LsaClose(h);
+    return LsaNtStatusToWinError(r);
+  }
+}
+'@
+Add-Type -TypeDefinition $src
+$wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+if ($mode -eq 'on') {
+  Add-Type -AssemblyName System.Security
+  $enc = [Convert]::FromBase64String((Get-Content -Raw $encFile).Trim())
+  Remove-Item $encFile -Force
+  $pw = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($enc, $null, 'CurrentUser'))
+  $r = [StarkLsa]::Set($pw)
+  if ($r -ne 0) { exit 2 }
+  Remove-ItemProperty -Path $wl -Name DefaultPassword -ErrorAction SilentlyContinue
+  Set-ItemProperty -Path $wl -Name AutoAdminLogon -Value '1' -Type String
+  Set-ItemProperty -Path $wl -Name DefaultUserName -Value $user -Type String
+  Set-ItemProperty -Path $wl -Name DefaultDomainName -Value $domain -Type String
+  Remove-ItemProperty -Path $wl -Name AutoLogonCount -ErrorAction SilentlyContinue
+  $pl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device'
+  if (-not (Test-Path $pl)) { New-Item -Path $pl -Force | Out-Null }
+  Set-ItemProperty -Path $pl -Name DevicePasswordLessBuildVersion -Value 0 -Type DWord
+  powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
+  powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
+  powercfg /SETACTIVE SCHEME_CURRENT
+  exit 0
+} else {
+  [StarkLsa]::Set($null) | Out-Null
+  Set-ItemProperty -Path $wl -Name AutoAdminLogon -Value '0' -Type String
+  powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 1
+  powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 1
+  powercfg /SETACTIVE SCHEME_CURRENT
+  exit 0
+}
+`;
+const WINLOGON_LM = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon';
+ipcMain.handle('autologon:get', async () => (await regQuery(WINLOGON_LM, 'AutoAdminLogon')) === '1');
+// nome usado pra entrar: conta da Microsoft = o e-mail; conta local = o nome do usuário
+function loginName() {
+  return new Promise(r => exec('reg query "HKCU\\Software\\Microsoft\\IdentityCRL\\UserExtendedProperties"', { windowsHide: true }, (e, so) => {
+    const m = !e && String(so).match(/UserExtendedProperties\\([^\\\r\n]+@[^\\\r\n]+)/i);
+    r(m ? { user: m[1].trim(), domain: 'MicrosoftAccount', ms: true } : { user: os.userInfo().username, domain: os.hostname(), ms: false });
+  }));
+}
+ipcMain.handle('autologon:who', () => loginName());
+function protect(pw) {
+  return new Promise(r => {
+    const c = execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b, $null, 'CurrentUser'))"], { windowsHide: true, timeout: 30000 }, (e, so) => r(e ? null : String(so).trim()));
+    c.stdin.end(Buffer.from(String(pw), 'utf8').toString('base64'));
+  });
+}
+ipcMain.handle('autologon:set', async (e, on, pw) => {
+  if (!(await adminReady())) return 'semadmin';
+  fs.mkdirSync(adminDir(), { recursive: true });
+  const ps1 = path.join(adminDir(), 'autologon.ps1');
+  fs.writeFileSync(ps1, '\ufeff' + AUTOLOGON_PS, 'utf8');
+  const who = await loginName();
+  let encFile = path.join(adminDir(), 'al-' + Date.now() + '.txt');
+  if (on) { const enc = await protect(pw); if (!enc) return 'erro'; fs.writeFileSync(encFile, enc); }
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const id = await adminRun(exe, `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}" ${on ? 'on' : 'off'} "${who.user}" "${who.domain}" "${encFile}"`);
+  let done = null;
+  for (let i = 0; i < 60 && id; i++) { await new Promise(r => setTimeout(r, 500)); done = adminFile(id, '.done'); if (done != null) break; }
+  try { fs.unlinkSync(encFile); } catch (er) {}
+  const now = (await regQuery(WINLOGON, 'AutoAdminLogon')) === '1';
+  return now === !!on ? 'ok' : 'erro';
+});
+
 // ---------- Desinstalar (os saves ficam: eles ficam em Documentos/AppData, não na pasta do jogo) ----------
 function uninstallEntries() {
   return new Promise(res => {

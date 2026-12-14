@@ -559,12 +559,34 @@ async function uacApply(free) {
   const now = await S.uacGet();
   toast(now === free ? (free ? 'Pronto: o Windows não vai mais perguntar' : 'Pronto: o Windows volta a perguntar') : 'Não deu pra mudar agora');
 }
+// Entrar sem senha: o Windows entra sozinho e o StarkOS já abre
+async function menuAutologon(on) {
+  if (on) return modal('Entrar sem senha', 'Voltar a pedir a senha quando ligar o PC?', [
+    { label: 'Voltar a pedir a senha', fn: async () => { toast('Mudando...'); const r = await autologonApply(false); toast(r === 'ok' ? 'Pronto: o PC volta a pedir a senha' : 'Não deu pra mudar agora'); } }, { label: 'Cancelar' }]);
+  const who = await S.autologonWho();
+  modal('Entrar sem senha', `Quando ligar o PC, o Windows entra sozinho e o StarkOS abre direto, sem tela de bloqueio. Digite a senha da sua conta do Windows uma vez${who && who.ms ? ' (é a senha do e-mail ' + who.user + ', não o PIN)' : ''}. Ela fica guardada no cofre protegido do Windows. Atenção: qualquer pessoa que ligar o PC vai entrar direto.`, [
+    { label: 'Digitar a senha', fn: () => setTimeout(async () => {
+      const pw = await askSecret('Senha da conta do Windows');
+      if (!pw) return;
+      toast('Configurando...');
+      const r = await autologonApply(true, pw);
+      if (r === 'ok') { if (!(await S.getAutostart())) await S.setAutostart(true); modal('Pronto!', 'Da próxima vez que ligar o PC, ele vai direto pro StarkOS. Se a senha estiver errada, o Windows só vai pedir a senha normalmente, e aí é só tentar de novo aqui.', [{ label: 'OK' }]); }
+      else toast('Não deu pra configurar agora');
+    }, 0) }, { label: 'Cancelar' }]);
+}
+async function autologonApply(on, pw) {
+  let r = await S.autologonSet(on, pw);
+  if (r === 'semadmin') { toast('Confirme com o mouse a permissão do StarkOS (só dessa vez)'); if (await S.adminSetup()) r = await S.autologonSet(on, pw); }
+  return r;
+}
 async function menuAjustes() {
   const auto = await S.getAutostart();
   const ver = await S.version();
   const uacFree = await S.uacGet();
+  const autoLog = await S.autologonGet();
   const btns = [
     { label: 'Abrir ao ligar o PC: ' + (auto ? 'Sim' : 'Não'), keep: true, fn: async () => { await S.setAutostart(!auto); menuAjustes(); } },
+    { label: 'Entrar sem senha ao ligar: ' + (autoLog ? 'Sim' : 'Não'), fn: () => setTimeout(() => menuAutologon(autoLog), 0) },
     { label: 'Pedidos de permissão do Windows: ' + (uacFree ? 'Liberar sozinho' : 'Perguntar'), fn: () => setTimeout(() => menuUac(uacFree), 0) },
     { label: 'Sons de navegação: ' + (cfg.sounds ? 'Sim' : 'Não'), keep: true, fn: () => { cfg.sounds = !cfg.sounds; save(); menuAjustes(); } },
     { label: 'Música na tela inicial: ' + (cfg.music === false ? 'Não' : 'Sim'), keep: true, fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); menuAjustes(); } },
@@ -649,6 +671,34 @@ function askText(title, initial) {
     });
     $('ask').hidden = false; modalOpen = true;
     setFocus($('askKb').querySelector('[data-k="Q"]'), true);
+  });
+}
+// teclado pra senha: maiúsculas e minúsculas, símbolos, e a senha aparece como bolinhas
+function askSecret(title) {
+  return new Promise(res => {
+    askResolve = res; askVal = '';
+    let up = false, show = false;
+    const rows = ['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm', '!@#$%&*-_.'];
+    const draw = () => { $('askQ').textContent = show ? askVal : '•'.repeat(askVal.length); };
+    const build = () => {
+      const keep = focused && focused.dataset ? focused.dataset.k : null;
+      const box = $('askKb');
+      box.innerHTML = rows.map(r => `<div>${[...r].map(c => { const k = up ? c.toUpperCase() : c; return `<button class="key nav" data-k="${esc(k)}">${esc(k)}</button>`; }).join('')}</div>`).join('') +
+        `<div><button class="key wide nav" data-k="shift">${up ? 'abc' : 'ABC'}</button><button class="key wide nav" data-k="show">${show ? 'Esconder' : 'Ver'}</button><button class="key wide nav" data-k="del">Apagar</button><button class="key wide go nav" data-k="ok">OK</button></div>`;
+      box.querySelectorAll('.key').forEach(b => b.onclick = () => {
+        sndMove(); const k = b.dataset.k;
+        if (k === 'ok') return closeAsk(askVal || null);
+        if (k === 'shift') { up = !up; return build(); }
+        if (k === 'show') { show = !show; draw(); return build(); }
+        askVal = k === 'del' ? askVal.slice(0, -1) : (askVal + k).slice(0, 128);
+        draw();
+      });
+      const f = keep && [...box.querySelectorAll('.key')].find(b => b.dataset.k.toLowerCase() === keep.toLowerCase() || (keep === 'shift' && b.dataset.k === 'shift') || (keep === 'show' && b.dataset.k === 'show'));
+      setFocus(f || box.querySelector('[data-k="q"],[data-k="Q"]'), true);
+    };
+    $('askT').textContent = title; draw();
+    $('ask').hidden = false; modalOpen = true;
+    build();
   });
 }
 function closeAsk(v) { $('ask').hidden = true; modalOpen = false; const r = askResolve; askResolve = null; restoreFocus(); if (r) r(v); }
