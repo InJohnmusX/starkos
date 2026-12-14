@@ -64,6 +64,7 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte sc, uint f, UIntPtr e);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr e);
@@ -252,10 +253,11 @@ public static class StarkHelper {
   static HashSet<string> openPads = new HashSet<string>();
 
   // com permissão de administrador o ajudante escreve num arquivo (o StarkOS lê de lá)
-  public static string outFile = null, token = null;
+  public static string outFile = null, token = null; static long beat = 0;
   static void Out(string s) { try { lock (typeof(StarkHelper)) { if (!string.IsNullOrEmpty(outFile)) { for (int i = 0; i < 5; i++) { try { File.AppendAllText(outFile, s + (char)10); break; } catch { Thread.Sleep(5); } } } else { Console.Out.WriteLine(s); Console.Out.Flush(); } } } catch {} }
   static string Cls(IntPtr h) { var b = new StringBuilder(256); GetClassName(h, b, 256); return b.ToString(); }
-  static string Title(IntPtr h) { var b = new StringBuilder(512); GetWindowText(h, b, 512); return b.ToString().Replace("|", "-"); }
+  // lê o nome sem perguntar pra janela (uma janela travada não trava o StarkOS junto)
+  static string Title(IntPtr h) { var b = new StringBuilder(512); InternalGetWindowText(h, b, 512); return b.ToString().Replace("|", "-"); }
   static bool taskbarShown = true, first = true;
   static void Taskbar(bool show) {
     IntPtr t0 = FindWindow("Shell_TrayWnd", null);
@@ -287,6 +289,7 @@ public static class StarkHelper {
     return (r.r - r.l) > GetSystemMetrics(0) / 2 && (r.b - r.t) > GetSystemMetrics(1) / 2;
   }
   static void MakeFull(IntPtr h, bool game) {
+    if (IsHungAppWindow(h)) return; // janela travada: não mexe (senão o StarkOS esperaria junto)
     const int CAP = 0x00C00000, FRAME = 0x00040000, MAXB = 0x10000, MINB = 0x20000, SYS = 0x80000;
     int st = GetWindowLong(h, -16);
     if ((st & CAP) != CAP) return;
@@ -431,9 +434,14 @@ public static class StarkHelper {
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
+    // vigia: se o ajudante ficar parado (esperando algum programa travado), ele reinicia sozinho
+    beat = DateTime.UtcNow.Ticks;
+    var dog = new Thread(() => { while (true) { Thread.Sleep(1000); if (DateTime.UtcNow.Ticks - beat > 60000000) { Out("TRAVOU"); Environment.Exit(3); } } });
+    dog.IsBackground = true; dog.Start();
     ScanPads();
     snapDir = dir; var snapTh = new Thread(SnapLoop); snapTh.IsBackground = true; snapTh.Start();
     while (true) {
+      beat = DateTime.UtcNow.Ticks;
       try {
         if (proc.HasExited) { Taskbar(true); FullWorkArea(false); ShowCursor(); return; }
         if (tick % 66 == 0 && stark) {
@@ -760,6 +768,7 @@ async function startHelperAdmin(ps1, hwnd, token) {
 function onHelper(line) {
   if (!line) return;
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
+  if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); return; }
   if (line === 'PRONTO') log('ajudante pronto');
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') showOverlay();
