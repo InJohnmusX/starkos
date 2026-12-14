@@ -98,6 +98,7 @@ S.onOverlayInfo(d => {
   hidden = info.hidden || []; editing = false; document.body.classList.remove('editing'); $('bEdit').textContent = 'Editar ícones'; $('bEdit').classList.remove('on'); applyHidden();
   $('pHud').textContent = info.hud ? 'A tira do canto da tela' : 'A mostra no canto da tela';
   $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal';
+  if ($('cVal')) $('cVal').textContent = info.cursor ? 'Ligado' : 'Desligado';
   document.body.classList.toggle('nogame', !info.game);
   $('title').textContent = info.title || 'StarkOS';
   $('played').textContent = info.played ? 'Tempo jogado: ' + fmtT(info.played) : '';

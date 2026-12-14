@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('stark', {
   achGame: (id, name) => call('ach:game', id, name),
   cleanScan: () => call('clean:scan'),
   report: () => call('report:save'),
+  btHas: () => call('bt:has'),
   ghGet: () => call('gh:get'),
   ghSet: key => call('gh:set', key),
   ghClip: () => call('gh:clip'),

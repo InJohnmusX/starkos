@@ -407,3 +407,9 @@ body.islive .st{backdrop-filter:none;background:rgba(12,22,52,.9)}
 #heroCtrl{font-size:15px;font-weight:600;margin:-18px 0 24px;color:#9fb0d8}
 #heroCtrl.ok{color:#7dffa8}#heroCtrl.meio{color:#ffd77a}#heroCtrl.nao{color:#ff9d9d}
 #heroCtrl small{font-weight:400;color:#c9d5f5;opacity:.85}
+/* blocos parados: todos têm o mesmo lugar; o escolhido só cresce por cima (não empurra os vizinhos) */
+#tiles{gap:1.8vw;align-items:center;min-height:calc(10vw + 20px)}
+#tiles .tile,#tiles .tile.sel{width:7.6vw;height:7.6vw}
+#tiles .tile{transform-origin:center center;transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
+#tiles .tile.sel{transform:scale(1.27);z-index:3}
+#tiles.calmo .tile{animation:none}

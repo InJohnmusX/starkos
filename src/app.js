@@ -205,9 +205,19 @@ const LIB_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width
 const tiles = () => [{ type: 'store' }, ...cfg.pinned.map(it => ({ type: 'item', it })), { type: 'lib' }];
 const cur = () => tiles()[sel];
 
+let tilesSig = '';
 function renderTiles() {
   const list = tiles(), t = $('tiles');
   if (sel >= list.length) sel = list.length - 1;
+  // se nada mudou nos blocos, não redesenha (antes a fileira "recarregava" sozinha a cada conferência)
+  const sig = list.map(x => x.type === 'item' ? x.it.id + '|' + (x.it.art || '') + '|' + (x.it.icon || '').length + '|' + (running.game && running.id === x.it.id ? 'r' : '') + (x.it.fixo ? 'f' : '') : x.type).join('§');
+  if (sig === tilesSig && t.children.length === list.length) {
+    t.querySelectorAll('.tile').forEach(b => b.classList.toggle('sel', +b.dataset.i === sel));
+    renderHero();
+    return;
+  }
+  const first = !tilesSig; tilesSig = sig;
+  t.classList.toggle('calmo', !first); // a animação de entrada dos blocos só aparece na primeira vez
   t.innerHTML = list.map((x, i) => {
     const c = 'tile nav' + (i === sel ? ' sel' : '');
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
@@ -675,7 +685,7 @@ const SET_CATS = [
 ];
 let setCat = 'geral', setInfo = {}, setCache = {};
 async function loadNet() { if (setCache.netBusy) return; setCache.netBusy = true; try { setCache.net = await S.netInfo(); } catch (e) { setCache.net = { adapters: [], nets: [] }; } setCache.netBusy = false; if (view === 'ajustes' && setCat === 'internet') renderSetPanel(true); }
-async function loadBt() { if (setCache.btBusy) return; setCache.btBusy = true; try { setCache.bt = await S.btList(); } catch (e) { setCache.bt = []; } setCache.btBusy = false; if (view === 'ajustes' && setCat === 'bluetooth') renderSetPanel(true); }
+async function loadBt() { if (setCache.btBusy) return; setCache.btBusy = true; try { const [l, h] = await Promise.all([S.btList(), S.btHas()]); setCache.bt = l; setCache.btHas = h; } catch (e) { setCache.bt = []; } setCache.btBusy = false; if (view === 'ajustes' && setCat === 'bluetooth') renderSetPanel(true); }
 async function wifiConnect(n) {
   let pw = null;
   if (!n.open && await S.netNeedsPw(n.ssid)) { pw = await askSecret('Senha do Wi-Fi ' + n.ssid); if (!pw) return; }
@@ -714,7 +724,7 @@ function setRows(cat) {
     for (const a of N.adapters) rows.push({ t: a.wifi ? 'Wi-Fi conectado' + (N.wifiNow ? ': ' + N.wifiNow : '') : 'Conectado pelo cabo', d: [a.desc, a.speed ? 'velocidade ' + a.speed : '', a.ip ? 'IP ' + a.ip : ''].filter(Boolean).join(' · '), v: 'Ligado', fn: null });
     if (!N.adapters.length) rows.push({ t: 'Sem internet', d: 'Confira o cabo ou escolha uma rede Wi-Fi abaixo', v: '', fn: null });
     for (const n of N.nets) rows.push({ t: n.ssid, d: 'Rede Wi-Fi · sinal ' + n.signal + '%' + (n.open ? ' · aberta' : ' · com senha'), v: n.ssid === N.wifiNow ? 'Conectado' : 'Conectar', fn: n.ssid === N.wifiNow ? null : () => wifiConnect(n) });
-    if (!N.nets.length) rows.push({ t: 'Redes Wi-Fi', d: N.hasWifi ? 'Nenhuma rede encontrada perto' : 'Este PC não tem Wi-Fi (está usando cabo)', v: '', fn: null });
+    if (!N.nets.length) rows.push({ t: 'Redes Wi-Fi', d: !N.hasWifi ? 'Este PC não tem Wi-Fi (por isso só funciona pelo cabo)' : N.wifiOff ? 'O Wi-Fi do PC está desligado no Windows' : 'Nenhuma rede encontrada perto (procurei agora)', v: '', fn: null });
     rows.push({ t: 'Procurar de novo', d: 'Atualiza a lista', v: '', fn: () => { setCache.net = null; renderSetPanel(true); } });
     rows.push({ t: 'Configurações de rede do Windows', d: 'Para opções avançadas', v: '', fn: () => S.netSettings() });
     return rows;
@@ -1398,7 +1408,7 @@ function setFocus(el, silent) {
   if (!modalOpen) returnFocus = focused;
   if (document.body.classList.contains('pad')) focused.classList.add('focus');
   focused.focus({ preventScroll: true });
-  focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  if (!focused.classList.contains('tile')) focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); // os blocos da tela inicial ficam parados
   const i = focused.dataset.i;
   if (i != null && focused.classList.contains('tile') && +i !== sel) { if (silent) sel = +i; select(+i, true); }
   else if (!silent) sndMove();

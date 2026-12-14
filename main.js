@@ -155,6 +155,24 @@ public static class StarkHelper {
     }, IntPtr.Zero);
     return n;
   }
+  // segunda passada do "fechar tudo": o que ignorou o pedido de fechar (ou foi pra perto do relógio) é fechado à força
+  static int ForceLeft(uint keepPid) {
+    var kill = new HashSet<uint>();
+    EnumWindows((h, l) => {
+      try {
+        if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+        uint p; GetWindowThreadProcessId(h, out p); if (p == keepPid || p == (uint)Process.GetCurrentProcess().Id) return true;
+        string c = Cls(h), t = Title(h), pn = PName(p).ToLower();
+        if (t.Length == 0 || c == "Progman" || c == "WorkerW" || c.StartsWith("Shell_") || c == "Windows.UI.Core.CoreWindow" || c == "TopLevelWindowForOverflowXamlIsland") return true;
+        if (pn == "explorer" || pn == "starkos" || pn == "powershell" || pn == "textinputhost" || pn == "searchui" || pn == "searchapp" || pn == "startmenuexperiencehost" || pn == "shellexperiencehost" || pn == "lockapp" || pn == "dwm" || pn == "csrss" || pn == "winlogon" || pn == "consent") return true;
+        if (keepSteam && pn.StartsWith("steam")) return true;
+        kill.Add(p);
+      } catch {}
+      return true;
+    }, IntPtr.Zero);
+    foreach (var p in kill) { try { var pr = Process.GetProcessById((int)p); pr.Kill(); } catch {} }
+    return kill.Count;
+  }
   static volatile int psBat = -1;
   [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
   [StructLayout(LayoutKind.Sequential)] class MEMSTAT { public uint len = 64; public uint load; public ulong total, avail, tp, ap, tv, av, ex; }
@@ -244,7 +262,7 @@ public static class StarkHelper {
   }
   static void TypeText(string t) { foreach (char ch in t) TypeChar(ch); }
   // fecha também os programas que ficam escondidos perto do relógio
-  static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk" };
+  static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk", "minecraftlauncher", "xboxpcapp", "xboxpcappft", "gamingservicesui", "robloxplayerbeta", "hoyoplay", "riotclientux", "eaclient", "origin", "skype", "slack" };
   static volatile bool keepSteam = false; // a Steam está baixando um jogo: não pode ser fechada
   static void KillBackground() {
     foreach (var n in BG) { if (keepSteam && n.StartsWith("steam")) continue; foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch {} } }
@@ -349,6 +367,7 @@ public static class StarkHelper {
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
   static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero;
+  static double restX = 0, restY = 0; static int lastLx = 0, lastLy = 0; static long stillSince = 0;
   static bool HasAntiCheat(uint pid) {
     try {
       string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
@@ -547,7 +566,7 @@ public static class StarkHelper {
                 SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(150);
               }
             }
-            else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
+            else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); uint keep = (uint)pid; ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); int f = ForceLeft(keep); Out("FORCED|" + f); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
             else if (cmd == "vol|get") VolStatus();
             else if (cmd.StartsWith("vol|")) { var v = Vol(); float f; if (v != null && float.TryParse(cmd.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) { Guid g0 = Guid.Empty; v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(1, f)), ref g0); v.SetMute(false, ref g0); } VolStatus(); }
             else if (cmd == "mute") { var v = Vol(); if (v != null) { bool m; v.GetMute(out m); Guid g0 = Guid.Empty; v.SetMute(!m, ref g0); } VolStatus(); }
@@ -566,8 +585,8 @@ public static class StarkHelper {
             else if (cmd == "gamemute|off") MuteGame(0, false);
             else if (cmd == "snap|on") { snapWin = game; snapOn = game != IntPtr.Zero; }
             else if (cmd == "snap|off") snapOn = false;
-            else if (cmd == "gamemouse|on") gameMouse = true;
-            else if (cmd == "gamemouse|off") gameMouse = false;
+            else if (cmd == "gamemouse|on") { gameMouse = true; restX = 0; restY = 0; ShowCursor(); }
+            else if (cmd == "gamemouse|off") { gameMouse = false; HideCursor(); }
             else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
             else if (cmd == "kbdprev") { IntPtr pf = GetForegroundWindow(); uint pp; GetWindowThreadProcessId(pf, out pp); if (pp != (uint)pid) kbdPrev = pf; } // guarda a janela que estava na frente antes do teclado
             else if (cmd == "kbdback") { if (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) { Front(kbdPrev); uint kp; GetWindowThreadProcessId(kbdPrev, out kp); string kk; bool isGame = (pidKind.TryGetValue(kp, out kk) && kk == "game") || IsGameProc(kp, Cls(kbdPrev)); if (!isGame) ShowCursor(); } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
@@ -642,7 +661,7 @@ public static class StarkHelper {
                 }
                 string pn = PName(fp), ttl = Title(fg);
                 bool steamUi = pn.StartsWith("steam"), bp = ttl.Contains("Big Picture");
-                if (fg != game && (!steamUi || bp)) { if (fp != gamePid) gameMouse = false; game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); if (perfOn) Prio(fp, true); }
+                if (fg != game && (!steamUi || bp)) { game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); if (perfOn) Prio(fp, true); }
                 string kind; pidKind.TryGetValue(fp, out kind);
                 // janela de jogo (Unity, Unreal, pasta de jogos...) nunca vira "app": o controle continua sendo controle dentro dele
                 fgApp = bp ? false : kind == "game" ? false : (!steamUi && IsGameProc(fp, c)) ? false : kind == "app" ? true : steamUi ? true : true;
@@ -728,9 +747,12 @@ public static class StarkHelper {
           // controle como mouse nos aplicativos (Edge, Arquivos...)
           if (emu) {
             if (padActive) lastInject = nowT;
-            double dz = 7000;
-            double vx = Math.Abs(lx) > dz ? (lx - Math.Sign(lx) * dz) / (32767 - dz) : 0;
-            double vy = Math.Abs(ly) > dz ? (ly - Math.Sign(ly) * dz) / (32767 - dz) : 0;
+            // zona morta redonda e maior + filtro de "analógico gasto": parado num cantinho por 1 s vira o novo centro (a setinha não anda sozinha)
+            double sx = lx - restX, ryy = ly - restY, mag = Math.Sqrt(sx * sx + ryy * ryy);
+            if (Math.Abs(lx - lastLx) < 600 && Math.Abs(ly - lastLy) < 600 && mag < 14000) { if (stillSince == 0) stillSince = nowT; else if (nowT - stillSince > 10000000) { restX = lx; restY = ly; sx = 0; ryy = 0; mag = 0; } } else stillSince = 0;
+            lastLx = lx; lastLy = ly;
+            double dz = 9500, vx = 0, vy = 0;
+            if (mag > dz) { double k = (mag - dz) / (32767 - dz) / mag; vx = sx * k; vy = ryy * k; }
             accX += Math.Sign(vx) * vx * vx * 26; accY += -Math.Sign(vy) * vy * vy * 26;
             int mx = (int)accX, my = (int)accY; accX -= mx; accY -= my;
             if (mx != 0 || my != 0) mouse_event(0x0001, mx, my, 0, UIntPtr.Zero);
@@ -1146,7 +1168,7 @@ let gameMouse = false;
 async function centerInfo() {
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, perfMode, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+  return { ...g, perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
 }
 // ícones escondidos da central (o jogador escolhe no modo editar)
 const ccFile = () => path.join(ud(), 'central.json');
@@ -1201,6 +1223,11 @@ function overlayAction(a) {
   if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); back(); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { showKbd(); return; } // o teclado aparece direto por cima do jogo
+  if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
+    gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
+    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
+    back(); return;
+  }
   if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); back(); return; }
   if (a === 'rec') { toggleRec(); back(); return; }
@@ -2075,7 +2102,9 @@ ipcMain.handle('autologon:set', async (e, on, pw) => {
 
 // ---------- Internet e Bluetooth (pra tela de Ajustes) ----------
 function runPs(cmd, timeout) {
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + cmd], { windowsHide: true, timeout: timeout || 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || ''))));
+  // vai codificado: aspas e quebras de linha chegam inteiras no PowerShell
+  const enc = Buffer.from('[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + cmd, 'utf16le').toString('base64');
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], { windowsHide: true, timeout: timeout || 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || ''))));
 }
 function runNetsh(args) {
   return new Promise(r => execFile('netsh', args, { windowsHide: true, timeout: 15000, encoding: 'latin1' }, (e, so) => r(String(so || ''))));
@@ -2086,6 +2115,12 @@ ipcMain.handle('net:info', async () => {
     const j = JSON.parse(await runPs("Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { $ip = (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress; [pscustomobject]@{ name=$_.Name; desc=$_.InterfaceDescription; speed=$_.LinkSpeed; wifi=($_.PhysicalMediaType -match '802.11' -or $_.InterfaceDescription -match 'Wi-?Fi|Wireless|802.11'); ip=$ip } } | ConvertTo-Json -Compress") || '[]');
     adapters = Array.isArray(j) ? j : [j];
   } catch (e) {}
+  let wifiAdapter = null;
+  try { const w = JSON.parse(await runPs("Get-NetAdapter -Physical | Where-Object { $_.PhysicalMediaType -match '802.11' -or $_.InterfaceDescription -match 'Wi-?Fi|Wireless|802.11' } | Select-Object -First 1 Name, Status | ConvertTo-Json -Compress") || 'null'); if (w && w.Name) wifiAdapter = w; } catch (e) {}
+  // pede pro Windows procurar as redes agora (senão ele mostra a lista antiga)
+  if (wifiAdapter) {
+    await runPs("$c=@'\nusing System; using System.Runtime.InteropServices;\npublic static class StarkWlan { [DllImport(\"wlanapi.dll\")] static extern int WlanOpenHandle(uint v, IntPtr r, out uint nv, out IntPtr h); [DllImport(\"wlanapi.dll\")] static extern int WlanEnumInterfaces(IntPtr h, IntPtr r, out IntPtr l); [DllImport(\"wlanapi.dll\")] static extern int WlanScan(IntPtr h, ref Guid g, IntPtr s, IntPtr i, IntPtr r); [DllImport(\"wlanapi.dll\")] static extern int WlanCloseHandle(IntPtr h, IntPtr r); [DllImport(\"wlanapi.dll\")] static extern void WlanFreeMemory(IntPtr p);\n public static void Scan() { uint nv; IntPtr h; if (WlanOpenHandle(2, IntPtr.Zero, out nv, out h) != 0) return; IntPtr l; if (WlanEnumInterfaces(h, IntPtr.Zero, out l) == 0) { int n = Marshal.ReadInt32(l); for (int i = 0; i < n; i++) { IntPtr it = new IntPtr(l.ToInt64() + 8 + i * 532); Guid g = (Guid)Marshal.PtrToStructure(it, typeof(Guid)); WlanScan(h, ref g, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); } WlanFreeMemory(l); } WlanCloseHandle(h, IntPtr.Zero); } }\n'@; Add-Type -TypeDefinition $c; [StarkWlan]::Scan(); Start-Sleep -Seconds 4", 30000);
+  }
   const nets = [], seen = new Set();
   const out = await runNetsh(['wlan', 'show', 'networks', 'mode=bssid']);
   let cur = null;
@@ -2099,7 +2134,7 @@ ipcMain.handle('net:info', async () => {
   const ifs = await runNetsh(['wlan', 'show', 'interfaces']);
   const now = (ifs.match(/^\s*SSID\s*:\s*(.+)$/m) || [])[1];
   nets.sort((a, b) => b.signal - a.signal);
-  return { adapters, nets, wifiNow: now ? now.trim() : null, hasWifi: /SSID|Nome|Name/i.test(ifs) && !/não há|There is no/i.test(ifs) };
+  return { adapters, nets, wifiNow: now ? now.trim() : null, hasWifi: !!wifiAdapter || (/SSID|Nome|Name/i.test(ifs) && !/não há|There is no/i.test(ifs)), wifiOff: !!(wifiAdapter && /Disabled|Desativ/i.test(wifiAdapter.Status)) };
 });
 ipcMain.handle('net:connect', async (e, ssid, pw) => {
   const profiles = await runNetsh(['wlan', 'show', 'profiles']);
@@ -2134,6 +2169,42 @@ ipcMain.handle('bt:list', async () => {
     return l.filter(d => !seen.has(d.FriendlyName) && seen.add(d.FriendlyName)).map(d => ({ name: d.FriendlyName, on: d.Status === 'OK' }));
   } catch (e) { return []; }
 });
+ipcMain.handle('bt:has', async () => {
+  try { const n = (await runPs("@(Get-PnpDevice -Class Bluetooth -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'Adapter|Radio|Wireless Bluetooth|Bluetooth\\s*(5|4|USB)|Intel|Realtek|Qualcomm|Broadcom|MediaTek' -and $_.Status -eq 'OK' }).Count")).trim(); return +n > 0; } catch (e) { return null; }
+});
+// aviso quando um aparelho Bluetooth conecta ou desconecta
+const BT_WATCH_PS = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$parent = [int]$args[0]; $old = $null
+$skip = 'Enumerator|Adapter|Radio|Microsoft|Generic|RFCOMM|Transport|Bluetooth Device \(|Intel|Realtek|Qualcomm|Broadcom|MediaTek|Avrcp|Service|Wireless Bluetooth'
+while ($true) {
+  if (-not (Get-Process -Id $parent)) { exit }
+  $now = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Bluetooth'" | Where-Object { $_.Name -and $_.Status -eq 'OK' -and $_.Name -notmatch $skip } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+  if ($old -ne $null) {
+    foreach ($n in $now) { if ($old -notcontains $n) { Write-Output ('BTON|' + $n) } }
+    foreach ($n in $old) { if ($now -notcontains $n) { Write-Output ('BTOFF|' + $n) } }
+  }
+  $old = $now
+  Start-Sleep -Seconds 4
+}
+`;
+function startBtWatch() {
+  try {
+    const f = path.join(ud(), 'bluetooth.ps1'); fs.writeFileSync(f, '\ufeff' + BT_WATCH_PS, 'utf8');
+    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', f, String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let buf = '';
+    p.stdout.on('data', d => {
+      buf += d.toString(); let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line.startsWith('BTON|')) { notice('Bluetooth', line.slice(5) + ' conectado'); log('bluetooth conectou: ' + line.slice(5)); }
+        else if (line.startsWith('BTOFF|')) notice('Bluetooth', line.slice(6) + ' desconectado');
+      }
+    });
+    p.on('exit', () => { if (!quitting) setTimeout(startBtWatch, 60000); });
+  } catch (e) {}
+}
 ipcMain.handle('bt:add', () => {
   const exe = path.join(process.env.windir || 'C:\\Windows', 'System32', 'DevicePairingWizard.exe');
   if (fs.existsSync(exe)) spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
@@ -3155,6 +3226,7 @@ app.whenReady().then(() => {
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
   setTimeout(startStoreDl, 8000);
+  setTimeout(startBtWatch, 12000);
   if (win && win.isVisible()) setTimeout(hideSplash, 2500); else if (win) win.once('show', () => setTimeout(hideSplash, 1500));
   setTimeout(hideSplash, 15000);
   playtime = readJson(playFile(), {});
