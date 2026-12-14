@@ -41,7 +41,7 @@ app.on('second-instance', () => goStark());
 // Se o StarkOS fechar ou travar, ele devolve a barra do Windows sozinho.
 const HELPER_PS = `
 param([int]$starkPid, [long]$hwnd, [string]$dir)
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.IO; using System.Text; using System.Threading; using System.Diagnostics; using System.Collections.Generic; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
 public static class StarkHelper {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string n);
@@ -56,6 +56,7 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern short VkKeyScan(char ch);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -297,6 +298,34 @@ public static class StarkHelper {
   }
   static bool Alive(uint pid) { try { return !Process.GetProcessById((int)pid).HasExited; } catch { return false; } }
   static string PName(uint pid) { try { return Process.GetProcessById((int)pid).ProcessName.ToLower(); } catch { return ""; } }
+  // imagem do jogo pro fundo da tela inicial, tirada direto da janela do jogo (funciona mesmo com o StarkOS na frente)
+  static volatile bool snapOn = false; static IntPtr snapWin = IntPtr.Zero; static string snapDir = "";
+  static void SnapLoop() {
+    System.Drawing.Imaging.ImageCodecInfo jpg = null;
+    foreach (var ci in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()) if (ci.MimeType == "image/jpeg") jpg = ci;
+    var ep = new System.Drawing.Imaging.EncoderParameters(1); ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 72L);
+    int n = 0;
+    while (true) {
+      try {
+        IntPtr w = snapWin;
+        if (snapOn && w != IntPtr.Zero && IsWindow(w) && !IsIconic(w) && !IsHungAppWindow(w)) {
+          RECT r; GetWindowRect(w, out r); int W = r.r - r.l, H = r.b - r.t;
+          if (W > 100 && H > 100) {
+            using (var bmp = new System.Drawing.Bitmap(W, H)) {
+              using (var g = System.Drawing.Graphics.FromImage(bmp)) { IntPtr dc = g.GetHdc(); PrintWindow(w, dc, 2); g.ReleaseHdc(dc); }
+              int tw = Math.Min(1280, W), th = H * tw / W;
+              using (var sm = new System.Drawing.Bitmap(tw, th)) {
+                using (var g2 = System.Drawing.Graphics.FromImage(sm)) { g2.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear; g2.DrawImage(bmp, 0, 0, tw, th); }
+                string f = Path.Combine(snapDir, "aovivo-" + (n % 3) + ".jpg");
+                sm.Save(f, jpg, ep); Out("SNAP|" + f); n++;
+              }
+            }
+          }
+          Thread.Sleep(90);
+        } else Thread.Sleep(250);
+      } catch { Thread.Sleep(500); }
+    }
+  }
   static bool perfOn = false;
   // modo desempenho: o jogo ganha prioridade alta e o resto fica mais baixo
   static void Prio(uint gp, bool on) {
@@ -394,6 +423,7 @@ public static class StarkHelper {
     long lastPad = 0, lastInject = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
     Out("PRONTO");
     ScanPads();
+    snapDir = dir; var snapTh = new Thread(SnapLoop); snapTh.IsBackground = true; snapTh.Start();
     while (true) {
       try {
         if (proc.HasExited) { Taskbar(true); FullWorkArea(false); ShowCursor(); return; }
@@ -426,7 +456,12 @@ public static class StarkHelper {
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
-            else if (cmd == "key|chat") { if (gamePid != 0 && PName(gamePid).Contains("roblox")) { TypeChar('/'); Thread.Sleep(250); } }
+            else if (cmd == "key|chat") {
+              if (gamePid != 0 && PName(gamePid).Contains("roblox")) {
+                SendScan(0x35, false, false); Thread.Sleep(30); SendScan(0x35, true, false); Thread.Sleep(300);
+                SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(150);
+              }
+            }
             else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
             else if (cmd == "vol|get") VolStatus();
             else if (cmd.StartsWith("vol|")) { var v = Vol(); float f; if (v != null && float.TryParse(cmd.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) { Guid g0 = Guid.Empty; v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(1, f)), ref g0); v.SetMute(false, ref g0); } VolStatus(); }
@@ -442,6 +477,8 @@ public static class StarkHelper {
             else if (cmd == "killbg") { foreach (var n in BG) foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } }
             else if (cmd == "gamemute|on") MuteGame(gamePid, true);
             else if (cmd == "gamemute|off") MuteGame(0, false);
+            else if (cmd == "snap|on") { snapWin = game; snapOn = game != IntPtr.Zero; }
+            else if (cmd == "snap|off") snapOn = false;
             else if (cmd == "gamemouse|on") gameMouse = true;
             else if (cmd == "gamemouse|off") gameMouse = false;
             else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
@@ -636,6 +673,7 @@ function onHelper(line) {
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
   }
   else if (line === 'PADUSE') lastPadTime = Date.now();
+  else if (line.startsWith('SNAP|')) { if (win && win.isFocused()) win.webContents.send('live-snap', line.slice(5)); }
   else if (line.startsWith('PAD|')) {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
     else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
@@ -719,7 +757,7 @@ let kbdWin = null;
 // Ao enviar, o StarkOS volta pro jogo/app e escreve a mensagem toda de uma vez.
 function showKbd() {
   const { screen } = require('electron');
-  const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.36);
+  const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.46);
   if (!kbdWin || kbdWin.isDestroyed()) {
     kbdWin = new BrowserWindow({ x: b.x, y: b.y + b.height - h, width: b.width, height: h, show: false, frame: false, transparent: true, resizable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js') } });
     kbdWin.setAlwaysOnTop(true, 'screen-saver');
@@ -968,7 +1006,7 @@ function createWin() {
   setTimeout(() => {
     if (!win) return;
     win.on('focus', () => { if (helperGame) sendCmd('gamemute|on'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(true); });
-    win.on('blur', () => { sendCmd('gamemute|off'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(false); });
+    win.on('blur', () => { sendCmd('snap|off'); sendCmd('gamemute|off'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(false); });
   }, 0);
   win = new BrowserWindow({
     fullscreen: true, frame: false, backgroundColor: '#0a1530', show: true, skipTaskbar: false,
@@ -1576,6 +1614,7 @@ ipcMain.on('webapp:key', (e, k) => {
 ipcMain.handle('webapp:open', (e, key, url) => openWebApp(key, url));
 
 // ===================== Jogo ao vivo no fundo =====================
+ipcMain.handle('live:snap', (e, on) => sendCmd('snap|' + (on ? 'on' : 'off')));
 ipcMain.handle('live:source', async () => {
   try {
     const g = gameInfo();

@@ -84,6 +84,7 @@ async function startLive() {
   liveBusy = true;
   try {
     const id = await ST.liveSource();
+    if (!id && running.game && !running.web) useSnap(true); // sem vídeo da janela: usa as fotos ao vivo do jogo
     if (id && running.game) {
       liveStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } } });
       liveHwnd = running.hwnd;
@@ -94,16 +95,31 @@ async function startLive() {
   } catch (e) { stopLive(); }
   liveBusy = false;
 }
+// Plano B do fundo ao vivo: o StarkOS tira fotos seguidas da janela do jogo (funciona com qualquer jogo)
+let snapMode = false;
+function useSnap(on) {
+  if (snapMode === on) return;
+  snapMode = on; ST.liveSnap(on);
+  $('liveImg').hidden = !on;
+  if (on) { $('live').hidden = true; document.body.classList.add('islive'); }
+  else if (!liveStream) document.body.classList.remove('islive');
+}
+ST.onLiveSnap(f => {
+  if (!snapMode || !running.game) return;
+  const u = 'file:///' + f.replace(/\\/g, '/') + '?' + Date.now(), im = new Image();
+  im.onload = () => { if (snapMode) $('liveImg').src = u; };
+  im.src = u;
+});
 function stopLive() {
   if (liveStream) liveStream.getTracks().forEach(t => t.stop());
   liveStream = null;
   const v = $('live'); v.srcObject = null; v.hidden = true;
-  document.body.classList.remove('islive');
+  if (!snapMode) document.body.classList.remove('islive');
 }
 // se a imagem do jogo cair ou ficar toda preta (o jogo recarregou, trocou de janela...), volta sozinha
 let liveHwnd = null, liveBlack = 0;
 setInterval(() => {
-  if (running.game && !liveStream) return startLive();
+  if (running.game && !liveStream && !snapMode) return startLive();
   const v = $('live');
   if (!liveStream || !document.hasFocus() || !v.videoWidth) { liveBlack = 0; return; }
   try {
@@ -111,10 +127,10 @@ setInterval(() => {
     const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, 32, 18);
     const d = x.getImageData(0, 0, 32, 18).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i], d[i + 1], d[i + 2]);
     liveBlack = m < 12 ? liveBlack + 1 : 0;
-    if (liveBlack >= 2) { liveBlack = 0; stopLive(); startLive(); }
+    if (liveBlack >= 1) { liveBlack = 0; stopLive(); if (!running.web) useSnap(true); else startLive(); } // vídeo preto: troca pro plano B
   } catch (e) {}
 }, 3000);
-window.addEventListener('focus', () => { const v = $('live'); if (liveStream) v.play().catch(() => {}); else startLive(); });
+window.addEventListener('focus', () => { const v = $('live'); if (snapMode) ST.liveSnap(true); else if (liveStream) v.play().catch(() => {}); else startLive(); });
 
 let steamUser = null, profs = null;
 const curProf = () => profs ? profs.list.find(p => p.id === profs.active) || profs.list[0] : { name: 'João', color: '#3d6bff' };
@@ -643,8 +659,9 @@ function setRunning(info) {
   running = info || { game: false };
   musicKey = null; updateMusic();
   renderTiles();
-  if (!running.game) stopLive();
-  else if (!was || !liveStream || info.hwnd !== liveHwnd) { stopLive(); startLive(); }
+  if (!running.game) { stopLive(); useSnap(false); }
+  else if (!was || info.hwnd !== liveHwnd) { stopLive(); useSnap(false); liveHwnd = info.hwnd; startLive(); }
+  else if (!liveStream && !snapMode) startLive();
 }
 S.onOverlay(info => menuJogo(info));
 S.onRunning(info => setRunning(info));

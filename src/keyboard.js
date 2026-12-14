@@ -37,3 +37,13 @@ S.onPad(k => {
 });
 S.onKbdOpen(() => { typed = ''; shift = false; r = 1; c = 0; draw(); });
 draw();
+
+// o teclado sempre cabe inteiro na janela (em TVs com zoom ele ficava cortado em cima)
+function fit() {
+  const k = document.querySelector('.k'); if (!k) return;
+  k.style.zoom = 1;
+  const h = k.getBoundingClientRect().height + 24, w = k.getBoundingClientRect().width + 24;
+  const z = Math.min(1, innerHeight / h, innerWidth / w);
+  k.style.zoom = z < 1 ? z.toFixed(3) : 1;
+}
+addEventListener('resize', fit); S.onKbdOpen(() => setTimeout(fit, 30)); setTimeout(fit, 50);

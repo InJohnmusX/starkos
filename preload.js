@@ -84,6 +84,8 @@ contextBridge.exposeInMainWorld('starkStore', {
   get: (what, arg) => ipcRenderer.invoke('store:get', what, arg),
   icon: url => ipcRenderer.invoke('web:icon', url),
   openWeb: (key, url) => ipcRenderer.invoke('webapp:open', key, url),
+  liveSnap: on => ipcRenderer.invoke('live:snap', on),
+  onLiveSnap: fn => ipcRenderer.on('live-snap', (e, f) => fn(f)),
   liveSource: () => ipcRenderer.invoke('live:source'),
   dlSteam: g => ipcRenderer.invoke('dl:steam', g),
   dlApp: a => ipcRenderer.invoke('dl:app', a),

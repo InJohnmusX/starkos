@@ -84,7 +84,7 @@ footer{position:absolute;left:4.4vw;right:4.4vw;bottom:3vh;display:flex;justify-
 .tile .ico.full,.card .pic .ico.full{width:100%;height:100%;object-fit:cover}
 
 /* ---------- jogo ao vivo no fundo ---------- */
-#live{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#live,#liveImg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 body.islive #wall,body.islive #bgcircle{display:none}
 body.islive #shade{display:block;background:linear-gradient(90deg,rgba(4,9,26,.85),rgba(4,9,26,.35) 70%)}
 .tile.running::after{content:"";position:absolute;left:50%;bottom:6px;width:22%;height:4px;margin-left:-11%;border-radius:2px;background:#fff}
