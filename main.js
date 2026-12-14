@@ -246,13 +246,21 @@ public static class StarkHelper {
     } catch {}
   }
   static Dictionary<uint, bool> gameCache = new Dictionary<uint, bool>();
+  // caminho do programa do jeito mais leve do Windows (o mesmo do Gerenciador de Tarefas): não "abre" o jogo por dentro
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int f, StringBuilder s, ref int n);
+  static string ExePath(uint pid) {
+    IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return "";
+    try { var sb = new StringBuilder(1024); int n = 1024; return QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString() : ""; } finally { CloseHandle(h); }
+  }
+  static Dictionary<uint, bool> acCache = new Dictionary<uint, bool>();
+  static bool IsAC(uint pid) { bool v; if (pid == 0) return false; if (acCache.TryGetValue(pid, out v)) return v; v = HasAntiCheat(pid); acCache[pid] = v; return v; }
   static bool IsGameProc(uint pid, string cls) {
     bool g;
     if (gameCache.TryGetValue(pid, out g)) return g;
     g = cls == "UnityWndClass" || cls == "UnrealWindow" || cls == "WINDOWSCLIENT" || cls == "GLFW30" || cls == "LWJGL" || cls.StartsWith("Valve001") || cls == "SDL_app" && !PName(pid).StartsWith("steam");
     if (!g) {
       try {
-        string p = Process.GetProcessById((int)pid).MainModule.FileName.ToLower().Replace((char)92, '/');
+        string p = ExePath(pid).ToLower().Replace((char)92, '/');
         g = p.Contains("/steamapps/common/") || p.Contains("/epic games/") && !p.Contains("launcher") || p.Contains("/riot games/") || p.Contains("/xboxgames/") || p.Contains("/roblox/versions/") && p.Contains("robloxplayer") || p.Contains("/games/") || p.Contains("/ea games/") || p.Contains("/ubisoft game launcher/games/");
       } catch {}
     }
@@ -336,6 +344,7 @@ public static class StarkHelper {
     return (r.r - r.l) > GetSystemMetrics(0) / 2 && (r.b - r.t) > GetSystemMetrics(1) / 2;
   }
   static void MakeFull(IntPtr h, bool game) {
+    { uint mp; GetWindowThreadProcessId(h, out mp); if (IsAC(mp)) return; } // jogo com anti-cheat: não mexe na janela dele
     if (IsHungAppWindow(h)) return; // janela travada: não mexe (senão o StarkOS esperaria junto)
     const int CAP = 0x00C00000, FRAME = 0x00040000, MAXB = 0x10000, MINB = 0x20000, SYS = 0x80000;
     int st = GetWindowLong(h, -16);
@@ -364,7 +373,8 @@ public static class StarkHelper {
     while (true) {
       try {
         IntPtr w = snapWin;
-        if (snapOn && w != IntPtr.Zero && IsWindow(w) && !IsIconic(w) && !IsHungAppWindow(w)) {
+        uint swp = 0; if (w != IntPtr.Zero) GetWindowThreadProcessId(w, out swp);
+        if (snapOn && w != IntPtr.Zero && IsWindow(w) && !IsIconic(w) && !IsHungAppWindow(w) && !IsAC(swp)) { // jogo com anti-cheat: sem fotos da janela
           // tamanho real da janela em pixels (com zoom do Windows na TV o tamanho "normal" vem menor e a foto saía cortada)
           RECT r; if (DwmGetWindowAttribute(w, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0) GetWindowRect(w, out r);
           int W = r.r - r.l, H = r.b - r.t;
@@ -392,14 +402,14 @@ public static class StarkHelper {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
-  static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero;
+  static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero; static bool acWarned = false;
   static double restX = 0, restY = 0; static int lastLx = 0, lastLy = 0; static long stillSince = 0;
   static bool HasAntiCheat(uint pid) {
     try {
-      string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
+      string exe = ExePath(pid); if (exe == "") return false; string dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
       string n = Path.GetFileNameWithoutExtension(exe).ToLower();
-      if (n.Contains("roblox") || n.Contains("valorant") || n.Contains("fortnite") || n.Contains("r5apex") || n.Contains("cod") || n.Contains("bloodstrike")) return true;
-      foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS", "AntiCheat", "vgc" }) if (Directory.Exists(Path.Combine(d, x))) return true;
+      if (n.Contains("roblox") || n.Contains("valorant") || n.Contains("fortnite") || n.Contains("r5apex") || n.Contains("cod") || n.Contains("bloodstrike") || n.Contains("marvel") || n.Contains("rivals") || n.Contains("pubg") || n.Contains("tslgame") || n.Contains("cs2") || n.Contains("dota2") || n.Contains("leagueclient") || n.Contains("league of legends") || n.Contains("rainbowsix") || n.Contains("destiny2") || n.Contains("eldenring") || n.Contains("deltaforce") || n.Contains("thefinals") || n.Contains("overwatch") || n.Contains("genshin") || n.Contains("starrail") || n.Contains("zenless") || n.Contains("naraka") || n.Contains("eternalreturn")) return true;
+      foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS", "AntiCheat", "vgc", "AntiCheatExpert", "ACE", "Win64/AntiCheatExpert", "nProtect", "XignCode", "mhypbase" }) if (Directory.Exists(Path.Combine(d, x))) return true;
       foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat_x64.dll", "BEClient_x64.dll", "EasyAntiCheat_EOS_Setup.exe", "start_protected_game.exe" }) if (File.Exists(Path.Combine(d, x))) return true;
     } catch {}
     return false;
@@ -418,7 +428,7 @@ public static class StarkHelper {
   }
   // modo desempenho: o jogo ganha prioridade alta e o resto fica mais baixo
   static void Prio(uint gp, bool on) {
-    try { if (gp != 0) Process.GetProcessById((int)gp).PriorityClass = on ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {}
+    try { if (gp != 0 && !IsAC(gp)) Process.GetProcessById((int)gp).PriorityClass = on ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {} // anti-cheat: não mexe na prioridade
     foreach (var n in new[] { "steamwebhelper", "epicgameslauncher", "eadesktop", "onedrive", "searchapp", "searchui", "msedgewebview2" })
       foreach (var p in Process.GetProcessesByName(n)) { try { p.PriorityClass = on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; } catch {} }
   }
@@ -620,8 +630,8 @@ public static class StarkHelper {
             else if (cmd == "kbdback") { if (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) { Front(kbdPrev); uint kp; GetWindowThreadProcessId(kbdPrev, out kp); string kk; bool isGame = (pidKind.TryGetValue(kp, out kk) && kk == "game") || IsGameProc(kp, Cls(kbdPrev)); if (!isGame) ShowCursor(); } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
             else if (cmd == "freeze|on") { freezeWant = gamePid; freezeSince = DateTime.UtcNow.Ticks; } // só pausa depois que o menu estiver na frente
             else if (cmd == "freeze|off") { freezeWant = 0; Unfreeze(); }
-            else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
-            else if (cmd == "homeprio|off") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.Normal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = perfOn ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {} } }
+            else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0 && !IsAC(gamePid)) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
+            else if (cmd == "homeprio|off") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.Normal; } catch {} } if (gamePid != 0 && !IsAC(gamePid)) { try { Process.GetProcessById((int)gamePid).PriorityClass = perfOn ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {} } }
             else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
             else if (cmd == "prio|off") { perfOn = false; Prio(gamePid, false); }
             else if (cmd == "mousemode|on") forceMouse = true;
@@ -761,6 +771,8 @@ public static class StarkHelper {
           }
 
           bool emu = ((!mine && (fgApp || gameMouse)) || (mine && (forceMouse || (gameMouse && !overlayMode)))) && !guide;
+          // jogo com anti-cheat na frente: o StarkOS não mexe o mouse nele (o anti-cheat acharia que é trapaça e fecharia o jogo)
+          if (emu && !mine) { uint afp; GetWindowThreadProcessId(GetForegroundWindow(), out afp); if (IsAC(afp)) { emu = false; if (gameMouse && !acWarned) { acWarned = true; Out("ACPAUSE"); } } else acWarned = false; }
           if (tick % 4 == 0) {
             PT cp; GetCursorPos(out cp); LII l2 = new LII(); l2.size = 8; GetLastInputInfo(ref l2);
             bool moved = cp.x != lastPos.x || cp.y != lastPos.y, typed = l2.time != lastInput;
@@ -908,6 +920,7 @@ function onHelper(line) {
   if (!line) return;
   helperSeen = Date.now();
   if (line === 'VIVO') return;
+  if (line === 'ACPAUSE') { notice('Cursor pausado neste jogo', 'Ele tem anti-cheat: o Cursor poderia fazer o jogo fechar. Use o controle normal ou um mouse de verdade aqui'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
