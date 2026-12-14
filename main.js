@@ -1487,6 +1487,85 @@ ipcMain.handle('uac:set', async (e, free) => {
 });
 function adminFile(id, ext) { try { return fs.readFileSync(path.join(adminDir(), id + ext), 'utf8'); } catch (e) { return null; } }
 
+// ---------- Limpeza do PC: só arquivos temporários e restos que o Windows e os programas não usam mais ----------
+const CLEAN_PS = String.raw`
+param($mode, $part, $recycle)
+$ErrorActionPreference = 'SilentlyContinue'
+$old = (Get-Date).AddHours(-2)
+function SizeOf($paths, $filter) { $t = 0; foreach ($p in $paths) { if (Test-Path $p) { $t += (Get-ChildItem -LiteralPath $p -Recurse -Force -File -Filter $filter -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } }; [double]$t }
+function Wipe($paths, $filter, $onlyOld) {
+  foreach ($p in $paths) {
+    if (-not (Test-Path $p)) { continue }
+    Get-ChildItem -LiteralPath $p -Recurse -Force -File -Filter $filter -ErrorAction SilentlyContinue | Where-Object { -not $onlyOld -or $_.LastWriteTime -lt $old } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    Get-ChildItem -LiteralPath $p -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { if (-not (Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } }
+  }
+}
+$la = $env:LOCALAPPDATA; $win = $env:windir
+if (-not $la -or -not $win -or -not $env:TEMP -or $env:TEMP.Length -lt 6) { Write-Output 'FREED 0'; exit 0 } # nunca limpa sem saber exatamente onde
+$edgeOn = [bool](Get-Process msedge -ErrorAction SilentlyContinue); $chromeOn = [bool](Get-Process chrome -ErrorAction SilentlyContinue)
+function BrowserCache($root) { $o = @(); foreach ($prof in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) { foreach ($c in 'Cache', 'Code Cache', 'GPUCache', 'Service Worker\CacheStorage') { $o += (Join-Path $prof.FullName $c) } }; $o }
+$user = @(
+  @{ k = 'temp'; name = 'Arquivos temporários'; p = @($env:TEMP); f = '*'; old = $true },
+  @{ k = 'crash'; name = 'Relatórios de erro e travamentos'; p = @("$la\CrashDumps", "$la\Microsoft\Windows\WER"); f = '*'; old = $false },
+  @{ k = 'thumbs'; name = 'Miniaturas antigas de fotos e vídeos'; p = @("$la\Microsoft\Windows\Explorer"); f = 'thumbcache_*.db'; old = $false }
+)
+if (-not $edgeOn) { $user += @{ k = 'edge'; name = 'Cache do navegador Edge'; p = (BrowserCache "$la\Microsoft\Edge\User Data"); f = '*'; old = $false } }
+if (-not $chromeOn) { $user += @{ k = 'chrome'; name = 'Cache do Google Chrome'; p = (BrowserCache "$la\Google\Chrome\User Data"); f = '*'; old = $false } }
+$adm = @(
+  @{ k = 'wintemp'; name = 'Arquivos temporários do Windows'; p = @("$win\Temp"); f = '*'; old = $true },
+  @{ k = 'wu'; name = 'Restos de atualizações do Windows'; p = @("$win\SoftwareDistribution\Download"); f = '*'; old = $true },
+  @{ k = 'do'; name = 'Cache de entrega de atualizações'; p = @("$win\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"); f = '*'; old = $false },
+  @{ k = 'werall'; name = 'Relatórios de erro do Windows'; p = @("$env:ProgramData\Microsoft\Windows\WER\ReportArchive", "$env:ProgramData\Microsoft\Windows\WER\ReportQueue", "$win\Minidump"); f = '*'; old = $false }
+)
+function Bin() { $t = 0; try { $sh = New-Object -ComObject Shell.Application; foreach ($i in $sh.Namespace(10).Items()) { $t += $i.Size } } catch {}; [double]$t }
+if ($mode -eq 'scan') {
+  $list = @()
+  foreach ($c in ($user + $adm)) { $list += [pscustomobject]@{ k = $c.k; name = $c.name; bytes = (SizeOf $c.p $c.f) } }
+  $list += [pscustomobject]@{ k = 'lixeira'; name = 'Lixeira'; bytes = (Bin) }
+  [Console]::OutputEncoding = [Text.Encoding]::UTF8
+  Write-Output (ConvertTo-Json @{ list = $list } -Depth 4 -Compress)
+  exit 0
+}
+$set = if ($part -eq 'admin') { $adm } else { $user }
+$before = 0; foreach ($c in $set) { $before += (SizeOf $c.p $c.f) }
+if ($part -eq 'admin') {
+  Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
+  try { Delete-DeliveryOptimizationCache -Force -ErrorAction SilentlyContinue } catch {}
+}
+foreach ($c in $set) { Wipe $c.p $c.f $c.old }
+if ($part -eq 'admin') { Start-Service wuauserv -ErrorAction SilentlyContinue }
+$after = 0; foreach ($c in $set) { $after += (SizeOf $c.p $c.f) }
+$freed = [math]::Max(0, $before - $after)
+if ($part -ne 'admin' -and $recycle -eq '1') { $b = Bin; Clear-RecycleBin -Force -ErrorAction SilentlyContinue; $freed += [math]::Max(0, $b - (Bin)) }
+Write-Output ('FREED ' + [long]$freed)
+exit 0
+`;
+function cleanPs1() {
+  fs.mkdirSync(adminDir(), { recursive: true });
+  const f = path.join(adminDir(), 'limpeza.ps1');
+  fs.writeFileSync(f, '﻿' + CLEAN_PS, 'utf8');
+  return f;
+}
+const PS_EXE = () => path.join(process.env.SystemRoot || 'C:' + String.fromCharCode(92) + 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+ipcMain.handle('clean:scan', () => new Promise(r => {
+  execFile(PS_EXE(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanPs1(), 'scan', '-', '0'], { windowsHide: true, timeout: 120000, maxBuffer: 5e6 }, (e, so) => {
+    try { const t = String(so || ''); r(JSON.parse(t.slice(t.indexOf('{')))); } catch (er) { log('limpeza: não deu pra procurar'); r(null); }
+  });
+}));
+ipcMain.handle('clean:run', async (e, recycle) => {
+  const ps1 = cleanPs1();
+  const freedOf = t => +((String(t || '').match(/FREED (\d+)/) || [])[1] || 0);
+  const local = new Promise(r => execFile(PS_EXE(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, 'clean', 'user', recycle ? '1' : '0'], { windowsHide: true, timeout: 600000 }, (er, so) => r(freedOf(so))));
+  let admin = 0, hasAdmin = await adminReady();
+  if (hasAdmin) {
+    const id = await adminRun(PS_EXE(), `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}" clean admin 0`);
+    for (let i = 0; i < 600 && id; i++) { await new Promise(r => setTimeout(r, 1000)); if (adminFile(id, '.done') != null) break; }
+    admin = id ? freedOf(adminFile(id, '.log')) : 0;
+  }
+  const freed = (await local) + admin;
+  log('limpeza: liberou ' + Math.round(freed / 1048576) + ' MB');
+  return { freed, admin: hasAdmin };
+});
 // ---------- Entrar sem senha ao ligar o PC (o Windows entra sozinho e abre o StarkOS) ----------
 // A senha fica guardada no cofre protegido do Windows (o mesmo que o próprio Windows usa), nunca em texto aberto.
 const AUTOLOGON_PS = String.raw`

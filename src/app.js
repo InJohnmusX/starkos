@@ -606,6 +606,34 @@ async function autologonApply(on, pw) {
   if (view === 'ajustes') { await loadSetInfo(); renderSetPanel(true); }
   return r;
 }
+// ===================== Limpeza do PC =====================
+const gbs = n => n >= 1073741824 ? (n / 1073741824).toFixed(1).replace('.', ',') + ' GB' : Math.max(0, Math.round(n / 1048576)) + ' MB';
+let cleaning = false;
+async function menuLimpeza() {
+  if (cleaning) return toast('A limpeza já está acontecendo...');
+  modal('Limpeza do PC', 'Procurando lixo no PC... (leva alguns segundos)', [{ label: 'Cancelar' }]);
+  const r = await S.cleanScan();
+  if (!modalOpen) return; // a pessoa cancelou
+  if (!r || !r.list) return modal('Limpeza do PC', 'Não deu pra procurar agora. Tente de novo daqui a pouco.', [{ label: 'OK' }]);
+  const list = r.list.filter(x => x.bytes > 0);
+  const semLixeira = list.filter(x => x.k !== 'lixeira').reduce((t, x) => t + x.bytes, 0);
+  const lix = (list.find(x => x.k === 'lixeira') || {}).bytes || 0;
+  if (semLixeira + lix < 1048576) return modal('Limpeza do PC', 'O PC já está limpinho! Não achei lixo pra apagar.', [{ label: 'OK' }]);
+  const linhas = list.sort((a, b) => b.bytes - a.bytes).map(x => '• ' + x.name + ': ' + gbs(x.bytes)).join('\n');
+  const btns = [];
+  if (lix > 0) btns.push({ label: 'Limpar tudo (' + gbs(semLixeira + lix) + ')', fn: () => setTimeout(() => runLimpeza(true), 0) });
+  if (semLixeira > 0) btns.push({ label: (lix > 0 ? 'Limpar sem esvaziar a Lixeira (' : 'Limpar (') + gbs(semLixeira) + ')', fn: () => setTimeout(() => runLimpeza(false), 0) });
+  btns.push({ label: 'Cancelar' });
+  modal('Limpeza do PC', 'Achei ' + gbs(semLixeira + lix) + ' de lixo:\n\n' + linhas + '\n\nSó apaga arquivos temporários e restos que o PC não usa mais. Seus jogos, saves, fotos e programas não são mexidos.' + (lix > 0 ? ' A Lixeira só é esvaziada se você escolher "Limpar tudo".' : ''), btns);
+}
+async function runLimpeza(recycle) {
+  cleaning = true;
+  modal('Limpando...', 'Apagando o lixo do PC. Pode continuar usando o StarkOS, eu aviso quando terminar.', [{ label: 'OK' }]);
+  const r = await S.cleanRun(recycle);
+  cleaning = false;
+  const freed = (r && r.freed) || 0;
+  modal('Limpeza concluída!', freed > 1048576 ? 'Pronto! Liberei ' + gbs(freed) + ' no PC.' + (r && r.admin === false ? '\n\nAlgumas partes do Windows precisam da permissão do StarkOS (Ajustes > Sistema e permissões) pra serem limpas.' : '') : 'Pronto! Alguns arquivos estavam sendo usados por programas abertos e ficaram pra próxima limpeza.', [{ label: 'OK' }]);
+}
 // ===================== Ajustes (tela própria, estilo Xbox: categorias à esquerda, opções à direita) =====================
 const SET_CATS = [
   { id: 'geral', name: 'Geral', ico: '⚙' },
@@ -1425,6 +1453,7 @@ $('tabFriends').onclick = () => openView('amigos');
 $('btnFrRefresh').onclick = () => { if (friendId) renderFriend(friendId); else renderFriends(); };
 $('btnEnergia').onclick = menuEnergia;
 $('btnAjustes').onclick = menuAjustes;
+$('btnLimpar').onclick = menuLimpeza;
 $('btnBusca').onclick = () => openView('busca');
 $('avatar').onclick = menuPerfil;
 $('btnJogar').onclick = () => openTile(sel);

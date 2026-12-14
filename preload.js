@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('stark', {
   saveClip: (u, b) => call('shots:save', u, b),
   achGet: () => call('ach:get'),
   achGame: (id, name) => call('ach:game', id, name),
+  cleanScan: () => call('clean:scan'),
+  cleanRun: (recycle) => call('clean:run', recycle),
   achEvent: n => call('ach:event', n),
   steamLogin: () => call('ach:steamLogin'),
   steamLogout: () => call('ach:steamLogout'),
