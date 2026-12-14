@@ -1279,7 +1279,8 @@ function setFocus(el, silent) {
   if (i != null && focused.classList.contains('tile') && +i !== sel) { if (silent) sel = +i; select(+i, true); }
   else if (!silent) sndMove();
 }
-function navRoot() { return !$('ask').hidden ? $('ask') : !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : $('main'); }
+// dentro da loja, a seleção fica só na loja (as abas de cima, como Downloads e Amigos, ficam de fora; o B volta pro início)
+function navRoot() { return !$('ask').hidden ? $('ask') : !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : view === 'store' ? $('viewStore') : $('main'); }
 function navCandidates() { return [...navRoot().querySelectorAll('.nav')].filter(e => e.offsetParent !== null && !e.disabled); }
 function move(dir) {
   if (welcomeOn) return press(dir);

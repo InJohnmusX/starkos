@@ -1179,6 +1179,17 @@ function fixedItems() {
   ];
 }
 
+// apps instalados pela Microsoft Store, menos as peças do próprio Windows
+function storeStartApps() {
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | Select-Object Name, AppID | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
+    try {
+      let j = JSON.parse(String(so || '').trim() || '[]'); if (!Array.isArray(j)) j = [j];
+      const sys = /^(microsoft\.|windows\.|microsoftwindows\.|microsoftcorporationii\.|ms-|c5e2524a-|e2a4f912-|1527c705-|f46d4000-|realtek|nvidia|amd|intel|dolby|appup\.intel|ad2f1837\.)/i;
+      const okMs = /^microsoft\.(gamingapp|xboxapp|minecraftuwp|todos|whiteboard|microsoftsolitairecollection)/i;
+      r(j.filter(x => x && x.AppID && x.Name).map(x => ({ name: x.Name, id: x.AppID })).filter(x => !sys.test(x.id) || okMs.test(x.id)));
+    } catch (er) { r([]); }
+  }));
+}
 async function scanAll() {
   log('procura: começando');
   const env = process.env, sc = [];
@@ -1227,6 +1238,16 @@ async function scanAll() {
     if (key === 'steam') item.launch = { type: 'uri', value: 'steam://open/bigpicture' }; // Steam no modo do controle
     (isGame ? games : apps).push(item);
   }
+  // apps da Microsoft Store (Netflix, Prime Video, WhatsApp...): não têm atalho comum
+  const storeApps = await storeStartApps();
+  for (const u of storeApps) {
+    const key = norm(u.name); if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const p = 'shell:AppsFolder' + String.fromCharCode(92) + u.id;
+    (GAME_NAME.test(u.name) ? games : apps).push({ id: 'uwp:' + u.id.split('_')[0], name: u.name, kind: GAME_NAME.test(u.name) ? 'game' : 'app', launch: { type: 'aumid', value: p }, iconPath: p, target: p });
+  }
+  const sInfo = storeApps.length ? await shortcutInfo(storeApps.map(u => 'shell:AppsFolder' + String.fromCharCode(92) + u.id)) : {};
+  Object.assign(info, sInfo);
   const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
   games.sort(byName); apps.sort(byName);
   const all = [...fixedItems(), ...games, ...apps];
@@ -1373,6 +1394,11 @@ ipcMain.handle('launch', async (e, item) => {
     const l = item.launch || {};
     if (l.type === 'webapp') { openWebApp(l.value); return ''; }
     if (item.id === 'explorer') { await openExplorer(); return ''; }
+    if (l.type === 'aumid') { // app da Microsoft Store
+      try { await shell.openExternal(l.value); }
+      catch (er) { spawn(path.join(process.env.windir || 'C:\\Windows', 'explorer.exe'), [l.value], { detached: true, stdio: 'ignore' }).unref(); }
+      return '';
+    }
     if (l.type === 'uri') await shell.openExternal(l.value);
     else { const r = await shell.openPath(l.value); if (r) return r; }
     return '';
@@ -1847,6 +1873,17 @@ const APPS = [
   ['TeamViewer', 'TeamViewer.TeamViewer', 'teamviewer.com'], ['Malwarebytes', 'Malwarebytes.Malwarebytes', 'malwarebytes.com'],
   ['qBittorrent', 'qBittorrent.qBittorrent', 'qbittorrent.org'], ['Microsoft Teams', 'Microsoft.Teams', 'teams.microsoft.com']
 ];
+// apps da Microsoft Store (filmes, séries, música, redes sociais...). "?" = o código é achado pelo nome na hora de instalar
+const STORE_APPS = [
+  ['Netflix', '9WZDNCRFJ3TJ', 'netflix.com'], ['Prime Video', '9P6RC76MSMMJ', 'primevideo.com'], ['Disney+', '?Disney+', 'disneyplus.com'],
+  ['Max', '?Max: Stream HBO, TV, & Movies', 'max.com'], ['Crunchyroll', '?Crunchyroll', 'crunchyroll.com'], ['Apple TV', '?Apple TV', 'tv.apple.com'],
+  ['Apple Music', '?Apple Music', 'music.apple.com'], ['Paramount+', '?Paramount+', 'paramountplus.com'], ['Globoplay', '?Globoplay', 'globoplay.globo.com'],
+  ['Spotify', '9NCBCSZSJRSB', 'spotify.com'], ['Deezer', '?Deezer', 'deezer.com'], ['Amazon Music', '?Amazon Music', 'music.amazon.com'],
+  ['WhatsApp', '9NKSQGP7F2NH', 'whatsapp.com'], ['Instagram', '?Instagram', 'instagram.com'], ['TikTok', '?TikTok', 'tiktok.com'],
+  ['Messenger', '?Messenger', 'messenger.com'], ['Xbox', '?Xbox', 'xbox.com'], ['Pluto TV', '?Pluto TV', 'pluto.tv'],
+  ['Plex', '?Plex', 'plex.tv'], ['Twitch', '?Twitch', 'twitch.tv'], ['iCloud', '?iCloud', 'icloud.com'], ['Canva', '?Canva', 'canva.com'],
+  ['CapCut', '?CapCut', 'capcut.com'], ['ChatGPT', '?ChatGPT', 'chatgpt.com'], ['Claude', '?Claude', 'claude.ai']
+];
 // apps que funcionam direto com controle de videogame
 const APPS_PAD = [
   ['Steam', 'Valve.Steam', 'steampowered.com'], ['Kodi', 'XBMCFoundation.Kodi', 'kodi.tv'], ['Plex HTPC', 'Plex.PlexHTPC', 'plex.tv'],
@@ -1936,7 +1973,13 @@ ipcMain.handle('store:get', async (e, what, arg) => {
         dev: (d.developers || []).join(', '), date: d.release_date ? d.release_date.date : '', soon: d.release_date && d.release_date.coming_soon
       };
     }
-    if (what === 'apps') return [...APPS_PAD.map(a => [...a, true]), ...APPS.filter(a => !APPS_PAD.some(p => p[1] === a[1]))].map(([name, id, dom, pad]) => ({ id, name, pad: !!pad, icon: `https://www.google.com/s2/favicons?domain=${dom}&sz=256` }));
+    if (what === 'apps') {
+      const ico = dom => `https://www.google.com/s2/favicons?domain=${dom}&sz=256`;
+      const base = [...APPS_PAD.map(a => [...a, true]), ...APPS.filter(a => !APPS_PAD.some(p => p[1] === a[1]))].map(([name, id, dom, pad]) => ({ id, name, pad: !!pad, src: 'winget', icon: ico(dom) }));
+      const store = STORE_APPS.filter(a => !base.some(b => b.name === a[0])).map(([name, id, dom]) => ({ id: id.startsWith('?') ? 'msq:' + id.slice(1) : id, name, pad: false, src: 'msstore', icon: ico(dom) }));
+      // os mais famosos (filmes e séries) primeiro
+      return [...store.slice(0, 9), ...base, ...store.slice(9)];
+    }
     if (what === 'img') {
       const j = await getJson(`${STEAM}/api/appdetails?appids=${arg}&cc=br&l=portuguese&filters=basic`);
       return j[arg] && j[arg].success ? j[arg].data.header_image : null;
@@ -1945,9 +1988,16 @@ ipcMain.handle('store:get', async (e, what, arg) => {
   } catch (er) { log('loja: ' + er.message); return null; }
 });
 
-function wingetSearch(term) {
+// procura em todo o catálogo do instalador do Windows e na Microsoft Store
+async function wingetSearch(term) {
+  const [a, b] = await Promise.all([wingetSearch1(term, 'winget'), wingetSearch1(term, 'msstore')]);
+  const out = [], seen = new Set();
+  for (const x of [...b.slice(0, 15), ...a]) { const k = x.name.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(x); }
+  return out.slice(0, 50);
+}
+function wingetSearch1(term, source) {
   return new Promise(res => {
-    execFile('winget', ['search', term, '--source', 'winget', '--accept-source-agreements', '--disable-interactivity'], { windowsHide: true, timeout: 40000, maxBuffer: 5e6 }, (e, so) => {
+    execFile('winget', ['search', term, '--source', source, '--accept-source-agreements', '--disable-interactivity'], { windowsHide: true, timeout: 40000, maxBuffer: 5e6 }, (e, so) => {
       try {
         const lines = String(so || '').split(/\r?\n/).map(l => l.replace(/^.*\r/, ''));
         const hi = lines.findIndex(l => /\bId\b/.test(l) && /(Version|Vers)/.test(l));
@@ -1957,7 +2007,7 @@ function wingetSearch(term) {
         for (const l of lines.slice(hi + 2)) {
           if (!l.trim()) continue;
           const name = l.slice(0, idCol).trim(), id = l.slice(idCol, verCol).trim().split(/\s+/)[0];
-          if (name && id && /\./.test(id)) out.push({ id, name, icon: null });
+          if (name && id && (source === 'msstore' ? /^[0-9A-Z]{12}$/.test(id) : /\./.test(id))) out.push({ id, name, src: source, icon: null });
         }
         res(out.slice(0, 40));
       } catch (er) { res([]); }
@@ -2134,7 +2184,7 @@ ipcMain.handle('dl:app', (e, a) => {
   const id = 'app:' + a.id;
   const d = downloads.get(id);
   if (d && d.state !== 'erro' && d.state !== 'concluido') return true;
-  downloads.set(id, { id, kind: 'app', pkg: a.id, wingetId: a.id, name: a.name, img: a.icon, state: 'na fila', percent: 0, done: 0, total: 0, speed: 0, started: Date.now() });
+  downloads.set(id, { id, kind: 'app', pkg: a.id, wingetId: a.id, src: a.src || (/^(msq:|[0-9A-Z]{12}$)/.test(a.id) ? 'msstore' : 'winget'), name: a.name, img: a.icon, state: 'na fila', percent: 0, done: 0, total: 0, speed: 0, started: Date.now() });
   dlSave(); dlSend(); runQueue(); return true;
 });
 const toBytes = (n, u) => parseFloat(String(n).replace(',', '.')) * ({ KB: 1024, MB: 1048576, GB: 1073741824 }[u.toUpperCase()] || 1);
@@ -2143,6 +2193,21 @@ function runQueue() {
   const d = [...downloads.values()].find(x => x.kind === 'app' && x.state === 'na fila');
   if (!d) return;
   wingetBusy = d; d.state = 'baixando'; d.percent = 0; dlSend();
+  if (d.src === 'msstore') {
+    // apps da Microsoft Store: instalam na conta do usuário (o modo administrador não é aceito pela Store)
+    (async () => {
+      let pkg = d.pkg;
+      if (pkg.startsWith('msq:')) {
+        const want = pkg.slice(4), n = x => x.toLowerCase().replace(/[^a-z0-9+]/g, '');
+        const r = await wingetSearch1(want, 'msstore');
+        const hit = r.find(x => n(x.name) === n(want)) || r.find(x => n(x.name).startsWith(n(want))) || r[0];
+        if (!hit) { d.state = 'erro'; d.msg = 'Não achei esse app na Microsoft Store'; wingetBusy = null; dlSave(); dlSend(); runQueue(); return; }
+        pkg = hit.id;
+      }
+      runLocalWinget(d, ['install', '--id', pkg, '-e', '--source', 'msstore', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity']);
+    })();
+    return;
+  }
   const wargs = ['install', '--id', d.pkg, '-e', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'];
   adminReady().then(ok => ok ? runAdminWinget(d, wargs) : runLocalWinget(d, wargs));
 }
