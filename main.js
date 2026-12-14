@@ -1804,7 +1804,7 @@ setInterval(async () => {
 let libLast = 0, libWait = null;
 function libChanged() {
   if (libWait) return;
-  const wait = Math.max(3000, 20000 - (Date.now() - libLast));
+  const wait = Math.max(1500, 8000 - (Date.now() - libLast)); // coisa nova aparece rápido na tela inicial
   libWait = setTimeout(() => { libWait = null; libLast = Date.now(); if (win) win.webContents.send('lib-changed'); }, wait);
 }
 function watchLib() {
@@ -2855,7 +2855,25 @@ const downloads = new Map();
 const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
 function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd').map(pub)); }
+// a tela inicial achou um app novo: se ele estava na lista de downloads (instalador que não avisou que terminou), conclui
+ipcMain.handle('dl:seen', (e, names) => {
+  const n = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  for (const d of [...downloads.values()]) {
+    if (d.kind !== 'app' && d.kind !== 'web' && d.kind !== 'ms') continue;
+    if (d.state === 'concluido' || d.state === 'pausado' || d.state === 'erro') continue;
+    const dn = n(String(d.name).replace(/\.(exe|msi|zip)$/i, '').replace(/(setup|installer|instalador|install)/gi, ''));
+    if (dn.length < 3) continue;
+    if (names.some(x => { const a = n(x); return a === dn || (a.length >= 4 && (a.includes(dn) || dn.includes(a))); })) {
+      if (d.proc) { try { d.proc.kill(); } catch (er) {} }
+      if (d.adminPid) adminKill(d.adminPid); // o instalador já terminou e só ficou esperando o app que ele abriu
+      if (wingetBusy === d) { wingetBusy = null; setTimeout(runQueue, 500); }
+      dlDone(d);
+    }
+  }
+});
 function dlDone(d) {
+  if (d.doneOnce) return; d.doneOnce = true;
+  libChanged();
   storeCache = null; regCache = null; // instalou algo novo: a próxima procura olha tudo de novo
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
   notice('Download concluído', d.name + ' já está na tela inicial', d.img);

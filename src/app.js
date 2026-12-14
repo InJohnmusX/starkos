@@ -468,6 +468,7 @@ async function scan(showToast) {
   if (cfg.known) {
     const novos = all.filter(a => !cfg.known.includes(a.id) && a.id !== GALERIA.id && a.id !== YOUTUBE.id && !TVAPPS.some(t => t.id === a.id));
     for (const a of novos.reverse()) pinFront(a);
+    if (novos.length) ST.dlSeen(novos.map(a => a.name)).catch(() => {}); // tira da aba Downloads o que já instalou
     if (novos.length === 1) toast(novos[0].name + ' foi pra tela inicial');
     else if (novos.length > 1) toast(novos.length + ' novos na tela inicial');
   }
