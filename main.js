@@ -173,6 +173,28 @@ public static class StarkHelper {
     foreach (var p in kill) { try { var pr = Process.GetProcessById((int)p); pr.Kill(); } catch {} }
     return kill.Count;
   }
+  // avisos de programas (AMD, NVIDIA, Discord...) que aparecem por cima do StarkOS: escondidos e mostrados como aviso do StarkOS
+  static HashSet<long> popSeen = new HashSet<long>();
+  static readonly string[] POPUP_PROCS = { "radeonsoftware", "amdow", "amdrsserv", "amdrssrcext", "cncmd", "atieclxx", "amdsoftwareinstaller", "nvidia share", "nvsphelper64", "nvcontainer", "nvidia overlay", "discord", "onedrive", "widgets", "lghub", "icue", "razer synapse 3", "armourycrate", "afterburner", "rtss" };
+  static void CatchPopups(uint keepPid) {
+    EnumWindows((h, l) => {
+      try {
+        if (!IsWindowVisible(h)) return true;
+        long key = h.ToInt64(); if (popSeen.Contains(key)) return true;
+        uint p; GetWindowThreadProcessId(h, out p); if (p == keepPid) return true;
+        int ex = GetWindowLong(h, -20); if ((ex & 0x8) == 0) return true; // só janelas "sempre na frente"
+        RECT r; GetWindowRect(h, out r); int w = r.r - r.l, hh = r.b - r.t;
+        if (w < 60 || hh < 30 || w > GetSystemMetrics(0) * 6 / 10) return true; // aviso pequeno, não tela cheia
+        string pn = PName(p).ToLower(); bool known = false; foreach (var x in POPUP_PROCS) if (pn == x) { known = true; break; }
+        if (!known) return true;
+        if (pn == "steamwebhelper" && SteamBig(h)) return true;
+        popSeen.Add(key); if (popSeen.Count > 500) popSeen.Clear();
+        ShowWindowAsync(h, 0);
+        string t = Title(h); Out("POPUP|" + pn + "|" + t.Replace("|", "-"));
+      } catch {}
+      return true;
+    }, IntPtr.Zero);
+  }
   static volatile int psBat = -1;
   [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
   [StructLayout(LayoutKind.Sequential)] class MEMSTAT { public uint len = 64; public uint load; public ulong total, avail, tp, ap, tv, av, ex; }
@@ -512,6 +534,7 @@ public static class StarkHelper {
           string mode = "windows"; try { mode = File.ReadAllText(modeF).Trim(); } catch {}
           bool alive = false; try { alive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hbF)).TotalSeconds < 12; } catch {}
           stark = mode == "starkos" && alive;
+          if (stark && mine && tick % 33 == 0) CatchPopups((uint)pid);
           // outro ajudante assumiu: este sai
           if (!string.IsNullOrEmpty(token)) { string tk = null; try { tk = File.ReadAllText(Path.Combine(dir, "dono.txt")).Trim(); } catch {} if (tk != null && tk != token) { Unfreeze(); return; } }
           if (!powerOff) Taskbar(!stark);
@@ -901,6 +924,12 @@ function onHelper(line) {
     if (line.startsWith('BAT|')) { lastBat = line; batWaiters.splice(0).forEach(f => f(line)); }
     if (overlay && overlay.isVisible()) overlay.webContents.send('status', line);
     if (line.startsWith('PERF|') && hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) hudWin.webContents.send('status', line);
+  }
+  else if (line.startsWith('POPUP|')) {
+    const [, pn, t] = line.split('|');
+    const nome = /radeon|amd|cncmd|atie/.test(pn) ? 'AMD Software' : /nv/.test(pn) ? 'NVIDIA' : pn === 'discord' ? 'Discord' : pn === 'steamwebhelper' ? 'Steam' : pn === 'onedrive' ? 'OneDrive' : pn;
+    log('aviso de programa escondido: ' + pn + ' · ' + t);
+    notice(nome, t && t.trim() ? t.trim() : 'Mandou um aviso');
   }
   else if (line.startsWith('CLOSED|')) { sendRunning(); notice('Apps fechados', line.slice(7) + ' janela(s) fechada(s)'); }
   else if (line.startsWith('GAME|')) {
@@ -2426,6 +2455,9 @@ ipcMain.handle('webapp:open', (e, key, url) => openWebApp(key, url));
 let snapLogged = false;
 app.commandLine.appendSwitch('enable-features', 'WebRtcAllowWgcWindowCapturer,WebRtcAllowWgcScreenCapturer');
 // a placa de vídeo desenha a interface (animações mais lisas, sem tirar nenhum efeito)
+// a tela do StarkOS é sempre desenhada inteira: sem isso, quando uma janelinha (ex.: aviso da AMD) cobre o StarkOS,
+// o pedaço coberto ficava preto até mexer na tela
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 ipcMain.handle('live:snap', (e, on) => { log('fundo ao vivo: fotos ' + (on ? 'ligadas' : 'desligadas')); sendCmd('snap|' + (on ? 'on' : 'off')); });
