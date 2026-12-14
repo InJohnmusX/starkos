@@ -2559,7 +2559,7 @@ function wingetSearch1(term, source) {
 const downloads = new Map();
 const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
-function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms').map(pub)); }
+function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd').map(pub)); }
 function dlDone(d) {
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
   notice('Download concluído', d.name + ' já está na tela inicial', d.img);
@@ -2812,6 +2812,7 @@ function runLocalWinget(d, wargs) {
   });
 }
 ipcMain.handle('dl:pause', (e, id) => {
+  if (id === 'upd') return 'upd';
   const d = downloads.get(id); if (!d) return;
   if (d.kind === 'steam') { shell.openExternal('steam://open/downloads'); return 'steam'; }
   if (d.proc) { d.stopped = 'pause'; exec('taskkill /PID ' + d.proc.pid + ' /T /F', { windowsHide: true }); }
@@ -2819,9 +2820,10 @@ ipcMain.handle('dl:pause', (e, id) => {
   else if (d.state === 'na fila') { d.state = 'pausado'; dlSend(); }
   return 'ok';
 });
-ipcMain.handle('dl:resume', (e, id) => { const d = downloads.get(id);
+ipcMain.handle('dl:resume', (e, id) => { if (id === 'upd') return updDownload(); const d = downloads.get(id);
   if (d && d.kind === 'steam') { shell.openExternal('steam://open/downloads'); return 'steam'; } if (d && (d.state === 'pausado' || d.state === 'erro')) { d.state = 'na fila'; d.msg = ''; dlSend(); runQueue(); } });
 ipcMain.handle('dl:cancel', (e, id) => {
+  if (id === 'upd') { downloads.delete('upd'); dlSend(); return; }
   const d = downloads.get(id); if (!d) return;
   if (d.kind === 'steam') { if (d.state !== 'aguardando') shell.openExternal('steam://uninstall/' + d.appid); downloads.delete(id); }
   else {
@@ -3042,19 +3044,37 @@ function dlRestore() {
 
 // ---------- Atualizações ----------
 function sendUpd(state, extra) { if (win) win.webContents.send('update', Object.assign({ state }, extra || {})); }
+// a atualização aparece na aba Downloads (porcentagem fixa, velocidade e aviso de erro); nunca baixa duas vezes ao mesmo tempo
+let updVer = null, updBusy = false, updReady = false;
+function updItem(o) {
+  const d = downloads.get('upd') || { id: 'upd', kind: 'upd', started: Date.now() };
+  Object.assign(d, { name: 'Atualização do StarkOS ' + (updVer || ''), src: 'StarkOS', img: '' }, o);
+  downloads.set('upd', d); dlSend();
+}
 if (autoUpdater) {
   autoUpdater.autoDownload = false;
-  autoUpdater.on('update-available', i => sendUpd('disponivel', { version: i.version }));
+  autoUpdater.on('update-available', i => { updVer = i.version; if (updReady) return sendUpd('pronta'); if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 }); sendUpd('disponivel', { version: i.version }); });
   autoUpdater.on('update-not-available', () => sendUpd('nada'));
-  autoUpdater.on('download-progress', p => sendUpd('baixando', { percent: Math.round(p.percent) }));
-  autoUpdater.on('update-downloaded', () => sendUpd('pronta'));
-  autoUpdater.on('error', e => { log('atualização: ' + (e && e.message)); sendUpd('erro'); });
+  autoUpdater.on('download-progress', p => { updItem({ state: 'baixando', percent: Math.round(p.percent), done: p.transferred, total: p.total, speed: p.bytesPerSecond }); });
+  autoUpdater.on('update-downloaded', () => { updBusy = false; updReady = true; updItem({ state: 'concluido', percent: 100, msg: '' }); sendUpd('pronta'); });
+  autoUpdater.on('error', e => {
+    log('atualização: ' + (e && e.message));
+    if (updBusy) { updBusy = false; updItem({ state: 'erro', msg: 'O download da atualização parou. Aperte "Continuar" pra tentar de novo' }); problem('A atualização do StarkOS não conseguiu baixar', e && e.message); }
+    sendUpd('erro');
+  });
 }
 ipcMain.handle('update:check', () => {
   if (!autoUpdater || !app.isPackaged) { sendUpd('nada'); return; }
+  if (updReady) return sendUpd('pronta');
+  if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 });
   autoUpdater.checkForUpdates().catch(() => sendUpd('erro'));
 });
-ipcMain.handle('update:download', () => autoUpdater && autoUpdater.downloadUpdate().catch(() => sendUpd('erro')));
+function updDownload() {
+  if (!autoUpdater || updBusy || updReady) return;
+  updBusy = true; updItem({ state: 'baixando', percent: 0, done: 0, total: 0, speed: 0, msg: '' });
+  autoUpdater.downloadUpdate().catch(e => { if (updBusy) { updBusy = false; updItem({ state: 'erro', msg: 'O download da atualização parou. Aperte "Continuar" pra tentar de novo' }); sendUpd('erro'); } });
+}
+ipcMain.handle('update:download', () => updDownload());
 // tela "Atualizando o StarkOS..." que cobre tudo enquanto a versão nova instala (some quando o StarkOS novo abrir)
 const SPLASH_PS = String.raw`
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

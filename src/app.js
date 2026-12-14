@@ -1283,6 +1283,7 @@ const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ','
 const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído' };
 function dlInfo(d) {
   if (d.state === 'erro') return d.msg || 'Deu erro';
+  if (d.kind === 'upd' && d.state === 'concluido') return 'Pronta! Reinicie o StarkOS pra terminar';
   if (d.state === 'concluido') return 'Pronto! Já está na tela inicial';
   if (d.kind === 'web' && d.state === 'baixando') return 'Baixado até agora: ' + fmtB(d.done) + (d.speed > 0 ? ' · ' + fmtB(d.speed) + '/s' : '');
   if (d.kind === 'web' && d.state === 'concluido') return 'Pronto! Está na pasta Downloads';
@@ -1305,7 +1306,7 @@ function renderDownloads() {
         <div class="bar${d.kind === 'web' && d.state === 'baixando' ? ' indet' : ''}"><i style="width:${d.kind === 'web' && d.state === 'baixando' ? 30 : d.percent || 0}%"></i></div>
         <div class="dlinfo">${esc(dlInfo(d))}${d.total ? ' · ' + (d.percent || 0) + '%' : ''}</div>
       </div>
-      <div class="dlact">${d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
+      <div class="dlact">${d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
         <button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancel">Cancelar</button>`}
@@ -1315,10 +1316,11 @@ function renderDownloads() {
   if (keep) { const k = [...box.querySelectorAll('[data-dl]')].find(b => b.dataset.dl + b.dataset.act === keep); if (k) setFocus(k, true); else if (!focused || !focused.isConnected) setFocus(box.querySelector('.nav') || $('btnDlClear'), true); }
 }
 async function dlAction(id, act) {
-  if (act === 'pause') { const r = await ST.dlPause(id); if (r === 'steam') toast('A pausa dos jogos da Steam fica na tela de downloads da Steam'); }
+  if (act === 'pause') { const r = await ST.dlPause(id); if (r === 'upd') return toast('A atualização não pode ser pausada, mas termina sozinha'); if (r === 'steam') toast('A pausa dos jogos da Steam fica na tela de downloads da Steam'); }
   else if (act === 'resume') { const r = await ST.dlResume(id); if (r === 'steam') toast('Aperte "Continuar" na tela de downloads da Steam'); }
   else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
   else if (act === 'hide') ST.dlHide(id);
+  else if (act === 'install') S.installUpdate();
 }
 // Tela que aparece ao começar um download
 let dsId = null;
@@ -1360,14 +1362,14 @@ $('btnDlClear').onclick = () => ST.dlClear();
 let manualCheck = false;
 S.onUpdate(d => {
   if (d.state === 'disponivel') modal('Atualização disponível', `A versão ${d.version} do StarkOS está pronta pra baixar.`, [
-    { label: 'Atualizar agora', fn: () => { toast('Baixando atualização...'); S.downloadUpdate(); } }, { label: 'Depois' }
+    { label: 'Atualizar agora', fn: () => { S.downloadUpdate(); toast('Baixando a atualização: acompanhe na aba Downloads'); setTimeout(() => openView('downloads'), 400); } }, { label: 'Depois' }
   ]);
-  else if (d.state === 'baixando') toast('Baixando atualização... ' + d.percent + '%');
+  else if (d.state === 'baixando') { if (manualCheck) { toast('A atualização já está baixando (' + d.percent + '%)'); openView('downloads'); } }
   else if (d.state === 'pronta') modal('Atualização baixada', 'O StarkOS vai reiniciar pra terminar.', [
     { label: 'Reiniciar o StarkOS', fn: () => S.installUpdate() }, { label: 'Depois' }
   ]);
   else if (d.state === 'nada' && manualCheck) toast('O StarkOS já está atualizado');
-  else if (d.state === 'erro' && manualCheck) toast('Não deu pra procurar atualizações agora');
+  else if (d.state === 'erro' && manualCheck) toast('Não deu pra procurar atualizações agora. Confira a internet e tente de novo');
   manualCheck = false;
 });
 
