@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('stark', {
   uninstall: item => call('uninstall', item),
   uninstallDone: () => call('uninstall:done'),
   uninstallFolder: (item, dir) => call('uninstall:folder', item, dir),
+  uninstallMcJava: keep => call('uninstall:mcjava', keep),
   onPad: fn => ipcRenderer.on('pad', (e, d) => fn(d)),
   onStatus: fn => ipcRenderer.on('status', (e, d) => fn(d)),
   onNotice: fn => ipcRenderer.on('notice', (e, d) => fn(d)),

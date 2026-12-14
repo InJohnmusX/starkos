@@ -782,7 +782,8 @@ public static class StarkHelper {
             bool byMe = (nowT - lastInject) < 2000000 || (nowT - lastPad) < 2000000;
             if (moved && typed && !byMe) ShowCursor();
             else if (typed && !byMe && !moved && (nowT - lastPad) > 30000000) ShowCursor();
-            else if (emu) ShowCursor(); // Cursor ligado: a setinha tem que aparecer (antes ela ficava escondida depois de voltar ao jogo)
+            else if (emu && gameMouse) ShowCursor(); // só quando o jogador ligou o Cursor (em apps como a Microsoft Store a setinha não fica aparecendo)
+            else if (emu) { } // apps: fica como era antes
             else if (padActive) HideCursor();
             lastPos = cp; lastInput = l2.time;
           }
@@ -2365,6 +2366,7 @@ const normN = n => String(n || '').toLowerCase().normalize('NFD').replace(/[^a-z
 ipcMain.handle('uninstall', async (e, item) => {
   try {
     if (item.wingetId && await adminReady()) { await adminRun('winget', `uninstall --id ${item.wingetId} -e --silent --accept-source-agreements --disable-interactivity`); return 'silencioso'; }
+    if (item.id === 'mcjava') return 'mcjava'; // Minecraft Java fica na pasta .minecraft (o launcher não registra desinstalador)
     if (item.id.startsWith('steam:')) {
       sendCmd('launch|app'); await shell.openExternal('steam://uninstall/' + item.id.slice(6));
       // a pergunta da Steam aparece por cima: passa o foco pra ela (aí o controle vira mouse lá)
@@ -2393,9 +2395,13 @@ ipcMain.handle('uninstall', async (e, item) => {
       || list.find(x => { const d = normN(x.DisplayName); return n.length >= 5 && d.length >= 5 && (d.startsWith(n) || n.startsWith(d)); })
       || list.find(x => inDir(exeDir(x.DisplayIcon)) || inDir(exeDir(x.UninstallString)));
     if (!hit) {
-      // sem desinstalador registrado: oferece apagar a pasta do jogo/app (os saves ficam em outro lugar)
-      const dir = installFolder(item.target);
-      return dir ? 'pasta|' + dir : 'nada';
+      // sem desinstalador registrado: procura a pasta do jogo/app (pelo atalho ou pelo nome, em todos os discos e launchers)
+      const dir = (!item.viaLauncher && installFolder(item.target)) || findFolder(item.name);
+      if (dir) { offeredDirs.add(dir); return 'pasta|' + dir; }
+      // jogos do app Xbox / Microsoft Store com outro nome no Windows
+      const fam = await appxByName(item.name);
+      if (fam) { execFile('powershell.exe', ['-NoProfile', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq '${fam.replace(/'/g, '')}' } | Remove-AppxPackage`], { windowsHide: true, timeout: 300000 }, () => {}); return 'silencioso'; }
+      return 'nada';
     }
     if (await adminReady()) {
       let q = hit.QuietUninstallString ? String(hit.QuietUninstallString).trim() : '';
@@ -2418,12 +2424,62 @@ ipcMain.handle('uninstall', async (e, item) => {
   } catch (er) { log('desinstalar: ' + er); return 'erro'; }
 });
 ipcMain.handle('uninstall:done', () => goStark());
+// Minecraft Java: apaga o jogo da pasta .minecraft; os mundos (saves) só são apagados se o jogador pedir
+ipcMain.handle('uninstall:mcjava', async (e, keepWorlds) => {
+  const mc = path.join(process.env.APPDATA || '', '.minecraft');
+  if (!process.env.APPDATA || !fs.existsSync(mc)) return 'nada';
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  const low = mc.toLowerCase() + path.sep;
+  const del = keepWorlds ? ['versions', 'libraries', 'assets', 'runtime', 'bin', 'natives', 'logs', 'crash-reports', 'webcache2', 'launcher_log.txt'].map(x => path.join(mc, x)) : [mc];
+  const cmd = `Get-Process javaw, java -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.ToLower().StartsWith(${q(low)}) } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1; ` + del.map(d => `Remove-Item -LiteralPath ${q(d)} -Recurse -Force -ErrorAction SilentlyContinue`).join('; ');
+  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 300000 }, () => r()));
+  const left = fs.existsSync(path.join(mc, 'versions'));
+  log('desinstalar Minecraft Java (' + (keepWorlds ? 'guardando mundos' : 'tudo') + '): ' + (left ? 'sobrou algo' : 'ok'));
+  libChanged && libChanged();
+  return left ? 'parcial' : 'ok';
+});
 // pasta que dá pra apagar com segurança (nunca pastas do Windows, nem pastas gerais como Arquivos de Programas)
+const offeredDirs = new Set();
 function installFolder(target) {
   try {
     if (!target || !/\.exe$/i.test(target) || !fs.existsSync(target)) return null;
     let dir = path.dirname(target);
     if (/^(bin|bin64|binaries|win64|win32|x64|x86|launcher|game|client)$/i.test(path.basename(dir))) dir = path.dirname(dir);
+    return safeDir(dir);
+  } catch (e) { return null; }
+}
+// procura a pasta de um jogo/app pelo nome em todos os discos, nas pastas de programas e nas pastas dos launchers
+function findFolder(name) {
+  const n = normN(name); if (n.length < 3) return null;
+  const env = process.env, roots = [];
+  for (const L of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const r = L + ':' + path.sep; if (!fs.existsSync(r)) continue;
+    roots.push([r, 1]);
+    for (const sub of ['Games', 'Jogos', 'XboxGames', 'Program Files', 'Program Files (x86)', 'Riot Games', 'Epic Games', 'GOG Games', 'EA Games', 'SteamLibrary']) roots.push([path.join(r, sub), 2]);
+    for (const sub of ['Program Files/Epic Games', 'Program Files (x86)/GOG Galaxy/Games', 'Program Files/EA Games', 'Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games', 'Program Files/Riot Games']) roots.push([path.join(r, sub), 1]);
+  }
+  for (const x of [path.join(env.LOCALAPPDATA || '', 'Programs'), env.LOCALAPPDATA, env.APPDATA]) if (x) roots.push([x, 1]);
+  const match = f => { const d = normN(f); return d === n || (n.length >= 5 && d.length >= 5 && (d.startsWith(n) || n.startsWith(d))); };
+  const hasExe = (dir, depth) => { try { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isFile() && /\.exe$/i.test(e.name)) return true; if (e.isDirectory() && depth > 0 && hasExe(path.join(dir, e.name), depth - 1)) return true; } } catch (er) {} return false; };
+  const look = (dir, depth) => {
+    let ents; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (er) { return null; }
+    for (const e of ents) if (e.isDirectory() && match(e.name)) { const full = path.join(dir, e.name), ok = safeDir(full); if (ok && hasExe(full, 2)) return ok; }
+    if (depth > 1) for (const e of ents) if (e.isDirectory() && !/^(windows|\$|system volume|programdata|users)/i.test(e.name)) { const r = look(path.join(dir, e.name), depth - 1); if (r) return r; }
+    return null;
+  };
+  for (const [r, d] of roots) { const hit = look(r, d); if (hit) return hit; }
+  return null;
+}
+function appxByName(name) {
+  const n = normN(name); if (n.length < 4) return Promise.resolve(null);
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-Command', 'Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable -and $_.SignatureKind -ne \'System\' } | ForEach-Object { $_.Name + \'|\' + $_.PackageFamilyName }'], { windowsHide: true, timeout: 30000 }, (e, so) => {
+    for (const l of String(so || '').split(/\r?\n/)) { const [nm, fam] = l.trim().split('|'); if (!fam) continue; const d = normN(nm.split('.').pop()); if (d && (d === n || (d.length >= 6 && (d.includes(n) || n.includes(d))))) return res(fam); }
+    res(null);
+  }));
+}
+function safeDir(dir) {
+  try {
+    if (!dir || !fs.existsSync(dir)) return null;
     const low = dir.toLowerCase().replace(/\\+$/, ''), env = process.env, home = os.homedir().toLowerCase();
     const bad = [env.windir, env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramData, env.APPDATA, env.LOCALAPPDATA, path.join(env.LOCALAPPDATA || '', 'Programs'), home,
       path.join(home, 'desktop'), path.join(home, 'documents'), path.join(home, 'downloads'), env.PUBLIC, path.dirname(process.execPath), app.getPath('userData')]
@@ -2435,7 +2491,7 @@ function installFolder(target) {
   } catch (e) { return null; }
 }
 ipcMain.handle('uninstall:folder', async (e, item, dir) => {
-  if (dir !== installFolder(item.target)) return 'erro';
+  if (!(offeredDirs.has(dir) && safeDir(dir) === dir) && dir !== installFolder(item.target)) return 'erro';
   const low = dir.toLowerCase() + '\\';
   // fecha o que estiver rodando de dentro da pasta
   const q = x => "'" + String(x).replace(/'/g, "''") + "'";

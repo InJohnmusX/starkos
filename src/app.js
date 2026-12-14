@@ -629,6 +629,13 @@ function desinstalar(it) {
           else toast('Não deu pra apagar ' + it.name);
         } }, { label: 'Cancelar' }]), 300);
     }
+    if (r === 'mcjava') {
+      const fim = x => { if (x === 'ok' || x === 'parcial') { cfg.pinned = cfg.pinned.filter(p => p.id !== it.id); save(); renderTiles(); scan(); toast('Minecraft Java foi desinstalado'); } else toast('Não achei a pasta do Minecraft Java'); };
+      return setTimeout(() => modal('Desinstalar Minecraft Java', 'O Minecraft Java fica na pasta .minecraft.\nQuer guardar os seus mundos?', [
+        { label: 'Desinstalar e guardar meus mundos', fn: async () => { toast('Desinstalando Minecraft Java...'); fim(await S.uninstallMcJava(true)); } },
+        { label: 'Apagar tudo (até os mundos)', danger: true, fn: () => confirmar('Apagar até os mundos?', async () => { toast('Apagando Minecraft Java...'); fim(await S.uninstallMcJava(false)); }, 'Os mundos salvos não vão poder ser recuperados.') },
+        { label: 'Cancelar' }]), 300);
+    }
     if (r === 'nada' || r === 'erro') { modal('Desinstalar ' + it.name, 'Não achei o desinstalador de ' + it.name + ' nem a pasta dele. Se quiser, tire ele só da tela inicial.', [{ label: 'Tirar da tela inicial', fn: () => { cfg.pinned = cfg.pinned.filter(p => p.id !== it.id); save(); renderTiles(); } }, { label: 'Cancelar' }]); return; }
     if (r === 'silencioso') { toast('Desinstalando ' + it.name + '...'); vigiarRemocao(it); return; }
     if (r === 'ok') setTimeout(() => modal('Desinstalando ' + it.name, 'Termine na janela do desinstalador que abriu.\nOs seus saves não são apagados.', [
