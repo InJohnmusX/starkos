@@ -470,6 +470,17 @@ public static class StarkHelper {
             }
             else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6); Front(me); }
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
+            else if (cmd.StartsWith("frontproc|")) {
+              // traz pra frente a janelinha de um programa (ex.: a pergunta da Steam) pra o controle virar mouse nela
+              string want = cmd.Substring(10); IntPtr found = IntPtr.Zero;
+              EnumWindows((h, l) => {
+                if (!IsWindowVisible(h)) return true;
+                uint wp; GetWindowThreadProcessId(h, out wp); if (!PName(wp).StartsWith(want)) return true;
+                RECT wr; GetWindowRect(h, out wr); if (wr.r - wr.l < 150 || wr.b - wr.t < 100 || SteamBig(h)) return true;
+                found = h; return false;
+              }, IntPtr.Zero);
+              if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
+            }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
             else if (cmd == "overlay|off") { overlayMode = false; if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
@@ -1260,15 +1271,31 @@ function fixedItems() {
   ];
 }
 
+// reconhece um jogo pelo que tem na pasta dele (motor de jogo, peças de jogo online...) ou pela pasta do atalho
+const GAME_MENU = /\\(battle\.net|blizzard|ea|electronic arts|riot games|ubisoft|rockstar games|gog\.com|epic games|bethesda|xbox games|hoyoplay|garena|netease|tencent|krafton|nexon|wargaming|mihoyo|playstation pc|square enix|sega|bandai namco|capcom|2k|activision)\\/i;
+const gameDirCache = {};
+function looksLikeGame(target, lnk) {
+  try {
+    if (lnk && GAME_MENU.test(String(lnk))) return !/(launcher|desinstal|uninstall|suporte|support|manual|site|website|battle\.net|^ea\b|ea app|origin|ubisoft connect|uplay|riot client|gog galaxy|hoyoplay|^xbox|epic games)/i.test(path.basename(lnk, path.extname(lnk)));
+    if (!target || !/\.exe$/i.test(target) || /launcher|setup|install|update/i.test(path.basename(target))) return false;
+    const dir = path.dirname(target);
+    if (dir in gameDirCache) return gameDirCache[dir];
+    const base = path.basename(target, path.extname(target));
+    const has = f => fs.existsSync(path.join(dir, f));
+    const r = has('UnityPlayer.dll') || has(base + '_Data') || has('Engine') && fs.existsSync(path.join(dir, 'Engine', 'Binaries')) || has('steam_api64.dll') || has('steam_api.dll') || has('EOSSDK-Win64-Shipping.dll') ||
+      has('GameAssembly.dll') || has('bink2w64.dll') || has('fmod.dll') || has('fmodstudio.dll') || has('PhysX3_x64.dll') || has('easyanticheat') || has('EasyAntiCheat') || has('BattlEye') || has('xinput1_3.dll');
+    gameDirCache[dir] = r; return r;
+  } catch (e) { return false; }
+}
 // apps instalados pela Microsoft Store, menos as peças do próprio Windows
 function storeStartApps() {
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | Select-Object Name, AppID | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $loc = @{}; Get-AppxPackage | ForEach-Object { $loc[$_.PackageFamilyName] = [string]$_.InstallLocation }; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; AppID = $_.AppID; Loc = $loc[($_.AppID -split "!")[0]] } } | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
     try {
       let j = JSON.parse(String(so || '').trim() || '[]'); if (!Array.isArray(j)) j = [j];
       // só esconde as peças do próprio Windows (calculadora, fotos, configurações...); o resto aparece
       const sys = /^(windows\.|microsoftwindows\.|microsoftcorporationii\.|ms-|c5e2524a-|e2a4f912-|1527c705-|f46d4000-|realtek|nvidia|amd|intel|dolby|appup\.intel|ad2f1837\.|microsoft\.(windows|zune|bing|getstarted|gethelp|people|mspaint|paint|office|microsoftofficehub|yourphone|mixedreality|microsoft3dviewer|screensketch|xboxgameoverlay|xboxgamingoverlay|xboxidentityprovider|xboxspeechtotextoverlay|wallet|microsoftstickynotes|549981c3f5f10|microsoftedge|skypeapp|outlookforwindows|powerautomatedesktop|todos|whiteboard|clipchamp|copilot|desktopappinstaller|storepurchaseapp|vp9|hevc|webp|heif|raw|av1|mpeg2|vclibs|net\.|ui\.xaml|services\.store|secHealthui|sechealthui|immersivecontrolpanel|bingweather|bingnews))/i;
       const okMs = /^microsoft\.(gamingapp|xboxapp|minecraftuwp|4297127d64ec6|microsoftsolitairecollection|windowsstore)/i;
-      r(j.filter(x => x && x.AppID && x.Name).map(x => ({ name: x.Name, id: x.AppID })).filter(x => !sys.test(x.id) || okMs.test(x.id)));
+      r(j.filter(x => x && x.AppID && x.Name).map(x => ({ name: x.Name, id: x.AppID, loc: x.Loc || '' })).filter(x => !sys.test(x.id) || okMs.test(x.id)));
     } catch (er) { r([]); }
   }));
 }
@@ -1330,7 +1357,7 @@ async function scanAll() {
     const common = (target.match(/\\steamapps\\common\\([^\\]+)/i) || [])[1];
     if (common) { const g = games.find(x => x.installdir && x.installdir === common.toLowerCase()); if (g) { if (!g.art) g.iconPath = s.file; continue; } }
     if (games.some(g => g.iconPath && target && g.iconPath.toLowerCase() === target.toLowerCase())) continue;
-    if (GAME_PATH.test(target)) isGame = true;
+    if (GAME_PATH.test(target) || looksLikeGame(target, s.file)) isGame = true;
     if (isGame && similar(key)) continue;
     if (target && seenTarget.has(target.toLowerCase())) continue;
     if (target) seenTarget.add(target.toLowerCase());
@@ -1346,7 +1373,8 @@ async function scanAll() {
     const key = norm(u.name); if (!key || seen.has(key)) continue;
     seen.add(key);
     const p = 'shell:AppsFolder' + String.fromCharCode(92) + u.id;
-    const g2 = GAME_NAME.test(u.name) && !/launcher/i.test(u.name);
+    // jogos do app Xbox / Game Pass ficam na pasta XboxGames; os outros são reconhecidos pelo nome ou pela pasta
+    const g2 = (GAME_NAME.test(u.name) || /[\\/]xboxgames[\\/]/i.test(u.loc) || /microsoft\.minecraftuwp/i.test(u.id) || (u.loc && !/windowsapps/i.test(u.loc) && looksLikeGame(path.join(u.loc, 'x.exe')))) && !/launcher/i.test(u.name);
     (g2 ? games : apps).push({ id: 'uwp:' + u.id.split('_')[0], name: u.name, kind: g2 ? 'game' : 'app', launch: { type: 'aumid', value: p }, iconPath: p, target: p });
   }
   const sInfo = storeApps.length ? await shortcutInfo(storeApps.map(u => 'shell:AppsFolder' + String.fromCharCode(92) + u.id)) : {};
@@ -1474,7 +1502,7 @@ setInterval(async () => {
 }, 45000);
 function watchLib() {
   const env = process.env;
-  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), ...steamLibs];
+  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), ...steamLibs];
   for (const d of dirs) {
     try { fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
       if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
@@ -1968,7 +1996,12 @@ const normN = n => String(n || '').toLowerCase().normalize('NFD').replace(/[^a-z
 ipcMain.handle('uninstall', async (e, item) => {
   try {
     if (item.wingetId && await adminReady()) { await adminRun('winget', `uninstall --id ${item.wingetId} -e --silent --accept-source-agreements --disable-interactivity`); return 'silencioso'; }
-    if (item.id.startsWith('steam:')) { await shell.openExternal('steam://uninstall/' + item.id.slice(6)); return 'steam'; }
+    if (item.id.startsWith('steam:')) {
+      sendCmd('launch|app'); await shell.openExternal('steam://uninstall/' + item.id.slice(6));
+      // a pergunta da Steam aparece por cima: passa o foco pra ela (aí o controle vira mouse lá)
+      for (const t of [1200, 2500, 4500]) setTimeout(() => sendCmd('frontproc|steam'), t);
+      return 'steam';
+    }
     if (item.id.startsWith('uwp:')) { // app da Microsoft Store
       const fam = item.id.slice(4).replace(/'/g, '');
       execFile('powershell.exe', ['-NoProfile', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -like '${fam}*' } | Remove-AppxPackage`], { windowsHide: true, timeout: 120000 }, () => {});
