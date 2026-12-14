@@ -271,6 +271,7 @@ public static class StarkHelper {
   }
   // nada aqui espera uma janela travada responder (senão o StarkOS travava junto)
   static void Front(IntPtr h) {
+    if (frozenPid != 0) { uint wp0; GetWindowThreadProcessId(GetForegroundWindow(), out wp0); if (wp0 == frozenPid) return; } // nunca troca o foco de um jogo pausado (o Windows ficaria esperando)
     if (h == IntPtr.Zero || IsHungAppWindow(h)) return;
     IntPtr fg = GetForegroundWindow(); uint fpid; uint ft = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out fpid), me = GetCurrentThreadId();
     bool att = ft != 0 && ft != me && !IsHungAppWindow(fg) && AttachThreadInput(me, ft, true);
@@ -347,6 +348,7 @@ public static class StarkHelper {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
+  static uint freezeWant = 0; static long freezeSince = 0;
   static bool HasAntiCheat(uint pid) {
     try {
       string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
@@ -477,6 +479,10 @@ public static class StarkHelper {
       try {
         if (proc.HasExited) { Unfreeze(); if (!powerOff) { Taskbar(true); FullWorkArea(false); } ShowCursor(); return; }
         if (frozenPid != 0 && (!overlayMode || DateTime.UtcNow.Ticks - frozenAt > 3000000000L)) Unfreeze(); // nunca deixa o jogo pausado sem o menu (no máximo 5 min)
+        if (freezeWant != 0 && frozenPid == 0) {
+          if (!overlayMode || DateTime.UtcNow.Ticks - freezeSince > 30000000) freezeWant = 0; // o menu não veio pra frente em 3 s: não pausa
+          else { uint fgp; GetWindowThreadProcessId(GetForegroundWindow(), out fgp); if (fgp == (uint)pid) { Freeze(freezeWant); freezeWant = 0; } }
+        }
         if (tick % 66 == 0 && stark) {
           RECT wa = new RECT(); SPIRect(0x30, 0, ref wa, 0);
           if (wa.b < GetSystemMetrics(1) || wa.t > 0 || wa.l > 0) FullWorkArea(true);
@@ -561,8 +567,8 @@ public static class StarkHelper {
             else if (cmd == "gamemouse|on") gameMouse = true;
             else if (cmd == "gamemouse|off") gameMouse = false;
             else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
-            else if (cmd == "freeze|on") Freeze(gamePid);
-            else if (cmd == "freeze|off") Unfreeze();
+            else if (cmd == "freeze|on") { freezeWant = gamePid; freezeSince = DateTime.UtcNow.Ticks; } // só pausa depois que o menu estiver na frente
+            else if (cmd == "freeze|off") { freezeWant = 0; Unfreeze(); }
             else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
             else if (cmd == "homeprio|off") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.Normal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = perfOn ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {} } }
             else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
@@ -570,7 +576,7 @@ public static class StarkHelper {
             else if (cmd == "mousemode|on") forceMouse = true;
             else if (cmd == "mousemode|off") forceMouse = false;
             else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
-            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { Front(game); if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { freezeWant = 0; Unfreeze(); Front(game); if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd == "close" && game != IntPtr.Zero) {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
@@ -1147,17 +1153,24 @@ function setHud(on) {
   clearInterval(hudT); hudT = setInterval(() => { if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) sendCmd('perf|get'); }, 1500);
   sendCmd('perf|get');
 }
+let ovHideTk = 0;
 async function showOverlay() {
   if (!overlay) createOverlay();
+  ovHideTk++; overlay.setOpacity(1);
   overlayFromGame = !(win && win.isFocused());
   overlay.webContents.send('overlay-info', await centerInfo());
   overlay.show(); overlay.focus();
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
-  if (overlayFromGame && helperGame) sendCmd('freeze|on'); // o jogo fica pausado por baixo: o controle mexe só no menu
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
+  // o jogo fica pausado por baixo (o controle mexe só no menu) — o ajudante só pausa depois que o menu estiver mesmo na frente
+  if (overlayFromGame && helperGame) setTimeout(() => { if (overlay && overlay.isVisible()) sendCmd('freeze|on'); }, 250);
 }
-function hideOverlay() { sendCmd('freeze|off'); if (overlay) overlay.hide(); sendCmd('overlay|off'); }
+function hideOverlay() {
+  sendCmd('freeze|off'); sendCmd('overlay|off');
+  // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
+  if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); } }, 180); }
+}
 function overlayAction(a) {
   if (a.startsWith('vol|') || a === 'mute') { sendCmd(a); return; }
   if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
