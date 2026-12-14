@@ -1479,6 +1479,18 @@ async function openExplorer() {
   }
   spawn(exe, ['shell:MyComputerFolder'], { detached: true, stdio: 'ignore' }).unref();
 }
+// abre um app da Microsoft Store pelo próprio Windows (o jeito que a Microsoft recomenda; funciona sem a área de trabalho)
+function activateStoreApp(aumid) {
+  const cs = "$t=@'\nusing System; using System.Runtime.InteropServices;\n[ComImport, Guid(\"2e941141-7f97-4756-ba1d-9decde894a3d\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IStarkAAM { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int opts, out uint pid); }\n[ComImport, Guid(\"45BA127D-10A8-46EA-8AB7-56EA9078943C\")] public class StarkAAM {}\npublic static class StarkAct { public static string Go(string id) { uint p; int hr = ((IStarkAAM)new StarkAAM()).ActivateApplication(id, null, 0, out p); return hr == 0 ? \"OK \" + p : \"ERR \" + hr; } }\n'@; Add-Type -TypeDefinition $t; [StarkAct]::Go([Console]::In.ReadToEnd().Trim())";
+  return new Promise(r => {
+    const c = execFile('powershell.exe', ['-NoProfile', '-Command', cs], { windowsHide: true, timeout: 30000 }, (e, so) => {
+      const ok = /^OK/m.test(String(so || ''));
+      if (!ok) log('app da Store não abriu (' + aumid + '): ' + String(so || (e && e.message) || '').trim().slice(0, 150));
+      r(ok);
+    });
+    c.stdin.end(aumid);
+  });
+}
 // se o Windows perguntar "Deseja permitir...?" logo depois de abrir, da próxima vez o jogo já abre pela permissão do StarkOS
 function watchConsent(item) {
   let n = 0;
@@ -1518,10 +1530,13 @@ ipcMain.handle('launch', async (e, item) => {
     const l = item.launch || {};
     if (l.type === 'webapp') { openWebApp(l.value); return ''; }
     if (item.id === 'explorer') { await openExplorer(); return ''; }
-    if (l.type === 'aumid') { // app da Microsoft Store
-      try { await shell.openExternal(l.value); }
-      catch (er) { spawn(path.join(process.env.windir || 'C:\\Windows', 'explorer.exe'), [l.value], { detached: true, stdio: 'ignore' }).unref(); }
-      return '';
+    if (l.type === 'aumid') { // app da Microsoft Store: abre direto pelo Windows (sem depender da área de trabalho)
+      const aumid = String(l.value).split(String.fromCharCode(92)).pop();
+      if (await activateStoreApp(aumid)) return '';
+      // plano B: liga a área de trabalho escondida e abre por ela
+      if (!(await explorerRunning())) { spawn(path.join(process.env.windir || 'C:' + String.fromCharCode(92) + 'Windows', 'explorer.exe'), [], { detached: true, stdio: 'ignore' }).unref(); for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 2000)); }
+      if (await activateStoreApp(aumid)) return '';
+      return 'Não deu pra abrir esse app';
     }
     if (l.type === 'uri') await shell.openExternal(l.value);
     else {
