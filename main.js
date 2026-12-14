@@ -1218,10 +1218,13 @@ function setPerfMode(on) {
   notice(on ? 'Desempenho máximo ligado' : 'Desempenho normal', on ? 'Processador no máximo, jogo com prioridade e apps pesados fechados' : 'Tudo voltou ao normal');
 }
 let gameMouse = false;
-async function centerInfo() {
+let wifiLast = null;
+async function centerInfo(fast) {
+  if (fast) { const g = gameInfo(); const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
+    return { ...g, perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: wifiLast || { online: net.isOnline(), ssid: null, signal: null }, played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile }; }
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+  return { ...g, perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: (wifiLast = await wifiInfo()), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
 }
 // ícones escondidos da central (o jogador escolhe no modo editar)
 const ccFile = () => path.join(ud(), 'central.json');
@@ -1248,8 +1251,10 @@ async function showOverlay() {
   if (!overlay) createOverlay();
   ovHideTk++; overlay.setOpacity(1);
   overlayFromGame = !(win && win.isFocused());
-  overlay.webContents.send('overlay-info', await centerInfo());
+  // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
+  overlay.webContents.send('overlay-info', await centerInfo(true));
   overlay.show(); overlay.focus();
+  wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}

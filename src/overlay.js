@@ -93,6 +93,7 @@ function hints(ps) {
 }
 const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 S.onOverlayInfo(d => {
+  if (d && d.wifiOnly) { const w = d.wifi || {}; $('wVal').textContent = !w.online ? 'Sem internet' : w.ssid ? 'Wi-Fi' : 'Conectado'; $('wSub').textContent = w.ssid ? `${w.ssid}${w.signal != null ? ' · sinal ' + w.signal + '%' : ''}` : (w.online ? 'Pelo cabo' : 'Confira a conexão'); return; }
   if (d === null) { info.perfMode = !info.perfMode; $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal'; return; }
   info = d || {}; setAdj(false);
   hidden = info.hidden || []; editing = false; document.body.classList.remove('editing'); $('bEdit').textContent = 'Editar ícones'; $('bEdit').classList.remove('on'); applyHidden();
