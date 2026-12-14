@@ -441,7 +441,8 @@ function showLoading(it) {
     const pc = Math.min(97, Math.round(f * 100));
     $('ldBar').style.width = pc + '%'; $('ldPct').textContent = pc + '%';
     $('ldState').textContent = t < 2500 ? 'Iniciando...' : pc < 60 ? 'Carregando...' : 'Quase lá...';
-    if (t > 180000) return hideLoading();
+    // nunca fica preso: app que não apareceu em até 25 s (jogo: 2 min) some do cartão com um aviso
+    if (t > (ld.game ? 120000 : Math.max(25000, ld.est * 2.5))) { const n = ld.it.name; hideLoading(); return toast(n + ' está demorando pra abrir. Se ele aparecer, é só usar normalmente'); }
     ld.raf = setTimeout(tick, 200);
   };
   tick();

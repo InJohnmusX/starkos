@@ -98,6 +98,7 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
   [DllImport("xinput1_4.dll")] static extern uint XInputGetBatteryInformation(uint i, byte t, out XBat b);
   [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
@@ -499,6 +500,20 @@ public static class StarkHelper {
             }
             else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6); Front(me); }
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
+            else if (cmd.StartsWith("frontpid|")) {
+              // app que abriu atrás da tela do StarkOS (apps da Microsoft Store): traz a janela dele pra frente
+              uint want; if (uint.TryParse(cmd.Substring(9), out want) && want != 0) {
+                IntPtr found = IntPtr.Zero;
+                EnumWindows((h, l) => {
+                  if (!IsWindowVisible(h)) return true;
+                  uint wp; GetWindowThreadProcessId(h, out wp);
+                  if (wp == want) { found = h; return false; }
+                  if (Cls(h) == "ApplicationFrameWindow") { IntPtr cw = FindWindowEx(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null); uint cp = 0; if (cw != IntPtr.Zero) GetWindowThreadProcessId(cw, out cp); if (cp == want) { found = h; return false; } }
+                  return true;
+                }, IntPtr.Zero);
+                if (found != IntPtr.Zero && GetForegroundWindow() != found) { ShowWindowAsync(found, 9); Front(found); }
+              }
+            }
             else if (cmd.StartsWith("frontproc|")) {
               // traz pra frente a janelinha de um programa (ex.: a pergunta da Steam) pra o controle virar mouse nela
               string want = cmd.Substring(10); IntPtr found = IntPtr.Zero;
@@ -1635,6 +1650,8 @@ function activateStoreApp(aumid) {
   return new Promise(r => {
     const c = execFile('powershell.exe', ['-NoProfile', '-Command', cs], { windowsHide: true, timeout: 30000 }, (e, so) => {
       const ok = /^OK/m.test(String(so || ''));
+      const pid = +((String(so || '').match(/^OK (\d+)/m) || [])[1] || 0);
+      if (pid) for (const t of [800, 2000, 4000, 7000, 11000]) setTimeout(() => { if (!(win && win.isFocused()) && !(overlay && overlay.isVisible())) return; sendCmd('frontpid|' + pid); }, t);
       if (!ok) log('app da Store não abriu (' + aumid + '): ' + String(so || (e && e.message) || '').trim().slice(0, 150));
       r(ok);
     });
