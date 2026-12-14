@@ -1,6 +1,6 @@
 // Central de controle (botão do meio do controle)
 const S = window.stark;
-let focused = null, info = {}, vol = 50, busy = false, volAdj = false;
+let focused = null, info = {}, vol = 50, busy = false, volAdj = false, editing = false, hidden = [];
 const $ = id => document.getElementById(id);
 
 function beep(f1, f2, v) {
@@ -40,11 +40,27 @@ function setAdj(on) { volAdj = on; $('cVol').classList.toggle('adj', on); $('vHi
 function setVol(v) { vol = Math.max(0, Math.min(100, v)); showVol(vol, false); beep(1000, 0, 0.1); S.overlayAction('vol|' + (vol / 100).toFixed(2)); }
 function showVol(v, muted) { $('vVal').textContent = muted ? 'Mudo' : v + '%'; $('vBar').style.width = (muted ? 0 : v) + '%'; }
 
+// modo editar: escolhe quais ícones aparecem na central (salva na hora, o jogo continua rodando)
+function applyHidden() { document.querySelectorAll('.ic').forEach(b => b.classList.toggle('off', hidden.includes(b.dataset.a))); }
+function setEdit(on) {
+  editing = on; document.body.classList.toggle('editing', on);
+  $('bEdit').textContent = on ? 'Pronto' : 'Editar ícones'; $('bEdit').classList.toggle('on', on);
+  if (on) setFocus(document.querySelector('.ic'), true);
+  else { const f = [...document.querySelectorAll('.ic')].find(b => !b.classList.contains('off')); setFocus(f || $('bEdit'), true); }
+}
 function act(a) {
   if (busy) return;
+  if (a === 'edit') { beep(700, 1300, 0.18); return setEdit(!editing); }
+  if (editing) {
+    if (!focused || !focused.classList.contains('ic')) return;
+    const vis = [...document.querySelectorAll('.ic')].filter(b => !hidden.includes(b.dataset.a));
+    if (!hidden.includes(a) && vis.length <= 1) return beep(300, 200, 0.16); // pelo menos um fica
+    hidden = hidden.includes(a) ? hidden.filter(x => x !== a) : [...hidden, a];
+    applyHidden(); beep(900, 0, 0.14);
+    return S.overlayAction('cc|' + JSON.stringify(hidden));
+  }
   if (a === 'vol') { beep(700, 1300, 0.18); return setAdj(!volAdj); }
-  if (a === 'perf') { beep(700, 1300, 0.18); return; }
-  if (a === 'bat' || a === 'wifi') { beep(700, 1300, 0.18); return S.overlayAction('bat'); }
+  if (a === 'bat') { beep(700, 1300, 0.18); return S.overlayAction('bat'); }
   if (a === 'close' && !$('bClose').dataset.sure) { $('bClose').dataset.sure = 1; $('bClose').textContent = (info.web ? 'Fechar o app' : 'Fechar o jogo') + '? Aperte de novo'; beep(500, 800, 0.16); return; }
   if (a === 'closeall' && !$('cAll').dataset.sure) { $('cAll').dataset.sure = 1; $('aSub').textContent = 'Tem certeza? Aperte de novo'; beep(500, 800, 0.16); return; }
   busy = true; setTimeout(() => busy = false, 400);
@@ -60,6 +76,7 @@ function onKey(k) {
   if (['up', 'down', 'left', 'right'].includes(k)) move(k);
   else if (k === 'a') { if (focused) act(focused.dataset.a); }
   else if (k === 'x' && volAdj) { beep(700, 1300, 0.18); S.overlayAction('mute'); }
+  else if (k === 'b' && editing) { beep(700, 380, 0.16); setEdit(false); }
   else if (k === 'b' && volAdj) { beep(700, 380, 0.16); setAdj(false); }
   else if (k === 'b') { beep(700, 380, 0.16); S.overlayAction(info.game ? 'resume' : 'hide'); }
 }
@@ -78,10 +95,11 @@ const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60
 S.onOverlayInfo(d => {
   if (d === null) { info.perfMode = !info.perfMode; $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal'; return; }
   info = d || {}; setAdj(false);
+  hidden = info.hidden || []; editing = false; document.body.classList.remove('editing'); $('bEdit').textContent = 'Editar ícones'; $('bEdit').classList.remove('on'); applyHidden();
+  $('pHud').textContent = info.hud ? 'A tira do canto da tela' : 'A mostra no canto da tela';
   $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal';
-  $('gmVal').textContent = info.gameMouse ? 'Ligado' : 'Desligado';
-  $('game').hidden = !info.game;
-  $('title').textContent = info.title || '';
+  document.body.classList.toggle('nogame', !info.game);
+  $('title').textContent = info.title || 'StarkOS';
   $('played').textContent = info.played ? 'Tempo jogado: ' + fmtT(info.played) : '';
   $('bResume').textContent = info.web ? 'Voltar ao app' : 'Voltar ao jogo';
   $('bClose').textContent = info.web ? 'Fechar o app' : 'Fechar o jogo'; delete $('bClose').dataset.sure;
@@ -97,7 +115,7 @@ S.onOverlayInfo(d => {
   $('bVal').textContent = '--'; $('bSub').textContent = 'Procurando...';
   hints(false);
   document.body.classList.add('pad');
-  setFocus(info.game ? $('bResume') : $('cVol'), true);
+  setFocus(info.game ? $('bResume') : ([...document.querySelectorAll('.ic')].find(b => !b.classList.contains('off')) || $('bEdit')), true);
 });
 S.onStatus(line => {
   const p = line.split('|');

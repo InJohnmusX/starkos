@@ -457,7 +457,7 @@ public static class StarkHelper {
             else if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindowAsync(f0, 6); Front(me); }
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
-            else if (cmd == "overlay|off") overlayMode = false;
+            else if (cmd == "overlay|off") { overlayMode = false; if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
@@ -491,7 +491,7 @@ public static class StarkHelper {
             else if (cmd == "mousemode|on") forceMouse = true;
             else if (cmd == "mousemode|off") forceMouse = false;
             else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
-            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) Front(game);
+            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { Front(game); if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd == "close" && game != IntPtr.Zero) {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
@@ -691,7 +691,10 @@ function onHelper(line) {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
     else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
   }
-  else if (line.startsWith('VOL|') || line.startsWith('BAT|') || line.startsWith('PERF|')) { if (overlay && overlay.isVisible()) overlay.webContents.send('status', line); }
+  else if (line.startsWith('VOL|') || line.startsWith('BAT|') || line.startsWith('PERF|')) {
+    if (overlay && overlay.isVisible()) overlay.webContents.send('status', line);
+    if (line.startsWith('PERF|') && hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) hudWin.webContents.send('status', line);
+  }
   else if (line.startsWith('CLOSED|')) { sendRunning(); notice('Apps fechados', line.slice(7) + ' janela(s) fechada(s)'); }
   else if (line.startsWith('GAME|')) {
     const [, pid, hwnd, ...rest] = line.split('|'); const title = rest.join('|');
@@ -957,7 +960,27 @@ let gameMouse = false;
 async function centerInfo() {
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, perfMode, gameMouse, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+  return { ...g, perfMode, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+}
+// ícones escondidos da central (o jogador escolhe no modo editar)
+const ccFile = () => path.join(ud(), 'central.json');
+function ccGet() { return readJson(ccFile(), {}) || {}; }
+function ccSet(o) { writeJson(ccFile(), Object.assign(ccGet(), o)); }
+// Desempenho na tela: um quadrinho pequeno no canto, por cima do jogo
+let hudWin = null, hudT = null;
+function setHud(on) {
+  ccSet({ hud: on });
+  if (!on) { if (hudWin && !hudWin.isDestroyed()) hudWin.hide(); clearInterval(hudT); return; }
+  const { screen } = require('electron');
+  const b = screen.getPrimaryDisplay().workArea;
+  if (!hudWin || hudWin.isDestroyed()) {
+    hudWin = new BrowserWindow({ x: b.x + 16, y: b.y + 16, width: 330, height: 46, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
+    hudWin.setAlwaysOnTop(true, 'screen-saver'); hudWin.setIgnoreMouseEvents(true);
+    hudWin.loadFile(path.join(__dirname, 'src', 'hud.html'));
+  }
+  hudWin.showInactive();
+  clearInterval(hudT); hudT = setInterval(() => { if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) sendCmd('perf|get'); }, 1500);
+  sendCmd('perf|get');
 }
 async function showOverlay() {
   if (!overlay) createOverlay();
@@ -971,15 +994,18 @@ async function showOverlay() {
 function hideOverlay() { if (overlay) overlay.hide(); sendCmd('overlay|off'); }
 function overlayAction(a) {
   if (a.startsWith('vol|') || a === 'mute') { sendCmd(a); return; }
+  if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
   if (a === 'bat') { sendCmd('bat|get'); return; }
   hideOverlay();
   if (a === 'hide') { if (overlayFromGame) overlayAction('resume'); return; }
   if (a === 'shot') { setTimeout(screenshot, 350); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'rest') { setTimeout(() => sendCmd('sleepscreen'), 500); return; }
-  if (a === 'bt') { shell.openExternal('ms-settings:bluetooth'); return; }
+  if (a === 'bt') { goStark(); win && win.webContents.send('open-view', 'ajustes:bluetooth'); return; }
+  if (a === 'wifi') { goStark(); win && win.webContents.send('open-view', 'ajustes:internet'); return; }
+  if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { showKbd(); return; } // o teclado aparece direto por cima do jogo
-  if (a === 'gmouse') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
+  if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); return; }
   if (a === 'rec') { toggleRec(); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'downloads') { goStark(); win && win.webContents.send('open-view', 'downloads'); return; }
@@ -1524,6 +1550,75 @@ ipcMain.handle('autologon:set', async (e, on, pw) => {
   return now === !!on ? 'ok' : 'erro';
 });
 
+// ---------- Internet e Bluetooth (pra tela de Ajustes) ----------
+function runPs(cmd, timeout) {
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + cmd], { windowsHide: true, timeout: timeout || 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || ''))));
+}
+function runNetsh(args) {
+  return new Promise(r => execFile('netsh', args, { windowsHide: true, timeout: 15000, encoding: 'latin1' }, (e, so) => r(String(so || ''))));
+}
+ipcMain.handle('net:info', async () => {
+  let adapters = [];
+  try {
+    const j = JSON.parse(await runPs("Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { $ip = (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress; [pscustomobject]@{ name=$_.Name; desc=$_.InterfaceDescription; speed=$_.LinkSpeed; wifi=($_.PhysicalMediaType -match '802.11' -or $_.InterfaceDescription -match 'Wi-?Fi|Wireless|802.11'); ip=$ip } } | ConvertTo-Json -Compress") || '[]');
+    adapters = Array.isArray(j) ? j : [j];
+  } catch (e) {}
+  const nets = [], seen = new Set();
+  const out = await runNetsh(['wlan', 'show', 'networks', 'mode=bssid']);
+  let cur = null;
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/^SSID \d+\s*:\s*(.*)$/);
+    if (m) { cur = { ssid: m[1].trim(), signal: 0, open: false }; if (cur.ssid && !seen.has(cur.ssid)) { seen.add(cur.ssid); nets.push(cur); } else cur = null; continue; }
+    if (!cur) continue;
+    const sg = line.match(/(\d+)%/); if (sg && /Sinal|Signal/i.test(line)) cur.signal = Math.max(cur.signal, +sg[1]);
+    if (/Autentica|Authentication/i.test(line)) cur.open = /Aberta|Open/i.test(line);
+  }
+  const ifs = await runNetsh(['wlan', 'show', 'interfaces']);
+  const now = (ifs.match(/^\s*SSID\s*:\s*(.+)$/m) || [])[1];
+  nets.sort((a, b) => b.signal - a.signal);
+  return { adapters, nets, wifiNow: now ? now.trim() : null, hasWifi: /SSID|Nome|Name/i.test(ifs) && !/não há|There is no/i.test(ifs) };
+});
+ipcMain.handle('net:connect', async (e, ssid, pw) => {
+  const profiles = await runNetsh(['wlan', 'show', 'profiles']);
+  const has = profiles.split(/\r?\n/).some(l => /:\s*(.+)$/.test(l) && l.split(':').slice(1).join(':').trim() === ssid);
+  if (!has) {
+    const x = s2 => String(s2).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const sec = pw ? `<authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${x(pw)}</keyMaterial></sharedKey>` : `<authEncryption><authentication>open</authentication><encryption>none</encryption><useOneX>false</useOneX></authEncryption>`;
+    const xml = `<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>${x(ssid)}</name><SSIDConfig><SSID><name>${x(ssid)}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security>${sec}</security></MSM></WLANProfile>`;
+    const f = path.join(os.tmpdir(), 'starkos-wifi.xml');
+    fs.writeFileSync(f, xml, 'utf8');
+    await runNetsh(['wlan', 'add', 'profile', 'filename=' + f, 'user=current']);
+    try { fs.unlinkSync(f); } catch (er) {}
+  }
+  await runNetsh(['wlan', 'connect', 'name=' + ssid, 'ssid=' + ssid]);
+  for (let i = 0; i < 12; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    const ifs = await runNetsh(['wlan', 'show', 'interfaces']);
+    const now = (ifs.match(/^\s*SSID\s*:\s*(.+)$/m) || [])[1];
+    if (now && now.trim() === ssid) return 'ok';
+  }
+  return 'erro';
+});
+ipcMain.handle('net:needsPw', async (e, ssid) => {
+  const profiles = await runNetsh(['wlan', 'show', 'profiles']);
+  return !profiles.split(/\r?\n/).some(l => l.includes(':') && l.split(':').slice(1).join(':').trim() === ssid);
+});
+ipcMain.handle('bt:list', async () => {
+  try {
+    const j = JSON.parse(await runPs("Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -and $_.FriendlyName -notmatch 'Enumerator|Adapter|Radio|Microsoft|Generic|RFCOMM|Transport|Bluetooth Device \\(|Intel|Realtek|Qualcomm|Broadcom|MediaTek|Avrcp|Service' } | Select-Object FriendlyName, Status | ConvertTo-Json -Compress") || '[]');
+    const l = (Array.isArray(j) ? j : [j]).filter(d => d && d.FriendlyName);
+    const seen = new Set();
+    return l.filter(d => !seen.has(d.FriendlyName) && seen.add(d.FriendlyName)).map(d => ({ name: d.FriendlyName, on: d.Status === 'OK' }));
+  } catch (e) { return []; }
+});
+ipcMain.handle('bt:add', () => {
+  const exe = path.join(process.env.windir || 'C:\\Windows', 'System32', 'DevicePairingWizard.exe');
+  if (fs.existsSync(exe)) spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
+  else { sendCmd('launch|app'); shell.openExternal('ms-settings:bluetooth'); }
+});
+ipcMain.handle('bt:settings', () => { sendCmd('launch|app'); shell.openExternal('ms-settings:bluetooth'); });
+ipcMain.handle('net:settings', () => { sendCmd('launch|app'); shell.openExternal('ms-settings:network'); });
+
 // ---------- Desinstalar (os saves ficam: eles ficam em Documentos/AppData, não na pasta do jogo) ----------
 function uninstallEntries() {
   return new Promise(res => {
@@ -1660,6 +1755,7 @@ ipcMain.handle('webapp:open', (e, key, url) => openWebApp(key, url));
 
 // ===================== Jogo ao vivo no fundo =====================
 let snapLogged = false;
+app.commandLine.appendSwitch('enable-features', 'WebRtcAllowWgcWindowCapturer,WebRtcAllowWgcScreenCapturer');
 ipcMain.handle('live:snap', (e, on) => { log('fundo ao vivo: fotos ' + (on ? 'ligadas' : 'desligadas')); sendCmd('snap|' + (on ? 'on' : 'off')); });
 ipcMain.handle('live:source', async () => {
   try {
@@ -2078,6 +2174,7 @@ app.whenReady().then(() => {
   playtime = readJson(playFile(), {});
   estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);
+  if (ccGet().hud) setTimeout(() => setHud(true), 6000);
   createWin();
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });
   globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });

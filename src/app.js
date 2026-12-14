@@ -410,6 +410,7 @@ async function launch(it) {
   if (!it) return;
   sndOk();
   if (running.game && running.id === it.id) { await S.resumeGame(); return; }
+  if (lastGameEnd.id === it.id && Date.now() - lastGameEnd.t < 2500) return; // apertou A junto com o fechar: não abre de novo
   if (it.launch && it.launch.type === 'internal') { cfg.lastPlayed[it.id] = Date.now(); pinFront(it); save(); renderTiles(); openView('capturas'); return; }
   showLoading(it);
   cfg.lastPlayed[it.id] = Date.now();
@@ -604,10 +605,22 @@ const SET_CATS = [
   { id: 'geral', name: 'Geral', ico: '⚙' },
   { id: 'visual', name: 'Aparência', ico: '🖼' },
   { id: 'som', name: 'Som', ico: '🔊' },
+  { id: 'internet', name: 'Internet', ico: '📶' },
+  { id: 'bluetooth', name: 'Bluetooth', ico: '🎧' },
   { id: 'sistema', name: 'Sistema e permissões', ico: '🛡' },
   { id: 'sobre', name: 'Atualizações e sobre', ico: 'ℹ' }
 ];
-let setCat = 'geral', setInfo = {};
+let setCat = 'geral', setInfo = {}, setCache = {};
+async function loadNet() { if (setCache.netBusy) return; setCache.netBusy = true; try { setCache.net = await S.netInfo(); } catch (e) { setCache.net = { adapters: [], nets: [] }; } setCache.netBusy = false; if (view === 'ajustes' && setCat === 'internet') renderSetPanel(true); }
+async function loadBt() { if (setCache.btBusy) return; setCache.btBusy = true; try { setCache.bt = await S.btList(); } catch (e) { setCache.bt = []; } setCache.btBusy = false; if (view === 'ajustes' && setCat === 'bluetooth') renderSetPanel(true); }
+async function wifiConnect(n) {
+  let pw = null;
+  if (!n.open && await S.netNeedsPw(n.ssid)) { pw = await askSecret('Senha do Wi-Fi ' + n.ssid); if (!pw) return; }
+  toast('Conectando em ' + n.ssid + '...');
+  const r = await S.netConnect(n.ssid, pw);
+  toast(r === 'ok' ? 'Conectado em ' + n.ssid : 'Não conectou. Confira a senha');
+  setCache.net = null; renderSetPanel(true);
+}
 async function loadSetInfo() {
   const [auto, ver, uacFree, autoLog, adm] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady()]);
   setInfo = { auto, ver, uacFree, autoLog, adm };
@@ -631,6 +644,29 @@ function setRows(cat) {
     { t: 'Sons de navegação', d: 'Barulhinho ao andar pelos menus', v: yes(cfg.sounds), fn: () => { cfg.sounds = !cfg.sounds; save(); renderSetPanel(true); } },
     { t: 'Música na tela inicial', d: 'Toca uma música do jogo selecionado', v: yes(cfg.music !== false), fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); renderSetPanel(true); } }
   ];
+  if (cat === 'internet') {
+    const N = setCache.net;
+    if (!N) { loadNet(); return [{ t: 'Procurando sua internet...', d: 'Só um instante', v: '', fn: null }]; }
+    const rows = [];
+    for (const a of N.adapters) rows.push({ t: a.wifi ? 'Wi-Fi conectado' + (N.wifiNow ? ': ' + N.wifiNow : '') : 'Conectado pelo cabo', d: [a.desc, a.speed ? 'velocidade ' + a.speed : '', a.ip ? 'IP ' + a.ip : ''].filter(Boolean).join(' · '), v: 'Ligado', fn: null });
+    if (!N.adapters.length) rows.push({ t: 'Sem internet', d: 'Confira o cabo ou escolha uma rede Wi-Fi abaixo', v: '', fn: null });
+    for (const n of N.nets) rows.push({ t: n.ssid, d: 'Rede Wi-Fi · sinal ' + n.signal + '%' + (n.open ? ' · aberta' : ' · com senha'), v: n.ssid === N.wifiNow ? 'Conectado' : 'Conectar', fn: n.ssid === N.wifiNow ? null : () => wifiConnect(n) });
+    if (!N.nets.length) rows.push({ t: 'Redes Wi-Fi', d: N.hasWifi ? 'Nenhuma rede encontrada perto' : 'Este PC não tem Wi-Fi (está usando cabo)', v: '', fn: null });
+    rows.push({ t: 'Procurar de novo', d: 'Atualiza a lista', v: '', fn: () => { setCache.net = null; renderSetPanel(true); } });
+    rows.push({ t: 'Configurações de rede do Windows', d: 'Para opções avançadas', v: '', fn: () => S.netSettings() });
+    return rows;
+  }
+  if (cat === 'bluetooth') {
+    const B = setCache.bt;
+    if (!B) { loadBt(); return [{ t: 'Procurando aparelhos...', d: 'Só um instante', v: '', fn: null }]; }
+    return [
+      { t: 'Conectar um aparelho novo', d: 'Controle, fone, caixa de som... deixe o aparelho em modo de pareamento', v: 'Procurar', fn: () => { toast('Abrindo a procura de aparelhos...'); S.btAdd(); } },
+      ...B.map(d => ({ t: d.name, d: d.on ? 'Pareado e pronto' : 'Pareado (desligado ou longe)', v: d.on ? 'Conectado' : 'Desconectado', fn: null })),
+      ...(B.length ? [] : [{ t: 'Nenhum aparelho pareado', d: 'Use "Conectar um aparelho novo"', v: '', fn: null }]),
+      { t: 'Procurar de novo', d: 'Atualiza a lista', v: '', fn: () => { setCache.bt = null; renderSetPanel(true); } },
+      { t: 'Configurações de Bluetooth do Windows', d: 'Ligar/desligar o Bluetooth e opções avançadas', v: '', fn: () => S.btSettings() }
+    ];
+  }
   if (cat === 'sistema') return [
     { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows', v: yes(I.adm), fn: () => {
       if (I.adm) return after(() => S.adminRemove())();
@@ -658,11 +694,12 @@ function renderSetPanel(keep) {
   const cat = SET_CATS.find(c => c.id === setCat);
   $('setTitle').textContent = cat ? cat.name : '';
   const rows = setRows(setCat);
-  box.innerHTML = rows.map((r, i) => `<button class="setrow nav${r.danger ? ' danger' : ''}${r.fn ? '' : ' info'}" data-r="${i}"><div class="stx"><b>${esc(r.t)}</b><span>${esc(r.d || '')}</span></div>${r.v ? `<em>${esc(r.v)}</em>` : '<i>›</i>'}</button>`).join('');
+  box.innerHTML = rows.map((r, i) => `<button class="setrow nav${r.danger ? ' danger' : ''}${r.fn ? '' : ' info'}" data-r="${i}"><div class="stx"><b>${esc(r.t)}</b><span>${esc(r.d || '')}</span></div>${r.v ? `<em>${esc(r.v)}</em>` : (r.fn ? '<i>›</i>' : '')}</button>`).join('');
   box.querySelectorAll('.setrow').forEach(b => { const r = rows[+b.dataset.r]; b.onclick = () => { if (r.fn) r.fn(); }; });
   if (idx >= 0) setFocus(box.querySelector(`.setrow[data-r="${Math.min(idx, rows.length - 1)}"]`), true);
 }
 async function renderSettings() {
+  setCache = {};
   await loadSetInfo();
   renderSetCats(); renderSetPanel(false);
   setFocus($('setCats').querySelector(`.scat[data-c="${setCat}"]`), true);
@@ -694,7 +731,9 @@ async function menuJogo(info) {
     { label: 'Cancelar' }
   ]);
 }
+let lastGameEnd = { t: 0, id: null };
 function setRunning(info) {
+  if (running.game && info && !info.game) { lastGameEnd = { t: Date.now(), id: running.id }; if (ld) hideLoading(); }
   if (ld && info && info.game && (info.id === ld.it.id || info.web || Date.now() - ld.t0 > 2500)) finishLoading();
   const was = running.game;
   running = info || { game: false };
@@ -708,7 +747,7 @@ S.onOverlay(info => menuJogo(info));
 S.onRunning(info => setRunning(info));
 let libBusy = false;
 S.onLibChanged(async () => { if (libBusy) return; libBusy = true; await scan(false); libBusy = false; });
-S.onOpenView(v => { if (modalOpen) closeModal(true); openView(v); });
+S.onOpenView(v => { if (modalOpen) closeModal(true); if (v.startsWith('ajustes:')) { setCat = v.slice(8); v = 'ajustes'; } openView(v); });
 
 // ===================== Teclado na tela (dentro do StarkOS) =====================
 const KB_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKLÇ', 'ZXCVBNM'];

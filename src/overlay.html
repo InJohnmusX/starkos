@@ -46,7 +46,17 @@ h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:
 .hints{display:flex;gap:26px;font-size:14px;color:#c9d5f5;justify-content:center;margin-top:48px}
 .hints span{display:flex;align-items:center;gap:8px}
 .hints b{min-width:26px;height:26px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:12px;padding:0 6px}
-.nogame .game{display:none}
+.nogame .gbtns .b:not(#bEdit),.nogame .kick,.nogame .sub{display:none}
+/* modo editar: todos os ícones aparecem; os escondidos ficam apagados com um "–" */
+.ic.off{display:none}
+.editing .ic.off{display:flex;opacity:.35}
+.editing .ic::after{content:"✓";position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:12px;background:#2f9e44;color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.editing .ic.off::after{content:"–";background:#6b7591}
+.editing .ic .det{display:none!important}
+.editing .gbtns .b:not(#bEdit){display:none}
+#bEdit.on{background:#2f9e44}
+.edtip{display:none;text-align:center;margin-top:44px;font-size:15px;color:#c9d5f5}
+.editing .edtip{display:block}
 </style>
 </head>
 <body>
@@ -54,6 +64,7 @@ h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:
   <div class="game" id="game">
     <div class="gtxt"><div class="kick">Aberto agora</div><h1 id="title">Jogo</h1><div class="sub" id="played"></div></div>
     <div class="gbtns">
+      <button class="b nav" data-a="edit" id="bEdit">Editar ícones</button>
       <button class="b nav" data-a="resume" id="bResume">Voltar ao jogo</button>
       <button class="b nav" data-a="home">Tela inicial</button>
       <button class="b danger nav" data-a="close" id="bClose">Fechar o jogo</button>
@@ -68,12 +79,12 @@ h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:
     <button class="ic nav" data-a="shot"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg></span><span class="lbl">Captura de tela</span><div class="det"><div class="ct">Captura de tela</div><div class="cv">Capturar</div><div class="cs">Salva uma foto da tela</div></div></button>
     <button class="ic nav" data-a="rec"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg></span><span class="lbl">Gravar vídeo</span><div class="det"><div class="ct">Gravar vídeo</div><div class="cv" id="rVal">Gravar</div><div class="cs" id="rSub">Grava a tela com som</div></div></button>
     <button class="ic nav" data-a="kbd"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10"/></svg></span><span class="lbl">Teclado</span><div class="det"><div class="ct">Teclado</div><div class="cv">Escrever</div><div class="cs">Teclado na tela pro jogo ou app</div></div></button>
-    <button class="ic nav" data-a="gmouse" id="cMouse"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg></span><span class="lbl">Controle como mouse</span><div class="det"><div class="ct">Controle como mouse</div><div class="cv" id="gmVal">Desligado</div><div class="cs">Pra clicar em botões que só aceitam mouse</div></div></button>
-    <button class="ic nav" data-a="perf"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><rect x="5" y="12" width="3" height="6"/><rect x="10.5" y="8" width="3" height="10"/><rect x="16" y="4" width="3" height="14"/></svg></span><span class="lbl">Desempenho</span><div class="det"><div class="ct">Desempenho</div><div class="cv" id="pVal">--</div><div class="cs" id="pSub">Processador · memória · vídeo</div><div class="pbars"><i id="pb1"></i><i id="pb2"></i><i id="pb3"></i></div></div></button>
+    <button class="ic nav" data-a="perf"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><rect x="5" y="12" width="3" height="6"/><rect x="10.5" y="8" width="3" height="10"/><rect x="16" y="4" width="3" height="14"/></svg></span><span class="lbl">Desempenho</span><div class="det"><div class="ct">Desempenho</div><div class="cv" id="pVal">--</div><div class="cs" id="pSub">Processador · memória · vídeo</div><div class="cs" id="pHud">A mostra no canto da tela</div><div class="pbars"><i id="pb1"></i><i id="pb2"></i><i id="pb3"></i></div></div></button>
     <button class="ic nav" data-a="perfmode"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L5 14h6l-1 8 8-12h-6l1-8z"/></svg></span><span class="lbl">Modo desempenho</span><div class="det"><div class="ct">Modo desempenho</div><div class="cv" id="mVal">Normal</div><div class="cs">Processador no máximo e jogo com prioridade</div></div></button>
     <button class="ic nav" data-a="rest"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg></span><span class="lbl">Modo descanso</span><div class="det"><div class="ct">Modo descanso</div><div class="cv">Desligar a tela</div><div class="cs">Os downloads continuam</div></div></button>
     <button class="ic nav danger" data-a="closeall" id="cAll"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg></span><span class="lbl">Fechar tudo</span><div class="det"><div class="ct">Fechar tudo</div><div class="cv">Fechar todos os apps</div><div class="cs" id="aSub"></div></div></button>
   </div>
+  <div class="edtip">A esconde ou mostra o ícone · B ou "Pronto" termina</div>
   <div class="hints" id="hints"></div>
 </div>
 <script src="overlay.js"></script>
