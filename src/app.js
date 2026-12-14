@@ -795,6 +795,14 @@ function setRows(cat) {
         { label: 'Continuar', fn: async () => { toast('Responda o aviso do Windows'); const ok = await S.adminSetup(); toast(ok ? 'Pronto! Não vai perguntar mais' : 'A permissão não foi dada'); await loadSetInfo(); renderSetPanel(true); } },
         { label: 'Voltar' }]);
     } },
+    { t: 'Windows leve', d: 'Desliga coisas do Windows que você não usa (propagandas, coleta de dados, gravação da Xbox Game Bar, busca do menu Iniciar). Dá pra voltar quando quiser', v: yes(cfg.leve), fn: async () => {
+      if (!I.adm) return toast('Ligue antes "Instalar e desinstalar sem perguntar"');
+      const on = !cfg.leve; toast(on ? 'Deixando o Windows mais leve...' : 'Voltando o Windows ao normal...');
+      const r = await S.winLeve(on);
+      if (r === 'ok') { cfg.leve = on; save(); toast(on ? 'Pronto! O Windows ficou mais leve' : 'Pronto! O Windows voltou ao normal'); }
+      else { toast('Não deu certo agora, tente de novo'); S.problem && S.problem('Windows leve não funcionou', String(r)); }
+      renderSetPanel(true);
+    } },
     { t: 'Pedidos de permissão do Windows', d: 'O aviso "Deseja permitir..." só aceita mouse de verdade', v: I.uacFree ? 'Liberar sozinho' : 'Perguntar', fn: () => menuUac(I.uacFree) },
     { t: 'Fechar todos os apps abertos', d: 'Fecha tudo que está aberto no PC', v: '', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando tudo...'); }, 'Coisas que não foram salvas podem ser perdidas.') }
   ];

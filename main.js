@@ -882,6 +882,53 @@ function startHelperNormal(ps1, hwnd, token) {
     helperWatch = setInterval(() => { if (!quitting && Date.now() - helperSeen > 8000) { log('ajudante parou de responder'); restartHelper(); } }, 2000);
   } catch (e) { log('ajudante não iniciou: ' + e); }
 }
+// ---------- Windows leve: desliga coisas do Windows que o StarkOS não usa (dá pra voltar tudo) ----------
+const LEVE_PS = String.raw`
+param([string]$modo)
+$ErrorActionPreference = 'SilentlyContinue'
+function SetV($p, $n, $v) { if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }; New-ItemProperty -Path $p -Name $n -Value $v -PropertyType DWord -Force | Out-Null }
+function DelV($p, $n) { Remove-ItemProperty -Path $p -Name $n -Force }
+$cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+$regs = @(
+  @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection', 'AllowTelemetry', 0),
+  @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'AllowCortana', 0),
+  @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 0),
+  @('HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'StartupBoostEnabled', 0),
+  @('HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR', 'AppCaptureEnabled', 0),
+  @('HKCU:\System\GameConfigStore', 'GameDVR_Enabled', 0),
+  @($cdm, 'SilentInstalledAppsEnabled', 0),
+  @($cdm, 'SystemPaneSuggestionsEnabled', 0),
+  @($cdm, 'SoftLandingEnabled', 0),
+  @($cdm, 'SubscribedContent-338388Enabled', 0),
+  @($cdm, 'SubscribedContent-338389Enabled', 0)
+)
+# serviço = como volta quando desliga o modo leve
+$svcs = @{ 'DiagTrack' = 'Automatic'; 'dmwappushservice' = 'Manual'; 'WSearch' = 'Automatic'; 'MapsBroker' = 'Automatic'; 'WMPNetworkSvc' = 'Manual'; 'RetailDemo' = 'Manual'; 'Fax' = 'Manual' }
+if ($modo -eq 'on') {
+  foreach ($r in $regs) { SetV $r[0] $r[1] $r[2] }
+  foreach ($s in $svcs.Keys) { if (Get-Service $s) { Stop-Service $s -Force; Set-Service $s -StartupType Disabled } }
+} else {
+  foreach ($r in $regs) { DelV $r[0] $r[1] }
+  foreach ($s in $svcs.Keys) { if (Get-Service $s) { Set-Service $s -StartupType $svcs[$s]; if ($svcs[$s] -eq 'Automatic') { Start-Service $s } } }
+  SetV 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 1
+}
+exit 0
+`;
+ipcMain.handle('win:leve', async (e, on) => {
+  if (!(await adminReady())) return 'semadm';
+  fs.mkdirSync(adminDir(), { recursive: true });
+  const f = path.join(adminDir(), 'leve.ps1');
+  fs.writeFileSync(f, '﻿' + LEVE_PS, 'utf8');
+  const id = await adminRun(PS_EXE(), `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${f}" ${on ? 'on' : 'off'}`);
+  if (!id) return 'semadm';
+  for (let i = 0; i < 120; i++) { // espera até 1 minuto
+    await new Promise(r => setTimeout(r, 500));
+    const dn = adminFile(id, '.done');
+    if (dn != null) { log('Windows leve ' + (on ? 'ligado' : 'desligado') + ' (código ' + String(dn).trim() + ')'); return String(dn).trim() === '0' ? 'ok' : 'erro'; }
+  }
+  return 'demorou';
+});
+
 async function startHelperAdmin(ps1, hwnd, token) {
   const outF = path.join(ud(), 'ajudante-saida.txt');
   try { fs.writeFileSync(outF, ''); } catch (e) {}
@@ -961,11 +1008,11 @@ function onHelper(line) {
     let id = null;
     if (pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
     else if (helperGame && helperGame.pid === pid) id = helperGame.id;
-    if (!helperGame || helperGame.pid !== pid) gameMouse = false;
+    // (o Cursor continua ligado quando o launcher passa para o jogo; ele só desliga quando o jogo fecha)
     helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
     sendRunning();
   }
-  else if (line === 'NOGAME') { helperGame = null; gameMouse = false; sendRunning(); sendCmd('gamemute|off'); }
+  else if (line === 'NOGAME') { helperGame = null; cursorOff(); sendRunning(); sendCmd('gamemute|off'); }
   else if (line.startsWith('ERRO|')) log('ajudante: ' + line.slice(5));
 }
 function gameInfo() {
@@ -1223,6 +1270,11 @@ function setPerfMode(on) {
   notice(on ? 'Desempenho máximo ligado' : 'Desempenho normal', on ? 'Processador no máximo, jogo com prioridade e apps pesados fechados' : 'Tudo voltou ao normal');
 }
 let gameMouse = false;
+// jogo fechou: desliga o Cursor de verdade (antes só o StarkOS achava que estava desligado, e o analógico continuava mexendo a setinha)
+function cursorOff() {
+  gameMouse = false; sendCmd('gamemouse|off');
+  if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', false);
+}
 let wifiLast = null;
 async function centerInfo(fast) {
   if (fast) { const g = gameInfo(); const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);

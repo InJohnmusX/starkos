@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('stark', {
   autologonSet: (on, pw) => call('autologon:set', on, pw),
   uacSet: on => call('uac:set', on),
   adminSetup: () => call('admin:setup'),
+  winLeve: on => call('win:leve', on),
   adminRemove: () => call('admin:remove'),
   onKbdOpen: fn => ipcRenderer.on('kbd-open', () => fn()),
   onRecStart: fn => ipcRenderer.on('rec-start', (e, o) => fn(o)),
