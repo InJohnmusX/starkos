@@ -399,3 +399,5 @@ body.instore #main{padding-bottom:0}
 .rcmeta .binst{margin:0}
 .rcctrl{font-size:12.5px;font-weight:600;color:#9fb0d8}
 .rcctrl.ok{color:#7dffa8}.rcctrl.meio{color:#ffd77a}.rcctrl.nao{color:#ff9d9d}
+/* com o jogo ao vivo no fundo, o vidro embaçado custava muito pra placa de vídeo: fica com fundo firme (quase igual) */
+body.islive .st{backdrop-filter:none;background:rgba(12,22,52,.9)}
