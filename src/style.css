@@ -401,3 +401,6 @@ body.instore #main{padding-bottom:0}
 .rcctrl.ok{color:#7dffa8}.rcctrl.meio{color:#ffd77a}.rcctrl.nao{color:#ff9d9d}
 /* com o jogo ao vivo no fundo, o vidro embaçado custava muito pra placa de vídeo: fica com fundo firme (quase igual) */
 body.islive .st{backdrop-filter:none;background:rgba(12,22,52,.9)}
+.bar.indet i{animation:indet 1.4s ease-in-out infinite}
+@keyframes indet{0%{margin-left:-30%}100%{margin-left:100%}}
+.bar{overflow:hidden}

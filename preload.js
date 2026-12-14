@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('starkStore', {
   dlPause: id => ipcRenderer.invoke('dl:pause', id),
   dlResume: id => ipcRenderer.invoke('dl:resume', id),
   dlCancel: id => ipcRenderer.invoke('dl:cancel', id),
+  dlHide: id => ipcRenderer.invoke('dl:hide', id),
   dlClear: () => ipcRenderer.invoke('dl:clear'),
   dlList: () => ipcRenderer.invoke('dl:list'),
   onDownloads: fn => ipcRenderer.on('downloads', (e, d) => fn(d)),

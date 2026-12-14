@@ -2453,7 +2453,7 @@ function wingetSearch1(term, source) {
 const downloads = new Map();
 const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
-function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido').map(pub)); }
+function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms').map(pub)); }
 function dlDone(d) {
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
   notice('Download concluído', d.name + ' já está na tela inicial', d.img);
@@ -2638,6 +2638,7 @@ function runQueue() {
         if (!hit) { d.state = 'erro'; d.msg = 'Não achei esse app na Microsoft Store'; wingetBusy = null; dlSave(); dlSend(); runQueue(); return; }
         pkg = hit.id;
       }
+      d.storeId = pkg;
       runLocalWinget(d, ['install', '--id', pkg, '-e', '--source', 'msstore', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity']);
     })();
     return;
@@ -2727,6 +2728,99 @@ ipcMain.handle('dl:cancel', (e, id) => {
   }
   dlSave(); dlSend();
 });
+// ===================== Downloads de fora do StarkOS (navegador e Microsoft Store / app Xbox) =====================
+const extHidden = new Set();
+function extSet(id, o) {
+  if (extHidden.has(id)) return;
+  const d = downloads.get(id) || { id, started: Date.now(), done: 0, speed: 0 };
+  const now = Date.now();
+  if (o.done != null && d.lastT && now > d.lastT) d.speed = Math.max(0, (o.done - d.done) / ((now - d.lastT) / 1000));
+  Object.assign(d, o); d.lastT = now;
+  downloads.set(id, d);
+}
+// navegador (Edge, Chrome, Firefox, Opera, Brave): o arquivo que ainda está baixando tem um final especial
+const PART = /\.(crdownload|part|partial|download|opdownload)$/i;
+const webSeen = new Map();
+setInterval(() => {
+  let changed = false;
+  try {
+    const dir = app.getPath('downloads');
+    const files = fs.readdirSync(dir).filter(f => PART.test(f));
+    const live = new Set();
+    for (const f of files) {
+      let st; try { st = fs.statSync(path.join(dir, f)); } catch (e) { continue; }
+      const id = 'web:' + f; live.add(id);
+      const name = f.replace(PART, '').replace(/^(Não confirmado|Unconfirmed) \d+$/i, 'Arquivo do navegador');
+      extSet(id, { kind: 'web', name, src: 'Navegador', img: '', state: 'baixando', done: st.size, total: 0, percent: 0, final: path.join(dir, f.replace(PART, '')) });
+      webSeen.set(id, true); changed = true;
+    }
+    for (const id of [...webSeen.keys()]) if (!live.has(id)) {
+      webSeen.delete(id); const d = downloads.get(id);
+      if (!d) continue;
+      // o navegador terminou e renomeou o arquivo? (senão o download foi cancelado)
+      const base = path.basename(d.final || '');
+      const fin = (fs.readdirSync(dir).map(f => path.join(dir, f)).filter(f => { try { return !PART.test(f) && fs.statSync(f).mtimeMs > Date.now() - 15000; } catch (e) { return false; } })[0]) || (d.final && fs.existsSync(d.final) ? d.final : null);
+      if (fin) { d.name = path.basename(fin); d.state = 'concluido'; d.percent = 100; d.finished = Date.now(); notice('Download concluído', d.name + ' está na pasta Downloads'); }
+      else downloads.delete(id);
+      changed = true;
+    }
+  } catch (e) {}
+  if (changed) dlSend();
+}, 2000);
+// Microsoft Store / app Xbox (os launchers que instalam pela Store também aparecem aqui)
+const STORE_DL_PS = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+[Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager, Windows.ApplicationModel.Store.Preview, ContentType = WindowsRuntime] | Out-Null
+$m = New-Object Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager
+if (-not $m) { exit 1 }
+$parent = [int]$args[0]
+while ($true) {
+  if (-not (Get-Process -Id $parent -ErrorAction SilentlyContinue)) { exit 0 }
+  $out = @()
+  foreach ($i in $m.AppInstallItems) {
+    $st = $i.GetCurrentStatus()
+    $out += [pscustomobject]@{ id = [string]$i.ProductId; fam = [string]$i.PackageFamilyName; pct = [double]$st.PercentComplete; state = [string]$st.InstallState; done = [double]$st.BytesDownloaded; total = [double]$st.DownloadSizeInBytes }
+  }
+  Write-Output ('DL ' + (ConvertTo-Json @($out) -Compress))
+  Start-Sleep -Seconds 2
+}
+`;
+let storeDlProc = null, storeDlFails = 0, msSeen = new Set();
+function startStoreDl() {
+  if (quitting || storeDlFails > 3) return;
+  try {
+    const f = path.join(ud(), 'downloads-store.ps1'); fs.writeFileSync(f, '﻿' + STORE_DL_PS, 'utf8');
+    storeDlProc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', f, String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let buf = '';
+    storeDlProc.stdout.on('data', ch => {
+      buf += ch.toString(); let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('DL ')) continue;
+        let list = []; try { list = JSON.parse(line.slice(3)); if (!Array.isArray(list)) list = [list]; } catch (e) { continue; }
+        const now = new Set();
+        for (const x of list) {
+          if (!x || !x.id) continue;
+          // se foi o próprio StarkOS que mandou instalar, já aparece lá (não repete)
+          if ([...downloads.values()].some(d => d.kind === 'app' && (d.storeId === x.id || d.pkg === x.id) && d.state !== 'concluido')) continue;
+          const id = 'ms:' + x.id; now.add(id);
+          const known = STORE_APPS.find(a => a[1] === x.id);
+          const fam = String(x.fam || '').split('_')[0].split('.').pop().replace(/UWP$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+          const st = /Completed/i.test(x.state) ? 'concluido' : /Paused/i.test(x.state) ? 'pausado' : /Error|Canceled/i.test(x.state) ? 'erro' : /Install|Restoring/i.test(x.state) ? 'instalando' : /Download/i.test(x.state) ? 'baixando' : 'na fila';
+          const prev = downloads.get(id);
+          if (st === 'concluido' && prev && prev.state !== 'concluido') notice('Download concluído', (prev.name || fam) + ' já está na tela inicial');
+          if (st === 'concluido' && !prev) continue;
+          extSet(id, { kind: 'ms', name: (known && known[0]) || fam || 'App da Microsoft Store', src: 'Microsoft Store', img: '', state: st, done: x.done || 0, total: x.total || 0, percent: Math.round(x.pct || 0), msg: st === 'erro' ? 'A Microsoft Store não conseguiu terminar' : '' });
+        }
+        for (const id of msSeen) if (!now.has(id)) { const d = downloads.get(id); if (d && d.state !== 'concluido') { d.state = 'concluido'; d.percent = 100; } }
+        msSeen = now; dlSend();
+      }
+    });
+    storeDlProc.on('exit', code => { storeDlProc = null; if (code === 1) storeDlFails = 99; else storeDlFails++; if (!quitting) setTimeout(startStoreDl, 30000); });
+  } catch (e) { log('downloads da Store: ' + e); }
+}
+ipcMain.handle('dl:hide', (e, id) => { extHidden.add(id); downloads.delete(id); dlSend(); });
 ipcMain.handle('dl:clear', () => { for (const [k, d] of downloads) if (d.state === 'concluido') downloads.delete(k); dlSave(); dlSend(); });
 ipcMain.handle('dl:list', () => [...downloads.values()].map(pub));
 function dlRestore() {
@@ -2766,6 +2860,7 @@ app.whenReady().then(() => {
   setMode('starkos');
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
+  setTimeout(startStoreDl, 8000);
   playtime = readJson(playFile(), {});
   estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);

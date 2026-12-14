@@ -1240,6 +1240,8 @@ const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fi
 function dlInfo(d) {
   if (d.state === 'erro') return d.msg || 'Deu erro';
   if (d.state === 'concluido') return 'Pronto! Já está na tela inicial';
+  if (d.kind === 'web' && d.state === 'baixando') return 'Baixado até agora: ' + fmtB(d.done) + (d.speed > 0 ? ' · ' + fmtB(d.speed) + '/s' : '');
+  if (d.kind === 'web' && d.state === 'concluido') return 'Pronto! Está na pasta Downloads';
   if (!d.total) return STATE_TXT[d.state] || '';
   const sp = d.speed > 0 && d.state === 'baixando' ? ' · ' + fmtB(d.speed) + '/s' : '';
   return `${fmtB(d.done)} de ${fmtB(d.total)}${sp}`;
@@ -1249,17 +1251,18 @@ function renderDownloads() {
   const active = dls.filter(d => d.state !== 'concluido').length;
   $('dlBadge').hidden = !active; $('dlBadge').textContent = active;
   if (view !== 'downloads') return;
-  if (!dls.length) { box.innerHTML = '<p class="muted">Nenhum download. Abra a Stark Store pra baixar jogos e apps.</p>'; return; }
+  if (!dls.length) { box.innerHTML = '<p class="muted">Nenhum download agora. Tudo que você baixar na Stark Store, na Steam, na Microsoft Store ou no navegador aparece aqui.</p>'; return; }
   const keep = focused && focused.dataset.dl ? focused.dataset.dl + focused.dataset.act : null;
   box.innerHTML = dls.map(d => `
     <div class="dlrow">
       <div class="dlpic" style="background-image:url('${esc(d.img || '')}')"></div>
       <div class="dlmid">
-        <div class="dlname">${esc(d.name)} <small>${esc(STATE_TXT[d.state] || '')}</small></div>
-        <div class="bar"><i style="width:${d.percent || 0}%"></i></div>
+        <div class="dlname">${esc(d.name)} <small>${esc(STATE_TXT[d.state] || '')}${d.src ? ' · ' + esc(d.src) : ''}</small></div>
+        <div class="bar${d.kind === 'web' && d.state === 'baixando' ? ' indet' : ''}"><i style="width:${d.kind === 'web' && d.state === 'baixando' ? 30 : d.percent || 0}%"></i></div>
         <div class="dlinfo">${esc(dlInfo(d))}${d.total ? ' · ' + (d.percent || 0) + '%' : ''}</div>
       </div>
-      <div class="dlact">${d.state === 'concluido' ? '' : `
+      <div class="dlact">${d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
+        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
         <button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancel">Cancelar</button>`}
       </div>
@@ -1271,6 +1274,7 @@ async function dlAction(id, act) {
   if (act === 'pause') { const r = await ST.dlPause(id); if (r === 'steam') toast('A pausa dos jogos da Steam fica na tela de downloads da Steam'); }
   else if (act === 'resume') { const r = await ST.dlResume(id); if (r === 'steam') toast('Aperte "Continuar" na tela de downloads da Steam'); }
   else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
+  else if (act === 'hide') ST.dlHide(id);
 }
 // Tela que aparece ao começar um download
 let dsId = null;
