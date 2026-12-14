@@ -544,7 +544,7 @@ public static class StarkHelper {
                 }
                 if (!done.Contains(fg.ToInt64())) {
                   done.Add(fg.ToInt64());
-                  if (pend != null && DateTime.UtcNow < pendUntil) { pidKind[fp] = pend; MakeFull(fg, pend == "game"); }
+                  if (pend != null && DateTime.UtcNow < pendUntil) { string k2 = (pend == "app" && IsGameProc(fp, c)) ? "game" : pend; pidKind[fp] = k2; MakeFull(fg, k2 == "game"); }
                   else {
                     // qualquer janela grande (Steam, apps...) ocupa a tela toda
                     RECT r0; GetWindowRect(fg, out r0);
@@ -559,7 +559,8 @@ public static class StarkHelper {
                 bool steamUi = pn.StartsWith("steam"), bp = ttl.Contains("Big Picture");
                 if (fg != game && (!steamUi || bp)) { if (fp != gamePid) gameMouse = false; game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); if (perfOn) Prio(fp, true); }
                 string kind; pidKind.TryGetValue(fp, out kind);
-                fgApp = bp ? false : kind == "game" ? false : kind == "app" ? true : steamUi ? true : !IsGameProc(fp, c);
+                // janela de jogo (Unity, Unreal, pasta de jogos...) nunca vira "app": o controle continua sendo controle dentro dele
+                fgApp = bp ? false : kind == "game" ? false : (!steamUi && IsGameProc(fp, c)) ? false : kind == "app" ? true : steamUi ? true : true;
               }
             }
           }
