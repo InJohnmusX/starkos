@@ -2006,7 +2006,8 @@ const WEBAPPS = {
   plutotv: { name: 'Pluto TV', url: 'https://pluto.tv/br/live-tv', mouse: true },
   ytmusic: { name: 'YouTube Music', url: 'https://music.youtube.com/', mouse: true },
   kick: { name: 'Kick', url: 'https://kick.com/', mouse: true },
-  steamedit: { name: 'Foto de perfil da Steam', url: 'https://steamcommunity.com/my/edit/avatar', mouse: true }
+  steamedit: { name: 'Foto de perfil da Steam', url: 'https://steamcommunity.com/my/edit/avatar', mouse: true },
+  web: { name: 'Navegador', url: 'about:blank', mouse: true }
 };
 function openWebApp(key, url) {
   const def = WEBAPPS[key]; if (!def) return;
@@ -2199,6 +2200,7 @@ ipcMain.handle('store:get', async (e, what, arg) => {
       return j[arg] && j[arg].success ? j[arg].data.header_image : null;
     }
     if (what === 'appsearch') return await wingetSearch(arg);
+    if (what === 'othergames') return await otherGames(String(arg || ''));
   } catch (er) { log('loja: ' + er.message); return null; }
 });
 
@@ -2208,6 +2210,50 @@ async function wingetSearch(term) {
   const out = [], seen = new Set();
   for (const x of [...b.slice(0, 15), ...a]) { const k = x.name.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(x); }
   return out.slice(0, 50);
+}
+// jogos de fora da Steam: os famosos de outras plataformas, jogos de navegador e outras lojas (GOG, Epic, EA, Ubisoft...)
+const OTHER_GAMES = [
+  ['Fortnite', 'web', 'https://store.epicgames.com/pt-BR/p/fortnite', 'fortnite.com', 'Epic Games'],
+  ['Rocket League', 'web', 'https://store.epicgames.com/pt-BR/p/rocket-league', 'rocketleague.com', 'Epic Games'],
+  ['Fall Guys', 'web', 'https://store.epicgames.com/pt-BR/p/fall-guys', 'fallguys.com', 'Epic Games'],
+  ['Genshin Impact', 'web', 'https://genshin.hoyoverse.com/pt/', 'hoyoverse.com', 'HoYoverse'],
+  ['Honkai: Star Rail', 'web', 'https://hsr.hoyoverse.com/pt-pt/', 'hoyoverse.com', 'HoYoverse'],
+  ['Zenless Zone Zero', 'web', 'https://zenless.hoyoverse.com/pt-pt/', 'hoyoverse.com', 'HoYoverse'],
+  ['Valorant', 'web', 'https://playvalorant.com/pt-br/download/', 'playvalorant.com', 'Riot Games'],
+  ['League of Legends', 'web', 'https://www.leagueoflegends.com/pt-br/', 'leagueoflegends.com', 'Riot Games'],
+  ['Minecraft', 'winget', 'Mojang.MinecraftLauncher', 'minecraft.net', 'Mojang'],
+  ['Roblox', 'winget', 'Roblox.Roblox', 'roblox.com', 'Roblox'],
+  ['World of Warcraft', 'winget', 'Blizzard.BattleNet', 'worldofwarcraft.blizzard.com', 'Battle.net'],
+  ['Overwatch 2', 'winget', 'Blizzard.BattleNet', 'overwatch.blizzard.com', 'Battle.net'],
+  ['League of Legends: Wild Rift', 'web', 'https://wildrift.leagueoflegends.com/pt-br/', 'leagueoflegends.com', 'Riot Games'],
+  ['Krunker', 'play', 'https://krunker.io/', 'krunker.io', 'Navegador'],
+  ['Slither.io', 'play', 'https://slither.io/', 'slither.io', 'Navegador'],
+  ['Agar.io', 'play', 'https://agar.io/', 'agar.io', 'Navegador'],
+  ['Shell Shockers', 'play', 'https://shellshock.io/', 'shellshock.io', 'Navegador'],
+  ['Smash Karts', 'play', 'https://smashkarts.io/', 'smashkarts.io', 'Navegador'],
+  ['1v1.LOL', 'play', 'https://1v1.lol/', '1v1.lol', 'Navegador'],
+  ['Subway Surfers', 'play', 'https://poki.com/br/g/subway-surfers', 'poki.com', 'Navegador'],
+  ['Poki (jogos grátis)', 'play', 'https://poki.com/br', 'poki.com', 'Navegador'],
+  ['CrazyGames (jogos grátis)', 'play', 'https://www.crazygames.com/', 'crazygames.com', 'Navegador']
+];
+async function otherGames(term) {
+  const n = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const t = n(term); if (!t) return [];
+  const ico = dom => `https://www.google.com/s2/favicons?domain=${dom}&sz=256`;
+  const out = OTHER_GAMES.filter(g => n(g[0]).includes(t) || t.includes(n(g[0]))).map(([name, how, value, dom, store]) => ({ name, how, value, img: ico(dom), store }));
+  try {
+    // outras lojas de PC (GOG, Epic, EA, Ubisoft, Humble...): os que não estão na Steam
+    const j = await getJson(`https://www.cheapshark.com/api/1.0/games?title=${encodeURIComponent(term)}&limit=20`, 3600000);
+    for (const g of (Array.isArray(j) ? j : [])) {
+      if (g.steamAppID || !g.external || !g.cheapestDealID) continue;
+      if (out.some(o => n(o.name) === n(g.external))) continue;
+      out.push({ name: g.external, how: 'web', value: 'https://www.cheapshark.com/redirect?dealID=' + g.cheapestDealID, img: g.thumb, store: 'Outra loja', price: g.cheapest });
+    }
+  } catch (e) {}
+  // sempre dá pra procurar também nas lojas e sites de jogos
+  out.push({ name: 'Procurar "' + term + '" na Epic Games', how: 'web', value: 'https://store.epicgames.com/pt-BR/browse?q=' + encodeURIComponent(term), img: ico('epicgames.com'), store: 'Epic Games', more: true });
+  out.push({ name: 'Procurar "' + term + '" nos jogos de navegador', how: 'play', value: 'https://www.crazygames.com/search?q=' + encodeURIComponent(term), img: ico('crazygames.com'), store: 'Navegador', more: true });
+  return out.slice(0, 24);
 }
 function wingetSearch1(term, source) {
   return new Promise(res => {

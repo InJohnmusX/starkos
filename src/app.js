@@ -847,28 +847,53 @@ function renderSearchView() {
   setFocus($('bkb').querySelector('[data-k="Q"]'), true);
   if (bq) doBusca(false);
 }
+// A lupa procura em tudo: o que já está no PC, todos os jogos da Steam, jogos de outras plataformas e de navegador, e todos os apps
+let bSeq = 0;
 async function doBusca(withStore) {
-  const t = bq.trim().toLowerCase(), box = $('bres');
-  if (!t) { box.innerHTML = '<p class="muted">Procure jogos, apps, amigos e a loja.</p>'; return; }
-  const has = x => String(x).toLowerCase().includes(t);
-  const games = lib ? lib.games.filter(g => has(g.name)).slice(0, 12) : [];
-  const apps = lib ? lib.apps.filter(a => has(a.name)).slice(0, 12) : [];
-  if (steamUser && !friendsCache) { const r = await S.friends(); friendsCache = r ? r.list : []; }
-  const frs = (friendsCache || []).filter(f => has(f.name)).slice(0, 8);
-  const sec = (title, html) => html ? `<h3 class="frh">${title}</h3>${html}` : '';
-  const cardsOf = (l, tp) => l.length ? `<div class="bgrid">${l.map((a, i) => `<button class="card nav" data-bt="${tp}" data-bi="${i}"><div class="pic">${picHtml(a)}</div><span>${esc(a.name)}</span></button>`).join('')}</div>` : '';
-  box.innerHTML = sec('Seus jogos', cardsOf(games, 'g')) + sec('Apps', cardsOf(apps, 'a')) +
-    sec('Amigos', frs.length ? `<div class="frgrid">${frs.map(f => `<button class="fr nav ${f.state}" data-fid="${f.id}"><img src="${esc(f.avatar)}" alt=""><div><b>${esc(f.name)}</b><span>${f.state === 'jogando' ? 'Jogando ' + esc(f.text) : esc(f.text || f.state)}</span></div></button>`).join('')}</div>` : '') +
-    `<div id="bstore">${withStore || t.length >= 3 ? '<p class="muted">Procurando na Stark Store...</p>' : ''}</div>`;
-  box.querySelectorAll('[data-bt]').forEach(b => { const l = b.dataset.bt === 'g' ? games : apps, it = l[+b.dataset.bi]; paintBg(b.querySelector('.pic'), it); b.onclick = () => launch(it); });
-  box.querySelectorAll('[data-fid]').forEach(b => b.onclick = () => { openView('amigos'); friendId = b.dataset.fid; renderFriend(friendId); });
-  if (withStore || t.length >= 3) {
-    const r = await ST.get('search', { term: t, start: 0 });
-    const el = $('bstore'); if (!el || bq.trim().toLowerCase() !== t) return;
-    const items = r && r.items ? r.items.slice(0, 8) : [];
-    el.innerHTML = items.length ? `<h3 class="frh">Stark Store</h3><div class="bgrid wide">${items.map(g => `<button class="scard nav" data-gid="${esc(g.id)}"><div class="simg"><img src="${esc(g.img)}" alt=""></div><div class="sname">${esc(g.name)}</div></button>`).join('')}</div>` : '';
-    el.querySelectorAll('[data-gid]').forEach(b => b.onclick = () => { openView('store'); setTimeout(() => go('game', b.dataset.gid), 400); });
-  }
+  const t = bq.trim().toLowerCase(), box = $('bres'), seq = ++bSeq;
+  if (!t) { box.innerHTML = '<p class="muted">Procure qualquer jogo ou aplicativo: da Steam, de outras plataformas, de navegador e da loja de apps.</p>'; return; }
+  const nn = x => String(x).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const has = x => nn(x).includes(nn(t));
+  const mine = lib ? [...lib.games, ...lib.apps].filter(g => has(g.name)).slice(0, 12) : [];
+  const instOf = name => lib && [...lib.games, ...lib.apps].find(x => nn(x.name) === nn(name));
+  const sec = (id, title) => `<div id="${id}"></div>`;
+  box.innerHTML = (mine.length ? `<h3 class="frh">No seu PC</h3><div class="bgrid">${mine.map((a, i) => `<button class="card nav" data-mi="${i}"><div class="pic">${picHtml(a)}</div><span>${esc(a.name)}</span><em class="binst">Instalado</em></button>`).join('')}</div>` : '') +
+    sec('bsteam') + sec('bother') + sec('bapps') + '<p class="muted" id="bwait">Procurando em todas as lojas...</p>';
+  box.querySelectorAll('[data-mi]').forEach(b => { const it = mine[+b.dataset.mi]; paintBg(b.querySelector('.pic'), it); b.onclick = () => jaTenho(it); });
+  if (!withStore && t.length < 2) { $('bwait').remove(); return; }
+  const fill = (id, title, items, html, bind) => { const el = $(id); if (!el || seq !== bSeq) return; el.innerHTML = items.length ? `<h3 class="frh">${title}</h3>${html}` : ''; bind && bind(el); };
+  const card = (img, name, sub, inst, attrs) => `<button class="scard nav" ${attrs}><div class="simg"><img src="${esc(img || '')}" alt=""${/favicons/.test(img || '') ? ' class="fav"' : ''} onerror="this.style.opacity=0"></div><div class="sname">${esc(name)}</div><div class="bsub">${inst ? '<em class="binst">Instalado</em>' : esc(sub || '')}</div></button>`;
+  const jobs = [
+    ST.get('search', { term: t, start: 0 }).then(r => {
+      const items = (r && r.items || []).slice(0, 18);
+      fill('bsteam', 'Jogos da Steam', items, `<div class="bgrid wide">${items.map((g, i) => card(g.img, g.name, priceTxt(g), lib && lib.games.some(x => x.id === 'steam:' + g.id), `data-sg="${i}"`)).join('')}</div>`, el => el.querySelectorAll('[data-sg]').forEach(b => { const g = items[+b.dataset.sg]; b.onclick = () => { const it = lib && lib.games.find(x => x.id === 'steam:' + g.id); if (it) return jaTenho(it); openView('store'); setTimeout(() => go('game', g.id), 400); }; }));
+    }),
+    ST.get('othergames', t).then(r => {
+      const items = r || [];
+      fill('bother', 'Outras plataformas e navegador', items, `<div class="bgrid wide">${items.map((g, i) => card(g.img, g.name, g.store + (g.price ? ' · US$ ' + g.price : ''), !g.more && instOf(g.name), `data-og="${i}"`)).join('')}</div>`, el => el.querySelectorAll('[data-og]').forEach(b => { const g = items[+b.dataset.og]; b.onclick = () => {
+        const it = !g.more && instOf(g.name); if (it) return jaTenho(it);
+        sndOk();
+        if (g.how === 'winget') return appClick({ id: g.value, name: g.name, src: 'winget' });
+        ST.openWeb('web', g.value);
+      }; }));
+    }),
+    (async () => {
+      const cat = ((sData && sData.apps) || (sData.apps = await ST.get('apps')) || []).filter(a => has(a.name));
+      const more = await ST.get('appsearch', t) || [];
+      const all = [...cat, ...more.filter(m => !cat.some(c => nn(c.name) === nn(m.name)))].slice(0, 24);
+      fill('bapps', 'Aplicativos', all, `<div class="sapps small">${all.map((a, i) => `<button class="sapp nav" data-ai="${i}" data-appid="${esc(a.id)}"><div class="saico">${a.icon && a.icon.startsWith('data:') ? `<img src="${a.icon}" alt="">` : `<span>${esc(a.name[0])}</span>`}</div><div class="saname">${esc(a.name)}</div><div class="sastate">${installedApp(a) ? 'Instalado' : 'Instalar'}</div></button>`).join('')}</div>`, el => el.querySelectorAll('[data-ai]').forEach(b => {
+        const a = all[+b.dataset.ai];
+        b.onclick = () => { const it = installedApp(a); if (it) return jaTenho(it); appClick(a); };
+        if (a.icon && !a.icon.startsWith('data:')) ST.icon(a.icon).then(d => { if (d) { const ic = b.querySelector('.saico'); if (ic) ic.innerHTML = `<img src="${d}" alt="">`; } });
+      }));
+    })()
+  ];
+  await Promise.allSettled(jobs);
+  const w = $('bwait'); if (w && seq === bSeq) { if (box.querySelectorAll('.nav').length) w.remove(); else w.textContent = 'Nada encontrado com esse nome.'; }
+}
+function jaTenho(it) {
+  modal(it.name, (it.kind === 'game' ? 'Você já tem esse jogo instalado no PC.' : 'Você já tem esse aplicativo instalado no PC.'), [
+    { label: it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => setTimeout(() => launch(it), 0) }, { label: 'Cancelar' }]);
 }
 
 // ===================== Papéis de parede animados =====================

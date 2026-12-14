@@ -379,3 +379,10 @@ body.instore #main{padding-bottom:0}
 .setrow.danger b{color:#ff8aa5}
 .setrow.info{opacity:.8}
 .setrow.focus{transform:none;background:#1d3270}
+
+.binst{display:inline-block;margin-top:6px;font-style:normal;font-size:13px;font-weight:600;color:#7dffa8}
+.bsub{font-size:13px;color:#9fb0d8;margin-top:4px;min-height:16px}
+.card .binst{display:block;text-align:center}
+#bres h3.frh{margin-top:22px}
+#bres .bgrid.wide{grid-template-columns:repeat(auto-fill,minmax(11vw,1fr))}
+#bres .simg img.fav{object-fit:contain;padding:14% 30%;box-sizing:border-box}
