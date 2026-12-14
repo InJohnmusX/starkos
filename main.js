@@ -408,6 +408,8 @@ public static class StarkHelper {
     try {
       string exe = ExePath(pid); if (exe == "") return false; string dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
       string n = Path.GetFileNameWithoutExtension(exe).ToLower();
+      // o launcher (tela com o botão "Lançar") não tem anti-cheat: o Cursor funciona nele
+      if (n.Contains("launcher") || n.Contains("bootstrap") || n.Contains("updater") || n.Contains("setup")) return false;
       if (n.Contains("roblox") || n.Contains("valorant") || n.Contains("fortnite") || n.Contains("r5apex") || n.Contains("cod") || n.Contains("bloodstrike") || n.Contains("marvel") || n.Contains("rivals") || n.Contains("pubg") || n.Contains("tslgame") || n.Contains("cs2") || n.Contains("dota2") || n.Contains("leagueclient") || n.Contains("league of legends") || n.Contains("rainbowsix") || n.Contains("destiny2") || n.Contains("eldenring") || n.Contains("deltaforce") || n.Contains("thefinals") || n.Contains("overwatch") || n.Contains("genshin") || n.Contains("starrail") || n.Contains("zenless") || n.Contains("naraka") || n.Contains("eternalreturn")) return true;
       foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS", "AntiCheat", "vgc", "AntiCheatExpert", "ACE", "Win64/AntiCheatExpert", "nProtect", "XignCode", "mhypbase" }) if (Directory.Exists(Path.Combine(d, x))) return true;
       foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat_x64.dll", "BEClient_x64.dll", "EasyAntiCheat_EOS_Setup.exe", "start_protected_game.exe" }) if (File.Exists(Path.Combine(d, x))) return true;
