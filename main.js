@@ -344,7 +344,7 @@ public static class StarkHelper {
   [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  static volatile uint frozenPid = 0; static long frozenAt = 0;
+  static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static bool HasAntiCheat(uint pid) {
     try {
       string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
@@ -472,7 +472,7 @@ public static class StarkHelper {
     while (true) {
       beat = DateTime.UtcNow.Ticks;
       try {
-        if (proc.HasExited) { Unfreeze(); Taskbar(true); FullWorkArea(false); ShowCursor(); return; }
+        if (proc.HasExited) { Unfreeze(); if (!powerOff) { Taskbar(true); FullWorkArea(false); } ShowCursor(); return; }
         if (frozenPid != 0 && (!overlayMode || DateTime.UtcNow.Ticks - frozenAt > 3000000000L)) Unfreeze(); // nunca deixa o jogo pausado sem o menu (no máximo 5 min)
         if (tick % 66 == 0 && stark) {
           RECT wa = new RECT(); SPIRect(0x30, 0, ref wa, 0);
@@ -484,7 +484,7 @@ public static class StarkHelper {
           stark = mode == "starkos" && alive;
           // outro ajudante assumiu: este sai
           if (!string.IsNullOrEmpty(token)) { string tk = null; try { tk = File.ReadAllText(Path.Combine(dir, "dono.txt")).Trim(); } catch {} if (tk != null && tk != token) { Unfreeze(); return; } }
-          Taskbar(!stark);
+          if (!powerOff) Taskbar(!stark);
         }
         if (tick % 200 == 0) ScanPads();
         if (tick % 6 == 0) {
@@ -557,6 +557,7 @@ public static class StarkHelper {
             else if (cmd == "snap|off") snapOn = false;
             else if (cmd == "gamemouse|on") gameMouse = true;
             else if (cmd == "gamemouse|off") gameMouse = false;
+            else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
             else if (cmd == "freeze|on") Freeze(gamePid);
             else if (cmd == "freeze|off") Unfreeze();
             else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
@@ -1725,8 +1726,7 @@ ipcMain.handle('launch', async (e, item) => {
 });
 
 ipcMain.handle('power', (e, what) => {
-  if (what === 'desligar') exec('shutdown /s /t 0');
-  else if (what === 'reiniciar') exec('shutdown /r /t 0');
+  if (what === 'desligar' || what === 'reiniciar') { sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
   else if (what === 'windows') { windowsMode = true; setMode('windows'); startWindows(); win.minimize(); }
   else if (what === 'sair') { setMode('windows'); startWindows().then(() => setTimeout(() => app.quit(), 1500)); }
 });
@@ -2920,7 +2920,7 @@ ipcMain.handle('update:check', () => {
   autoUpdater.checkForUpdates().catch(() => sendUpd('erro'));
 });
 ipcMain.handle('update:download', () => autoUpdater && autoUpdater.downloadUpdate().catch(() => sendUpd('erro')));
-ipcMain.handle('update:install', () => { quitting = true; setMode('windows'); autoUpdater && autoUpdater.quitAndInstall(true, true); });
+ipcMain.handle('update:install', () => { quitting = true; sendCmd('poweroff'); setTimeout(() => autoUpdater && autoUpdater.quitAndInstall(true, true), 400); }); // a barra do Windows não aparece durante a atualização
 
 // ===================== Começo =====================
 app.whenReady().then(() => {
