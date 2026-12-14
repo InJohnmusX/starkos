@@ -668,7 +668,7 @@ public static class StarkHelper {
   }
 }
 '@
-if ($outF -eq '-') { $outF = '' }
+if ($outF -eq 'none') { $outF = '' }
 [StarkHelper]::outFile = $outF; [StarkHelper]::token = $token
 [StarkHelper]::Run($starkPid, $hwnd, $dir)
 `;
@@ -702,7 +702,7 @@ function startHelper() {
 }
 function startHelperNormal(ps1, hwnd, token) {
   try {
-    helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud(), '-', token],
+    helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud(), 'none', token],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '';
     helper.stdout.on('data', d => {
@@ -1677,8 +1677,8 @@ function cleanPs1() {
 }
 const PS_EXE = () => path.join(process.env.SystemRoot || 'C:' + String.fromCharCode(92) + 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 ipcMain.handle('clean:scan', () => new Promise(r => {
-  execFile(PS_EXE(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanPs1(), 'scan', '-', '0'], { windowsHide: true, timeout: 120000, maxBuffer: 5e6 }, (e, so) => {
-    try { const t = String(so || ''); r(JSON.parse(t.slice(t.indexOf('{')))); } catch (er) { log('limpeza: não deu pra procurar'); r(null); }
+  execFile(PS_EXE(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanPs1(), 'scan', 'x', '0'], { windowsHide: true, timeout: 240000, maxBuffer: 5e6 }, (e, so, se) => {
+    try { const t = String(so || ''); r(JSON.parse(t.slice(t.indexOf('{')))); } catch (er) { log('limpeza: não deu pra procurar: ' + String(e && e.message || '').slice(0, 200) + ' ' + String(se || '').slice(0, 300)); r(null); }
   });
 }));
 ipcMain.handle('clean:run', async (e, recycle) => {
