@@ -732,7 +732,7 @@ public static class StarkHelper {
             prevBtn = btn; Thread.Sleep(15); tick++; continue;
           }
 
-          bool emu = ((!mine && (fgApp || gameMouse)) || (mine && forceMouse)) && !guide;
+          bool emu = ((!mine && (fgApp || gameMouse)) || (mine && (forceMouse || (gameMouse && !overlayMode)))) && !guide;
           if (tick % 4 == 0) {
             PT cp; GetCursorPos(out cp); LII l2 = new LII(); l2.size = 8; GetLastInputInfo(ref l2);
             bool moved = cp.x != lastPos.x || cp.y != lastPos.y, typed = l2.time != lastInput;
@@ -1225,6 +1225,7 @@ function overlayAction(a) {
   if (a === 'kbd') { showKbd(); return; } // o teclado aparece direto por cima do jogo
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
+    if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha
     notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
     back(); return;
   }

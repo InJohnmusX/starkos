@@ -218,13 +218,21 @@ function renderTiles() {
   }
   const first = !tilesSig; tilesSig = sig;
   t.classList.toggle('calmo', !first); // a animação de entrada dos blocos só aparece na primeira vez
+  // guarda onde cada bloco estava: depois de redesenhar, ele desliza do lugar antigo pro novo
+  const oldPos = {}; t.querySelectorAll('.tile[data-id]').forEach(b => { oldPos[b.dataset.id] = b.getBoundingClientRect().left; });
   t.innerHTML = list.map((x, i) => {
     const c = 'tile nav' + (i === sel ? ' sel' : '');
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
     if (x.type === 'lib') return `<button class="${c} lib" data-i="${i}" aria-label="Biblioteca">${LIB_SVG}</button>`;
     const isRun = running.game && running.id === x.it.id;
-    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
+    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" data-id="${esc(x.it.id)}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
   }).join('');
+  if (!first) t.querySelectorAll('.tile[data-id]').forEach(b => {
+    const was = oldPos[b.dataset.id]; if (was == null) { b.classList.add('chega'); return; }
+    const dx = was - b.getBoundingClientRect().left; if (Math.abs(dx) < 2) return;
+    b.style.transition = 'none'; b.style.translate = dx + 'px 0';
+    requestAnimationFrame(() => requestAnimationFrame(() => { b.style.transition = ''; b.classList.add('desliza'); b.style.translate = '0 0'; setTimeout(() => b.classList.remove('desliza'), 700); }));
+  });
   t.querySelectorAll('.tile').forEach(b => {
     const i = +b.dataset.i, x = list[i];
     if (x.type === 'item') paintBg(b, x.it);
@@ -1540,8 +1548,10 @@ function pollPads() {
     } else delete held[k];
   }
 }
+let cursorMode = false;
+S.onCursorMode && S.onCursorMode(on => { cursorMode = !!on; if (on) document.body.classList.remove('pad'); });
 function onPad(k) {
-  if (!document.hasFocus()) return;
+  if (!document.hasFocus() || cursorMode) return; // com o Cursor ligado, o controle só mexe a setinha
   usePad();
   if (ed || (shotIdx >= 0 && (k === 'left' || k === 'right'))) return press(k);
   if (k === 'x') return;

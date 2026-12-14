@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('stark', {
   onStatus: fn => ipcRenderer.on('status', (e, d) => fn(d)),
   onNotice: fn => ipcRenderer.on('notice', (e, d) => fn(d)),
   onOpenView: fn => ipcRenderer.on('open-view', (e, d) => fn(d)),
+  onCursorMode: fn => ipcRenderer.on('cursor-mode', (e, d) => fn(d)),
   shots: () => call('shots:list'),
   deleteShot: u => call('shots:delete', u),
   playtime: () => call('playtime'),

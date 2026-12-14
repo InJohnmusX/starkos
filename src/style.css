@@ -413,3 +413,8 @@ body.islive .st{backdrop-filter:none;background:rgba(12,22,52,.9)}
 #tiles .tile{transform-origin:center center;transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
 #tiles .tile.sel{transform:scale(1.27);z-index:3}
 #tiles.calmo .tile{animation:none}
+/* blocos um pouco mais pra baixo (o contorno não encosta na linha do "Início") */
+#tiles{margin-top:calc(1.5vh - 8px)}
+/* bloco indo pro começo da fileira: desliza do lugar antigo pro novo */
+#tiles .tile.desliza{transition:translate .6s cubic-bezier(.22,.9,.25,1),transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
+#tiles .tile.chega{animation:tileIn .5s cubic-bezier(.2,.8,.2,1) backwards}
