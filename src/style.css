@@ -463,3 +463,6 @@ html.borda1,html.borda2{background:#000}
 .cc>*:not(.ccbg){z-index:2!important}
 .cc .const{height:56px}
 .cc b,.cc span{text-shadow:0 2px 6px rgba(0,0,0,.8)}
+
+/* avisos rápidos acima do painel de estatísticas (não cobrem nada) */
+#toast{bottom:auto!important;top:13vh!important}

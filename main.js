@@ -186,11 +186,15 @@ public static class StarkHelper {
         RECT r; GetWindowRect(h, out r); int w = r.r - r.l, hh = r.b - r.t;
         if (w < 60 || hh < 30 || w > GetSystemMetrics(0) * 6 / 10) return true; // aviso pequeno, não tela cheia
         string pn = PName(p).ToLower(); bool known = false; foreach (var x in POPUP_PROCS) if (pn == x) { known = true; break; }
-        if (!known) return true;
-        if (pn == "steamwebhelper" && SteamBig(h)) return true;
+        // fora da lista: qualquer janelinha "sempre na frente" por cima do StarkOS também sai, menos as do Windows e as que pedem resposta
+        if (!known) {
+          if (pn == "" || pn == "starkos" || pn == "explorer" || pn == "shellexperiencehost" || pn == "startmenuexperiencehost" || pn == "searchapp" || pn == "searchui" || pn == "textinputhost" || pn == "lockapp" || pn == "consent" || pn == "osk" || pn == "dwm" || pn == "csrss" || pn == "powershell" || pn.StartsWith("steam") || pn == "msedge") return true;
+          string c0 = Cls(h); if (c0 == "#32770") return true; // caixa de pergunta (OK / Sim / Não)
+          if (FindWindowEx(h, IntPtr.Zero, "Button", null) != IntPtr.Zero) return true;
+        }
         popSeen.Add(key); if (popSeen.Count > 500) popSeen.Clear();
         ShowWindowAsync(h, 0);
-        string t = Title(h); Out("POPUP|" + pn + "|" + t.Replace("|", "-"));
+        string t = Title(h); Out("POPUP|" + pn + "|" + t.Replace("|", "-") + "|" + Cls(h) + "|" + w + "x" + hh + "|" + (known ? "1" : "0"));
       } catch {}
       return true;
     }, IntPtr.Zero);
@@ -526,6 +530,8 @@ public static class StarkHelper {
           if (!overlayMode || DateTime.UtcNow.Ticks - freezeSince > 30000000) freezeWant = 0; // o menu não veio pra frente em 3 s: não pausa
           else { uint fgp; GetWindowThreadProcessId(GetForegroundWindow(), out fgp); if (fgp == (uint)pid) { Freeze(freezeWant); freezeWant = 0; } }
         }
+        // a cada ~0,5 s, com a tela do StarkOS na frente: some com janelinhas de outros programas por cima dela
+        if (stark && tick % 16 == 0) { uint fgp2; GetWindowThreadProcessId(GetForegroundWindow(), out fgp2); if (fgp2 == (uint)pid) CatchPopups((uint)pid); }
         if (tick % 66 == 0 && stark) {
           RECT wa = new RECT(); SPIRect(0x30, 0, ref wa, 0);
           if (wa.b < GetSystemMetrics(1) || wa.t > 0 || wa.l > 0) FullWorkArea(true);
@@ -534,7 +540,6 @@ public static class StarkHelper {
           string mode = "windows"; try { mode = File.ReadAllText(modeF).Trim(); } catch {}
           bool alive = false; try { alive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hbF)).TotalSeconds < 12; } catch {}
           stark = mode == "starkos" && alive;
-          if (stark && mine && tick % 33 == 0) CatchPopups((uint)pid);
           // outro ajudante assumiu: este sai
           if (!string.IsNullOrEmpty(token)) { string tk = null; try { tk = File.ReadAllText(Path.Combine(dir, "dono.txt")).Trim(); } catch {} if (tk != null && tk != token) { Unfreeze(); return; } }
           if (!powerOff) Taskbar(!stark);
@@ -926,7 +931,8 @@ function onHelper(line) {
     if (line.startsWith('PERF|') && hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) hudWin.webContents.send('status', line);
   }
   else if (line.startsWith('POPUP|')) {
-    const [, pn, t] = line.split('|');
+    const [, pn, t, cls, size, known] = line.split('|');
+    if (known === '0') problem('Janela de outro programa por cima do StarkOS foi escondida: ' + pn, 'classe ' + cls + ' · tamanho ' + size + ' · título ' + t);
     const nome = /radeon|amd|cncmd|atie/.test(pn) ? 'AMD Software' : /nv/.test(pn) ? 'NVIDIA' : pn === 'discord' ? 'Discord' : pn === 'steamwebhelper' ? 'Steam' : pn === 'onedrive' ? 'OneDrive' : pn;
     log('aviso de programa escondido: ' + pn + ' · ' + t);
     notice(nome, t && t.trim() ? t.trim() : 'Mandou um aviso');
