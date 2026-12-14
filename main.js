@@ -593,7 +593,13 @@ public static class StarkHelper {
             PT cp0; cp0.x = GetSystemMetrics(0) / 2; cp0.y = GetSystemMetrics(1) / 3;
             IntPtr top = GetAncestor(WindowFromPoint(cp0), 2); uint tp = 0;
             if (top != IntPtr.Zero) GetWindowThreadProcessId(top, out tp);
-            if (tp == (uint)pid) { lastFix = nowT; Front(me); Out("FRONT"); }
+            // mas se a janela da frente está à mostra (uma pergunta da Steam, do Windows...), deixa ela: é nela que o jogador está mexendo
+            IntPtr fw = GetForegroundWindow(); bool fwShown = false;
+            if (fw != IntPtr.Zero && IsWindowVisible(fw)) {
+              RECT fr; GetWindowRect(fw, out fr); PT fc; fc.x = (fr.l + fr.r) / 2; fc.y = (fr.t + fr.b) / 2;
+              fwShown = (fr.r - fr.l) > 40 && GetAncestor(WindowFromPoint(fc), 2) == fw;
+            }
+            if (tp == (uint)pid && !fwShown) { lastFix = nowT; Front(me); Out("FRONT"); }
           }
 
           // central de controle aberta: o controle anda pelo menu (não importa qual janela está na frente)
