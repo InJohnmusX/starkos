@@ -348,10 +348,19 @@ public static class StarkHelper {
     RECT r; GetWindowRect(w, out r);
     return (r.r - r.l) > GetSystemMetrics(0) / 2 && (r.b - r.t) > GetSystemMetrics(1) / 2;
   }
+  static HashSet<IntPtr> fullAsked = new HashSet<IntPtr>();
   static void MakeFull(IntPtr h, bool game) {
-    { uint mp; GetWindowThreadProcessId(h, out mp); if (IsAC(mp)) return; } // jogo com anti-cheat: não mexe na janela dele
     if (IsHungAppWindow(h)) return; // janela travada: não mexe (senão o StarkOS esperaria junto)
     const int CAP = 0x00C00000, FRAME = 0x00040000, MAXB = 0x10000, MINB = 0x20000, SYS = 0x80000;
+    { uint mp; GetWindowThreadProcessId(h, out mp);
+      if (IsAC(mp)) { // jogo com anti-cheat: não mexe no estilo da janela; usa a tela cheia do próprio jogo
+        if ((GetWindowLong(h, -16) & CAP) == CAP && !fullAsked.Contains(h)) {
+          fullAsked.Add(h);
+          if (PName(mp).Contains("roblox")) { Thread.Sleep(300); if (GetForegroundWindow() == h) { SendScan(0x57, false, false); Thread.Sleep(20); SendScan(0x57, true, false); } } // F11 = tela cheia do Roblox
+          else ShowWindowAsync(h, 3);
+        }
+        return;
+      } }
     int st = GetWindowLong(h, -16);
     if ((st & CAP) != CAP) return;
     RECT r; GetWindowRect(h, out r);
@@ -604,6 +613,7 @@ public static class StarkHelper {
             else if (cmd == "overlay|off") { overlayMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
+            else if (cmd == "key|paste") { SendScan(0x1D, false, false); Thread.Sleep(20); SendScan(0x2F, false, false); Thread.Sleep(20); SendScan(0x2F, true, false); Thread.Sleep(20); SendScan(0x1D, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
             else if (cmd.StartsWith("media|")) { byte mv = cmd == "media|next" ? (byte)0xB0 : cmd == "media|prev" ? (byte)0xB1 : (byte)0xB3; keybd_event(mv, 0, 1, UIntPtr.Zero); keybd_event(mv, 0, 3, UIntPtr.Zero); }
             else if (cmd == "killshell") {
@@ -1116,14 +1126,19 @@ function hideKbd(text, enter) {
   if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('kbdback'); // volta pra janela de antes (jogo, navegador ou app)
   // jogos (ex.: Marvel Rivals) demoram para voltar e "esquecem" o campo de texto: espera mais e clica de novo nele (a setinha do Cursor ficou em cima dele)
   const inGame = g.game && !g.web;
-  if (text && inGame && gameMouse) setTimeout(() => sendCmd('click|here'), 1100);
+  const roblox = /roblox/i.test(String(g.title || '') + ' ' + String(g.name || ''));
+  if (text && inGame && gameMouse && !roblox) setTimeout(() => sendCmd('click|here'), 1100);
+  // nos jogos o texto vai colado de uma vez (Ctrl+V): letra por letra alguns jogos perdiam tudo (ex.: chat do Roblox)
+  let oldClip = null;
+  if (text && inGame) { try { oldClip = require('electron').clipboard.readText(); require('electron').clipboard.writeText(String(text)); } catch (e) {} }
   if (text || enter) setTimeout(() => {
     if (text && inGame) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever
     setTimeout(() => {
-      if (text) sendCmd('type|' + Buffer.from(String(text), 'utf8').toString('base64'));
-      if (enter) setTimeout(() => sendCmd('key|enter'), 350);
-    }, 350);
-  }, inGame ? 1500 : 700);
+      if (text) sendCmd(inGame ? 'key|paste' : 'type|' + Buffer.from(String(text), 'utf8').toString('base64'));
+      if (enter) setTimeout(() => sendCmd('key|enter'), 450);
+      if (oldClip != null) setTimeout(() => { try { require('electron').clipboard.writeText(oldClip); } catch (e) {} }, 2500);
+    }, inGame ? 700 : 350);
+  }, inGame ? 1200 : 700);
 }
 ipcMain.handle('kbd:send', (e, t) => hideKbd(t, true));
 ipcMain.handle('kbd:type', (e, t) => sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')));
