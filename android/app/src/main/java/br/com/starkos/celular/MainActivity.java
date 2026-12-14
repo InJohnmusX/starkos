@@ -237,6 +237,7 @@ public class MainActivity extends Activity {
     }
 
     byte[] icone(String pkg) {
+        if ("__stark__".equals(pkg)) pkg = getPackageName();
         byte[] c = icones.get(pkg); if (c != null) return c;
         try {
             Drawable d = getPackageManager().getApplicationIcon(pkg);
@@ -323,6 +324,39 @@ public class MainActivity extends Activity {
             return s != null && s.contains(getPackageName() + "/");
         }
         @JavascriptInterface public void ligarBarra() { abrirTela(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+        // atualização: baixa dentro do próprio StarkOS e abre o instalador sozinho (antes abria o navegador e parecia que nada acontecia)
+        @JavascriptInterface public void atualizar(String url, String versao) {
+            try {
+                android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                File velho = new File(getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "StarkOS-" + versao + ".apk"); velho.delete();
+                android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url));
+                r.setTitle("StarkOS " + versao); r.setDescription("Atualização do StarkOS");
+                r.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                r.setDestinationInExternalFilesDir(MainActivity.this, android.os.Environment.DIRECTORY_DOWNLOADS, "StarkOS-" + versao + ".apk");
+                r.setMimeType("application/vnd.android.package-archive");
+                final long id = dm.enqueue(r);
+                new Thread(() -> {
+                    for (int k = 0; k < 1200; k++) {
+                        try { Thread.sleep(400); } catch (Exception e) {}
+                        android.database.Cursor c = dm.query(new android.app.DownloadManager.Query().setFilterById(id));
+                        if (c == null || !c.moveToFirst()) { js("window.baixando && baixando({p:'__stark__',estado:'falhou'})"); return; }
+                        int st = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+                        long feito = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)), tot = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                        c.close();
+                        if (st == android.app.DownloadManager.STATUS_FAILED) { js("window.baixando && baixando({p:'__stark__',estado:'falhou'})"); return; }
+                        if (st == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                            js("window.baixando && baixando({p:'__stark__',n:'StarkOS " + versao + "',pct:100,estado:'instalando'})");
+                            Uri u = dm.getUriForDownloadedFile(id);
+                            Intent i = new Intent(Intent.ACTION_VIEW); i.setDataAndType(u, "application/vnd.android.package-archive");
+                            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            abrirTela(i); return;
+                        }
+                        int pct = tot > 0 ? (int) (feito * 100 / tot) : 0;
+                        js("window.baixando && baixando({p:'__stark__',n:'StarkOS " + versao + "',pct:" + pct + ",estado:'baixando'})");
+                    }
+                }).start();
+            } catch (Exception e) { abrirLinkFora(url); }
+        }
         @JavascriptInterface public void virarPadrao() { // pede pro Android deixar o StarkOS como tela inicial
             ui.post(() -> {
                 try {

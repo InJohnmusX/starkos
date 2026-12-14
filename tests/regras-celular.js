@@ -25,7 +25,8 @@ const regras = [
   ['Barra do StarkOS: voltar, S (início) e trocar de app do StarkOS em todos os apps', () => /GLOBAL_ACTION_BACK/.test(java + R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /br\.com\.starkos\.TROCAR/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /BIND_ACCESSIBILITY_SERVICE/.test(man)],
   ['Barra do StarkOS: não lê a tela (só aperta os botões)', () => /canRetrieveWindowContent="false"/.test(R('app/src/main/res/xml/barra.xml'))],
   ['Barra do StarkOS: some quando o celular está deitado e em jogos', () => /ORIENTATION_LANDSCAPE/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /CATEGORY_GAME/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
-  ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js)],
+  ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js) && /per_page=100/.test(js)],
+  ['Atualização: baixa dentro do StarkOS e abre o instalador (não depende do navegador)', () => /public void atualizar\(String url/.test(java) && /S\.atualizar\(novaVersao\.url/.test(js) && /REQUEST_INSTALL_PACKAGES/.test(man)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) { let r = false; try { r = !!ok(); } catch (e) {} console.log((r ? 'ok    ' : 'FALHOU') + '  ' + nome); if (!r) falhas++; }

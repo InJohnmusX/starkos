@@ -228,7 +228,7 @@ $('btnAjustes').onclick = () => {
     ${S.papelInfo() ? '<button class="op" data-o="semPapel">Tirar o papel de parede</button>' : ''}
     <button class="op" data-o="android">Todos os ajustes do celular</button>
     <button class="op" data-o="x">Fechar</button>`, o => {
-    if (o === 'procurar') procuraAtualizacao(true);
+    if (o === 'procurar') { aviso('Procurando atualização...'); procuraAtualizacao(true); }
     else if (o === 'atualizar') baixar();
     else if (o === 'android') S.ajustes('');
     else if (o === 'papelStark') S.escolherPapel();
@@ -253,16 +253,20 @@ $('btnPadrao').onclick = () => { som('ok'); S.virarPadrao(); };
 const novo = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function procuraAtualizacao(mostrar) {
   try {
-    const r = await fetch('https://api.github.com/repos/InJohnmusX/starkos/releases?per_page=30');
+    const r = await fetch('https://api.github.com/repos/InJohnmusX/starkos/releases?per_page=100');
     const l = await r.json();
     const rel = l.find(x => /^celular-v/.test(x.tag_name));
     const apk = rel && rel.assets.find(x => /\.apk$/i.test(x.name));
     const v = rel ? rel.tag_name.replace('celular-v', '') : null;
     if (apk && v && novo(v, VER)) { novaVersao = { v, url: apk.browser_download_url }; if (mostrar) baixar(); else aviso('Atualização do StarkOS disponível nos Ajustes'); }
-    else if (mostrar) aviso('O StarkOS está atualizado');
-  } catch (e) { if (mostrar) aviso('Sem internet pra procurar atualização'); }
+    else if (mostrar) aviso('O StarkOS está atualizado (versão ' + VER + ')');
+  } catch (e) { if (mostrar) aviso('Não deu pra procurar agora. Confira a internet e tente de novo'); }
 }
-function baixar() { if (!novaVersao) return; aviso('Baixando a versão ' + novaVersao.v + '... depois é só tocar em instalar'); S.link(novaVersao.url); }
+function baixar() {
+  if (!novaVersao) return; som('ok');
+  aviso('Baixando o StarkOS ' + novaVersao.v + '... quando terminar, toque em Instalar', 5000);
+  if (S.atualizar) S.atualizar(novaVersao.url, novaVersao.v); else S.link(novaVersao.url);
+}
 
 // barra de cima: hora, bateria e internet
 const SVG = {
