@@ -916,7 +916,7 @@ while ($true) {
     $e = [System.Windows.Automation.AutomationElement]::FocusedElement
     if ($e -eq $null) { continue }
     $c = $e.Current
-    if ($c.ProcessId -eq $starkPid) { $last = $null; continue }
+    if ($c.ProcessId -eq $starkPid) { continue } # voltar pro mesmo campo depois de fechar o teclado não abre ele de novo
     $isText = ($c.ControlType -eq [System.Windows.Automation.ControlType]::Edit) -and $c.IsKeyboardFocusable -and $c.IsEnabled
     $key = '' + $c.ProcessId + '|' + $c.AutomationId + '|' + $c.Name + '|' + $c.BoundingRectangle
     if ($isText -and $key -ne $last) { [Console]::Out.WriteLine('TEXTFOCUS'); [Console]::Out.Flush() }
@@ -924,7 +924,7 @@ while ($true) {
   } catch {}
 }
 `;
-let textHelper = null, lastPadTime = 0;
+let textHelper = null, lastPadTime = 0, kbdClosedAt = 0;
 function startTextHelper() {
   try {
     const ps1 = path.join(ud(), 'texto.ps1');
@@ -932,7 +932,7 @@ function startTextHelper() {
     textHelper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     textHelper.stdout.on('data', d => {
       // só abre sozinho se o jogador está usando o controle
-      if (String(d).includes('TEXTFOCUS') && Date.now() - lastPadTime < 4000 && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) && !(overlay && overlay.isVisible())) showKbd();
+      if (String(d).includes('TEXTFOCUS') && Date.now() - lastPadTime < 4000 && Date.now() - kbdClosedAt > 5000 && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) && !(overlay && overlay.isVisible())) showKbd();
     });
     textHelper.on('exit', () => { textHelper = null; });
   } catch (e) { log('ajudante de texto: ' + e); }
@@ -958,6 +958,7 @@ function showKbd() {
   if (kbdWin.webContents.isLoading()) kbdWin.webContents.once('did-finish-load', go); else go();
 }
 function hideKbd(text, enter) {
+  kbdClosedAt = Date.now();
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
   sendCmd('overlay|off');
   const g = gameInfo();

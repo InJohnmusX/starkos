@@ -868,13 +868,14 @@ function askSecret(title, opts) {
       const keep = focused && focused.dataset ? focused.dataset.k : null;
       const box = $('askKb');
       box.innerHTML = rows.map(r => `<div>${[...r].map(c => { const k = up ? c.toUpperCase() : c; return `<button class="key nav" data-k="${esc(k)}">${esc(k)}</button>`; }).join('')}</div>`).join('') +
-        `<div><button class="key wide nav" data-k="shift">${up ? 'abc' : 'ABC'}</button><button class="key wide nav" data-k="show">${show ? 'Esconder' : 'Ver'}</button><button class="key wide nav" data-k="del">Apagar</button><button class="key wide go nav" data-k="ok">OK</button></div>`;
+        `<div><button class="key wide nav" data-k="shift">${up ? 'abc' : 'ABC'}</button><button class="key wide nav" data-k="show">${show ? 'Esconder' : 'Ver'}</button><button class="key wide nav" data-k="paste">Colar</button><button class="key wide nav" data-k="del">Apagar</button><button class="key wide go nav" data-k="ok">OK</button></div>`;
       box.querySelectorAll('.key').forEach(b => b.onclick = () => {
         sndMove(); const k = b.dataset.k;
         if (k === 'ok') return closeAsk(askVal || null);
         if (k === 'shift') { up = !up; return build(); }
         if (k === 'show') { show = !show; draw(); return build(); }
-        askVal = k === 'del' ? askVal.slice(0, -1) : (askVal + k).slice(0, 128);
+        if (k === 'paste') { S.ghClip().then(t => { if (t) { askVal = (askVal + t).slice(0, 256); draw(); } else toast('Nada copiado'); }); return; }
+        askVal = k === 'del' ? askVal.slice(0, -1) : (askVal + k).slice(0, 256);
         draw();
       });
       const f = keep && [...box.querySelectorAll('.key')].find(b => b.dataset.k.toLowerCase() === keep.toLowerCase() || (keep === 'shift' && b.dataset.k === 'shift') || (keep === 'show' && b.dataset.k === 'show'));
