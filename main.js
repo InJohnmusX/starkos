@@ -924,7 +924,7 @@ ipcMain.handle('win:leve', async (e, on) => {
   for (let i = 0; i < 120; i++) { // espera até 1 minuto
     await new Promise(r => setTimeout(r, 500));
     const dn = adminFile(id, '.done');
-    if (dn != null) { log('Windows leve ' + (on ? 'ligado' : 'desligado') + ' (código ' + String(dn).trim() + ')'); return String(dn).trim() === '0' ? 'ok' : 'erro'; }
+    if (dn != null && String(dn).trim()) { log('Windows leve ' + (on ? 'ligado' : 'desligado') + ' (código ' + String(dn).trim() + ')'); return String(dn).trim() === '0' ? 'ok' : 'erro'; }
   }
   return 'demorou';
 });
@@ -2999,7 +2999,7 @@ async function runAdminWinget(d, wargs) {
     const out = adminFile(id, '.log') || '';
     if (out.length > seen) { parseWinget(d, out.slice(seen)); seen = out.length; dlSend(); }
     const pid = adminFile(id, '.pid'); if (pid) d.adminPid = +pid;
-    const dn = adminFile(id, '.done');
+    let dn = adminFile(id, '.done'); if (dn != null && !String(dn).trim()) dn = null; // o arquivo ainda está sendo escrito (antes dava "código NaN")
     if (dn != null && !downloads.has(d.id)) { clearInterval(t); if (wingetBusy === d) wingetBusy = null; runQueue(); return; }
     if (dn != null) {
       clearInterval(t); wingetBusy = null;
@@ -3007,6 +3007,7 @@ async function runAdminWinget(d, wargs) {
       if (d.stopped === 'pause') { d.state = 'pausado'; d.stopped = null; }
       else if (d.stopped === 'cancel') downloads.delete(d.id);
       else if (code === 0 || code === -1978335189) dlDone(d);
+      else if (!d.localTry) { d.localTry = true; d.state = 'baixando'; d.percent = 0; wingetBusy = d; dlSend(); runLocalWinget(d, wargs); return; } // alguns apps (ex.: Spotify) não aceitam instalar como administrador: tenta do jeito normal
       else { d.state = 'erro'; d.msg = 'A instalação não terminou (código ' + code + ')';  problem('A instalação de ' + d.name + ' deu erro', d.msg); }
       dlSave(); dlSend(); runQueue();
     }
