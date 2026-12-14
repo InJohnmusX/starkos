@@ -338,6 +338,34 @@ public static class StarkHelper {
     }
   }
   static bool perfOn = false, snapFast = false;
+  // pausa o jogo enquanto o menu do meio está aberto (alguns jogos, como o Minecraft, leem o controle mesmo sem estar na frente)
+  [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  static volatile uint frozenPid = 0; static long frozenAt = 0;
+  static bool HasAntiCheat(uint pid) {
+    try {
+      string exe = Process.GetProcessById((int)pid).MainModule.FileName, dir = Path.GetDirectoryName(exe), up = Path.GetDirectoryName(dir) ?? dir;
+      string n = Path.GetFileNameWithoutExtension(exe).ToLower();
+      if (n.Contains("roblox") || n.Contains("valorant") || n.Contains("fortnite") || n.Contains("r5apex") || n.Contains("cod") || n.Contains("bloodstrike")) return true;
+      foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS", "AntiCheat", "vgc" }) if (Directory.Exists(Path.Combine(d, x))) return true;
+      foreach (var d in new[] { dir, up }) foreach (var x in new[] { "EasyAntiCheat_x64.dll", "BEClient_x64.dll", "EasyAntiCheat_EOS_Setup.exe", "start_protected_game.exe" }) if (File.Exists(Path.Combine(d, x))) return true;
+    } catch {}
+    return false;
+  }
+  static void Freeze(uint pid) {
+    if (pid == 0 || frozenPid != 0 || HasAntiCheat(pid)) return;
+    IntPtr h = OpenProcess(0x0800, false, pid); if (h == IntPtr.Zero) return;
+    if (NtSuspendProcess(h) == 0) { frozenPid = pid; frozenAt = DateTime.UtcNow.Ticks; }
+    CloseHandle(h);
+  }
+  static void Unfreeze() {
+    uint pid = frozenPid; if (pid == 0) return;
+    IntPtr h = OpenProcess(0x0800, false, pid);
+    if (h != IntPtr.Zero) { NtResumeProcess(h); CloseHandle(h); }
+    frozenPid = 0; Thread.Sleep(200); // dá um instante pro jogo acordar antes de voltar pra ele
+  }
   // modo desempenho: o jogo ganha prioridade alta e o resto fica mais baixo
   static void Prio(uint gp, bool on) {
     try { if (gp != 0) Process.GetProcessById((int)gp).PriorityClass = on ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {}
@@ -436,14 +464,15 @@ public static class StarkHelper {
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
     // vigia: se o ajudante ficar parado (esperando algum programa travado), ele reinicia sozinho
     beat = DateTime.UtcNow.Ticks;
-    var dog = new Thread(() => { while (true) { Thread.Sleep(1000); if (DateTime.UtcNow.Ticks - beat > 60000000) { Out("TRAVOU"); Environment.Exit(3); } } });
+    var dog = new Thread(() => { while (true) { Thread.Sleep(1000); if (DateTime.UtcNow.Ticks - beat > 60000000) { Unfreeze(); Out("TRAVOU"); Environment.Exit(3); } } });
     dog.IsBackground = true; dog.Start();
     ScanPads();
     snapDir = dir; var snapTh = new Thread(SnapLoop); snapTh.IsBackground = true; snapTh.Start();
     while (true) {
       beat = DateTime.UtcNow.Ticks;
       try {
-        if (proc.HasExited) { Taskbar(true); FullWorkArea(false); ShowCursor(); return; }
+        if (proc.HasExited) { Unfreeze(); Taskbar(true); FullWorkArea(false); ShowCursor(); return; }
+        if (frozenPid != 0 && (!overlayMode || DateTime.UtcNow.Ticks - frozenAt > 3000000000L)) Unfreeze(); // nunca deixa o jogo pausado sem o menu (no máximo 5 min)
         if (tick % 66 == 0 && stark) {
           RECT wa = new RECT(); SPIRect(0x30, 0, ref wa, 0);
           if (wa.b < GetSystemMetrics(1) || wa.t > 0 || wa.l > 0) FullWorkArea(true);
@@ -453,7 +482,7 @@ public static class StarkHelper {
           bool alive = false; try { alive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hbF)).TotalSeconds < 12; } catch {}
           stark = mode == "starkos" && alive;
           // outro ajudante assumiu: este sai
-          if (!string.IsNullOrEmpty(token)) { string tk = null; try { tk = File.ReadAllText(Path.Combine(dir, "dono.txt")).Trim(); } catch {} if (tk != null && tk != token) return; }
+          if (!string.IsNullOrEmpty(token)) { string tk = null; try { tk = File.ReadAllText(Path.Combine(dir, "dono.txt")).Trim(); } catch {} if (tk != null && tk != token) { Unfreeze(); return; } }
           Taskbar(!stark);
         }
         if (tick % 200 == 0) ScanPads();
@@ -513,6 +542,8 @@ public static class StarkHelper {
             else if (cmd == "snap|off") snapOn = false;
             else if (cmd == "gamemouse|on") gameMouse = true;
             else if (cmd == "gamemouse|off") gameMouse = false;
+            else if (cmd == "freeze|on") Freeze(gamePid);
+            else if (cmd == "freeze|off") Unfreeze();
             else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
             else if (cmd == "homeprio|off") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.Normal; } catch {} } if (gamePid != 0) { try { Process.GetProcessById((int)gamePid).PriorityClass = perfOn ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {} } }
             else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
@@ -1093,10 +1124,11 @@ async function showOverlay() {
   overlay.webContents.send('overlay-info', await centerInfo());
   overlay.show(); overlay.focus();
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
+  if (overlayFromGame && helperGame) sendCmd('freeze|on'); // o jogo fica pausado por baixo: o controle mexe só no menu
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
 }
-function hideOverlay() { if (overlay) overlay.hide(); sendCmd('overlay|off'); }
+function hideOverlay() { sendCmd('freeze|off'); if (overlay) overlay.hide(); sendCmd('overlay|off'); }
 function overlayAction(a) {
   if (a.startsWith('vol|') || a === 'mute') { sendCmd(a); return; }
   if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
