@@ -5,7 +5,7 @@ const ST = window.starkStore;
 const COLORS = ['#7b3fe4', '#0f7bdc', '#e09b1a', '#c0392b', '#1f8a5b', '#d6336c', '#24345e', '#5c3bd1', '#0b8f9a', '#b8572a'];
 const colorOf = name => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const MAX_TILES = 10;
+const MAX_TILES = 8; // + a loja e a biblioteca = 10 blocos no total
 const GALERIA = { id: 'galeria', name: 'Galeria', kind: 'app', launch: { type: 'internal', value: 'galeria' }, art: 'galeria-icon.png' };
 const TVAPPS = [
   { id: 'web:twitch', name: 'Twitch', kind: 'app', launch: { type: 'webapp', value: 'twitch' }, iconUrl: 'https://www.google.com/s2/favicons?domain=twitch.tv&sz=256' },
@@ -147,10 +147,11 @@ function prepIcon(src) {
   return iconCache[src];
 }
 function picHtml(it) {
-  if (it.art) return `<img class="art" src="${esc(it.art)}" alt="">`;
+  if (it.art) return `<img class="art" src="${esc(it.art)}"${it.art2 ? ` data-alt="${esc(it.art2)}"` : ''} alt="">`;
   if (it.icon) return `<img class="ico" src="${it.icon}" alt="">`;
   return `<span class="letter">${esc((it.name || '?')[0])}</span>`;
 }
+document.addEventListener('error', e => { const im = e.target; if (im && im.tagName === 'IMG' && im.dataset && im.dataset.alt) { const a = im.dataset.alt; delete im.dataset.alt; im.src = a; } }, true);
 function paintBg(el, it) {
   if (it.art) return;
   if (!it.icon) { el.style.background = colorOf(it.name); return; }
@@ -354,6 +355,15 @@ async function scan(showToast) {
     cfg.pinned = [...keep, ...games, ...r.fixed];
     cfg.migrated = true;
   }
+  // tudo que foi instalado de novo vai direto pra tela inicial
+  const ids = all.map(a => a.id);
+  if (cfg.known) {
+    const novos = all.filter(a => !cfg.known.includes(a.id) && a.id !== GALERIA.id && a.id !== YOUTUBE.id && !TVAPPS.some(t => t.id === a.id));
+    for (const a of novos.reverse()) pinFront(a);
+    if (novos.length === 1) toast(novos[0].name + ' foi pra tela inicial');
+    else if (novos.length > 1) toast(novos.length + ' novos na tela inicial');
+  }
+  cfg.known = ids;
   if (!cfg.ytAdded) { cfg.pinned = [YOUTUBE, ...cfg.pinned.filter(p => p.id !== YOUTUBE.id)]; cfg.ytAdded = true; }
   cfg.pinned = cfg.pinned.slice(0, MAX_TILES);
   const yt = cfg.pinned.find(p => p.id === YOUTUBE.id) || YOUTUBE;
@@ -371,14 +381,44 @@ async function launch(it) {
   sndOk();
   if (running.game && running.id === it.id) { await S.resumeGame(); return; }
   if (it.launch && it.launch.type === 'internal') { cfg.lastPlayed[it.id] = Date.now(); pinFront(it); save(); renderTiles(); openView('capturas'); return; }
-  toast('Abrindo ' + it.name + '...');
+  showLoading(it);
   cfg.lastPlayed[it.id] = Date.now();
   pinFront(it);
   save();
   renderTiles();
   const err = await S.launch(it);
-  if (err) toast('Não deu pra abrir ' + it.name);
+  if (err) { hideLoading(); toast('Não deu pra abrir ' + it.name); }
 }
+// Cartãozinho que mostra o jogo ou app abrindo, ao vivo
+let ld = null;
+function showLoading(it) {
+  hideLoading(true);
+  const pic = $('ldPic'); pic.innerHTML = picHtml(it); pic.style.background = ''; paintBg(pic, it);
+  $('ldName').textContent = it.name;
+  const est = Math.max(4000, Math.min(120000, (cfg.launchTime || {})[it.id] || (it.kind === 'game' ? 30000 : 6000)));
+  ld = { it, t0: Date.now(), est, game: it.kind === 'game' };
+  $('loading').hidden = false; $('loading').classList.remove('out');
+  const tick = () => {
+    if (!ld) return;
+    const t = Date.now() - ld.t0, f = 1 - Math.exp(-2.2 * t / ld.est); // vai chegando perto do fim sem passar
+    const pc = Math.min(97, Math.round(f * 100));
+    $('ldBar').style.width = pc + '%'; $('ldPct').textContent = pc + '%';
+    $('ldState').textContent = t < 2500 ? 'Iniciando...' : pc < 60 ? 'Carregando...' : 'Quase lá...';
+    if (t > 180000) return hideLoading();
+    ld.raf = setTimeout(tick, 200);
+  };
+  tick();
+}
+function finishLoading() {
+  if (!ld) return;
+  cfg.launchTime = cfg.launchTime || {};
+  cfg.launchTime[ld.it.id] = Date.now() - ld.t0; save();
+  $('ldBar').style.width = '100%'; $('ldPct').textContent = '100%'; $('ldState').textContent = 'Aberto!';
+  clearTimeout(ld.raf); ld = null;
+  setTimeout(() => { $('loading').classList.add('out'); setTimeout(() => { if (!ld) $('loading').hidden = true; }, 300); }, 500);
+}
+function hideLoading(now) { if (ld) clearTimeout(ld.raf); ld = null; $('loading').hidden = true; }
+window.addEventListener('blur', () => { if (ld && !ld.game && Date.now() - ld.t0 > 300) finishLoading(); });
 
 // ===================== Menus =====================
 function modal(title, text, buttons, media) {
@@ -545,6 +585,7 @@ async function menuJogo(info) {
   ]);
 }
 function setRunning(info) {
+  if (ld && info && info.game && (info.id === ld.it.id || info.web)) finishLoading();
   const was = running.game;
   running = info || { game: false };
   musicKey = null; updateMusic();
@@ -1110,6 +1151,7 @@ function press(btn) {
   }
   if (btn === 'a') { if (focused) { if (!focused.classList.contains('tile')) sndOk(); focused.click(); } return; }
   if (btn === 'b') {
+    if (ld) { sndBack(); return hideLoading(); }
     if (!$('dlScreen').hidden) { sndBack(); return hideDlScreen(); }
     if (modalOpen) return closeModal();
     if (view === 'store' && window.storeBack && storeBack()) return;

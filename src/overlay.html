@@ -18,7 +18,7 @@ button{font-family:inherit;color:#fff;cursor:pointer}
 button:focus{outline:none}
 .b{min-height:56px;border-radius:14px;border:0;background:#1f3270;font-size:17px;padding:0 24px;flex:1}
 .b.danger{background:#7a1f2e}
-.cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.cards{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px}
 .c{border:0;border-radius:18px;background:#13214a;padding:18px;text-align:left;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .c .ct{font-size:13px;color:#9fb6ff;letter-spacing:1px;text-transform:uppercase}
 .c .cv{font-size:20px;font-weight:700;margin-top:8px}
@@ -53,9 +53,10 @@ button:focus{outline:none}
     <button class="c nav" data-a="wifi"><div class="ct">Internet</div><div><div class="cv" id="wVal">--</div><div class="cs" id="wSub"></div></div></button>
     <button class="c nav" data-a="shot"><div class="ct">Captura de tela</div><div><div class="cv">Capturar</div><div class="cs">Salva uma foto da tela</div></div></button>
     <button class="c nav" data-a="rec"><div class="ct">Gravar vídeo</div><div><div class="cv" id="rVal">Gravar</div><div class="cs" id="rSub">Grava a tela com som</div></div></button>
+    <button class="c nav" data-a="gmouse" id="cMouse"><div class="ct">Controle como mouse</div><div><div class="cv" id="gmVal">Desligado</div><div class="cs">Pra clicar em botões que só aceitam mouse</div></div></button>
     <button class="c nav" data-a="kbd"><div class="ct">Teclado</div><div><div class="cv">Escrever</div><div class="cs">Teclado na tela pro jogo ou app</div></div></button>
     <button class="c nav" data-a="perf"><div class="ct">Desempenho</div><div><div class="cv" id="pVal">--</div><div class="cs" id="pSub">Processador · memória · vídeo</div></div><div class="pbars"><i id="pb1"></i><i id="pb2"></i><i id="pb3"></i></div></button>
-    <button class="c nav" data-a="perfmode"><div class="ct">Modo desempenho</div><div><div class="cv" id="mVal">Normal</div><div class="cs">Energia no máximo e fecha o que pesa</div></div></button>
+    <button class="c nav" data-a="perfmode"><div class="ct">Modo desempenho</div><div><div class="cv" id="mVal">Normal</div><div class="cs">Processador no máximo e jogo com prioridade</div></div></button>
     <button class="c nav" data-a="rest"><div class="ct">Modo descanso</div><div><div class="cv">Desligar a tela</div><div class="cs">Os downloads continuam</div></div></button>
     <button class="c danger nav" data-a="closeall" id="cAll"><div class="ct">Fechar tudo</div><div><div class="cv">Fechar todos os apps</div><div class="cs" id="aSub"></div></div></button>
   </div>

@@ -51,6 +51,9 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
@@ -236,9 +239,23 @@ public static class StarkHelper {
     if (show) ShowCursor();
   }
   static void Front(IntPtr h) {
+    IntPtr fg = GetForegroundWindow(); uint fpid; uint ft = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out fpid), me = GetCurrentThreadId();
+    bool att = ft != 0 && ft != me && AttachThreadInput(me, ft, true);
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
     if (IsIconic(h)) ShowWindow(h, 9);
+    ShowWindow(h, 5); BringWindowToTop(h);
+    SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+    SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
     SetForegroundWindow(h);
+    if (att) AttachThreadInput(me, ft, false);
+  }
+  // janela grande da Steam (não é jogo nem Big Picture)
+  static bool SteamBig(IntPtr w) {
+    if (w == IntPtr.Zero || !IsWindowVisible(w)) return false;
+    uint p; GetWindowThreadProcessId(w, out p);
+    if (!PName(p).StartsWith("steam") || Title(w).Contains("Big Picture")) return false;
+    RECT r; GetWindowRect(w, out r);
+    return (r.r - r.l) > GetSystemMetrics(0) / 2 && (r.b - r.t) > GetSystemMetrics(1) / 2;
   }
   static void MakeFull(IntPtr h, bool game) {
     const int CAP = 0x00C00000, FRAME = 0x00040000, MAXB = 0x10000, MINB = 0x20000, SYS = 0x80000;
@@ -258,6 +275,13 @@ public static class StarkHelper {
   }
   static bool Alive(uint pid) { try { return !Process.GetProcessById((int)pid).HasExited; } catch { return false; } }
   static string PName(uint pid) { try { return Process.GetProcessById((int)pid).ProcessName.ToLower(); } catch { return ""; } }
+  static bool perfOn = false;
+  // modo desempenho: o jogo ganha prioridade alta e o resto fica mais baixo
+  static void Prio(uint gp, bool on) {
+    try { if (gp != 0) Process.GetProcessById((int)gp).PriorityClass = on ? ProcessPriorityClass.High : ProcessPriorityClass.Normal; } catch {}
+    foreach (var n in new[] { "steamwebhelper", "epicgameslauncher", "eadesktop", "onedrive", "searchapp", "searchui", "msedgewebview2" })
+      foreach (var p in Process.GetProcessesByName(n)) { try { p.PriorityClass = on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; } catch {} }
+  }
   static void Key(byte vk, bool down) { keybd_event(vk, 0, down ? 0u : 2u, UIntPtr.Zero); }
   static void Combo(params byte[] keys) { foreach (var k in keys) Key(k, true); for (int i = keys.Length - 1; i >= 0; i--) Key(keys[i], false); }
 
@@ -343,7 +367,7 @@ public static class StarkHelper {
     string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
-    bool stark = false, mine = true, fgApp = false, forceMouse = false, overlayMode = false; int prevBtn = 0;
+    bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastInject = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
     Out("PRONTO");
@@ -366,7 +390,7 @@ public static class StarkHelper {
           string[] cmds = new string[0]; try { cmds = Directory.GetFiles(dir, "comando-*.txt"); Array.Sort(cmds); } catch {}
           foreach (var cf in cmds) {
             string cmd = ""; try { cmd = File.ReadAllText(cf).Trim(); File.Delete(cf); } catch { continue; }
-            if (cmd == "front") Front(me);
+            if (cmd == "front") { IntPtr f0 = GetForegroundWindow(); if (SteamBig(f0)) ShowWindow(f0, 6); Front(me); }
             else if (cmd.StartsWith("fronthwnd|")) { long v; if (long.TryParse(cmd.Substring(10), out v)) Front(new IntPtr(v)); }
             else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
             else if (cmd == "overlay|off") overlayMode = false;
@@ -388,6 +412,10 @@ public static class StarkHelper {
             else if (cmd == "killbg") { foreach (var n in BG) foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } }
             else if (cmd == "gamemute|on") MuteGame(gamePid, true);
             else if (cmd == "gamemute|off") MuteGame(0, false);
+            else if (cmd == "gamemouse|on") gameMouse = true;
+            else if (cmd == "gamemouse|off") gameMouse = false;
+            else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
+            else if (cmd == "prio|off") { perfOn = false; Prio(gamePid, false); }
             else if (cmd == "mousemode|on") forceMouse = true;
             else if (cmd == "mousemode|off") forceMouse = false;
             else if (cmd.StartsWith("launch|")) { pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
@@ -411,6 +439,13 @@ public static class StarkHelper {
               string c = fg == IntPtr.Zero ? "" : Cls(fg);
               if (fg == IntPtr.Zero || c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") { Front(me); Out("FRONT"); }
               else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && IsWindowVisible(fg)) {
+                if (pend != null && DateTime.UtcNow < pendUntil) lastPendSeen = DateTime.UtcNow;
+                if (!done.Contains(fg.ToInt64()) && SteamBig(fg) && !(pend != null && DateTime.UtcNow < pendUntil) && (DateTime.UtcNow - lastPendSeen).TotalSeconds > 20) {
+                  // a Steam abriu sozinha por cima: manda ela pra barra e volta pra tela certa
+                  done.Add(fg.ToInt64()); ShowWindow(fg, 6);
+                  if (game != IntPtr.Zero && IsWindow(game)) Front(game); else { Front(me); Out("FRONT"); }
+                  Thread.Sleep(15); tick++; continue;
+                }
                 if (!done.Contains(fg.ToInt64())) {
                   done.Add(fg.ToInt64());
                   if (pend != null && DateTime.UtcNow < pendUntil) { pidKind[fp] = pend; MakeFull(fg, pend == "game"); }
@@ -426,7 +461,7 @@ public static class StarkHelper {
                 }
                 string pn = PName(fp), ttl = Title(fg);
                 bool steamUi = pn.StartsWith("steam"), bp = ttl.Contains("Big Picture");
-                if (fg != game && (!steamUi || bp)) { game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); }
+                if (fg != game && (!steamUi || bp)) { if (fp != gamePid) gameMouse = false; game = fg; gamePid = fp; Out("GAME|" + fp + "|" + fg.ToInt64() + "|" + ttl); if (perfOn) Prio(fp, true); }
                 string kind; pidKind.TryGetValue(fp, out kind);
                 fgApp = bp ? false : kind == "game" ? false : kind == "app" ? true : steamUi ? true : !IsGameProc(fp, c);
               }
@@ -471,12 +506,13 @@ public static class StarkHelper {
             prevBtn = btn; Thread.Sleep(15); tick++; continue;
           }
 
-          bool emu = ((!mine && fgApp) || (mine && forceMouse)) && !guide;
+          bool emu = ((!mine && (fgApp || gameMouse)) || (mine && forceMouse)) && !guide;
           if (tick % 4 == 0) {
             PT cp; GetCursorPos(out cp); LII l2 = new LII(); l2.size = 8; GetLastInputInfo(ref l2);
             bool moved = cp.x != lastPos.x || cp.y != lastPos.y, typed = l2.time != lastInput;
             bool byMe = (nowT - lastInject) < 2000000 || (nowT - lastPad) < 2000000;
-            if ((moved || typed) && !byMe) ShowCursor();
+            if (moved && typed && !byMe) ShowCursor();
+            else if (typed && !byMe && !moved && (nowT - lastPad) > 30000000) ShowCursor();
             else if (padActive && !emu) HideCursor();
             lastPos = cp; lastInput = l2.time;
           }
@@ -506,7 +542,7 @@ public static class StarkHelper {
             if ((pressed & 0x0004) != 0) Combo(0x25); if ((pressed & 0x0008) != 0) Combo(0x27);
             if ((pressed & 0x0010) != 0) Combo(0x0D);                 // Menu = Enter
             if ((pressed & 0x0020) != 0) Combo(0x1B);                 // View = Esc
-          } else if ((prevBtn & 0x1000) != 0 && (fgApp || forceMouse)) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+          } else if ((prevBtn & 0x1000) != 0 && (fgApp || forceMouse || gameMouse)) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
           prevBtn = btn;
         }
       } catch (Exception e) { Out("ERRO|" + e.Message); }
@@ -568,10 +604,11 @@ function onHelper(line) {
     let id = null;
     if (pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
     else if (helperGame && helperGame.pid === pid) id = helperGame.id;
+    if (!helperGame || helperGame.pid !== pid) gameMouse = false;
     helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
     sendRunning();
   }
-  else if (line === 'NOGAME') { helperGame = null; sendRunning(); sendCmd('gamemute|off'); }
+  else if (line === 'NOGAME') { helperGame = null; gameMouse = false; sendRunning(); sendCmd('gamemute|off'); }
   else if (line.startsWith('ERRO|')) log('ajudante: ' + line.slice(5));
 }
 function gameInfo() {
@@ -796,16 +833,33 @@ function createOverlay() {
 let overlayFromGame = false, perfT = null;
 // modo desempenho máximo: energia no máximo e fecha o que pesa em segundo plano
 let perfMode = false, oldScheme = null;
+// plano "Desempenho Máximo" do Windows (cria uma vez e guarda)
+function perfScheme(cb) {
+  const f = path.join(ud(), 'desempenho.json'), saved = (readJson(f, {}) || {}).guid;
+  exec('powercfg /list', { windowsHide: true }, (e, so) => {
+    if (saved && String(so).toLowerCase().includes(saved.toLowerCase())) return cb(saved);
+    exec('powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61', { windowsHide: true }, (e2, o2) => {
+      const g = (String(o2).match(/([0-9a-f]{8}-[0-9a-f-]{27})/i) || [])[1];
+      if (g) { writeJson(f, { guid: g }); cb(g); } else cb('SCHEME_MIN');
+    });
+  });
+}
 function setPerfMode(on) {
   perfMode = on;
-  if (on) exec('powercfg /getactivescheme', { windowsHide: true }, (e, so) => { oldScheme = (String(so).match(/([0-9a-f-]{36})/i) || [])[1] || null; exec('powercfg /setactive SCHEME_MIN', { windowsHide: true }); sendCmd('killbg'); });
-  else exec('powercfg /setactive ' + (oldScheme || 'SCHEME_BALANCED'), { windowsHide: true });
-  notice(on ? 'Desempenho máximo ligado' : 'Desempenho normal', on ? 'Energia no máximo e apps pesados fechados' : 'Plano de energia normal de volta');
+  if (on) exec('powercfg /getactivescheme', { windowsHide: true }, (e, so) => {
+    const cur = (String(so).match(/([0-9a-f]{8}-[0-9a-f-]{27})/i) || [])[1] || null;
+    if (!oldScheme) oldScheme = cur;
+    perfScheme(g => exec('powercfg /setactive ' + g, { windowsHide: true }, err => { if (err) exec('powercfg /setactive SCHEME_MIN', { windowsHide: true }); log('desempenho: plano ' + g + (err ? ' falhou, usando alto desempenho' : '')); }));
+    sendCmd('killbg'); sendCmd('prio|on');
+  });
+  else { exec('powercfg /setactive ' + (oldScheme || 'SCHEME_BALANCED'), { windowsHide: true }); oldScheme = null; sendCmd('prio|off'); }
+  notice(on ? 'Desempenho máximo ligado' : 'Desempenho normal', on ? 'Processador no máximo, jogo com prioridade e apps pesados fechados' : 'Tudo voltou ao normal');
 }
+let gameMouse = false;
 async function centerInfo() {
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, perfMode, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+  return { ...g, perfMode, gameMouse, downloads: dl, wifi: await wifiInfo(), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
 }
 async function showOverlay() {
   if (!overlay) createOverlay();
@@ -827,6 +881,7 @@ function overlayAction(a) {
   if (a === 'bt') { shell.openExternal('ms-settings:bluetooth'); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { if (overlayFromGame) sendCmd('resume'); setTimeout(showKbd, 300); return; }
+  if (a === 'gmouse') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); return; }
   if (a === 'rec') { toggleRec(); if (overlayFromGame) sendCmd('resume'); return; }
   if (a === 'downloads') { goStark(); win && win.webContents.send('open-view', 'downloads'); return; }
@@ -924,6 +979,8 @@ async function steamGames() {
         const t = fs.readFileSync(path.join(lib, f.name), 'utf8');
         const id = (t.match(/"appid"\s+"(\d+)"/) || [])[1];
         const name = (t.match(/"name"\s+"([^"]+)"/) || [])[1];
+        const sflags = Number((t.match(/"StateFlags"\s+"(\d+)"/) || [])[1] || 4);
+        if (!(sflags & 4)) continue; // ainda baixando pela primeira vez
         if (!id || !name || /(redistributable|steamworks|proton|steamvr|steam linux runtime|dedicated server|sdk$)/i.test(name) || id === '228980') continue;
         let art = null;
         for (const c of [`${id}/library_600x900.jpg`, `${id}_library_600x900.jpg`, `${id}/header.jpg`, `${id}_header.jpg`]) {
@@ -931,19 +988,17 @@ async function steamGames() {
         }
         if (!art) { // capas novas da Steam ficam numa pasta com nomes diferentes
           const d = path.join(cache, id);
-          const jpg = readdir(d).map(x => x.name).find(n => /600x900/i.test(n)) || readdir(d).map(x => x.name).find(n => /header/i.test(n));
-          if (jpg) art = pathToFileURL(path.join(d, jpg)).href;
+          const all = []; // a Steam nova guarda as capas em subpastas
+          for (const x of readdir(d)) { if (x.isDirectory()) for (const y of readdir(path.join(d, x.name))) all.push(path.join(d, x.name, y.name)); else all.push(path.join(d, x.name)); }
+          const jpg = all.find(n => /600x900/i.test(path.basename(n))) || all.find(n => /header/i.test(path.basename(n)));
+          if (jpg) art = pathToFileURL(jpg).href;
         }
         const installdir = ((t.match(/"installdir"\s+"([^"]+)"/) || [])[1] || '').toLowerCase();
-        let iconPath = null;
-        if (!art) {
-          const d = path.join(cache, id);
-          const imgs = readdir(d).filter(x => /\.(jpg|png)$/i.test(x.name)).map(x => path.join(d, x.name));
-          const old = path.join(cache, id + '_icon.jpg');
-          if (imgs.length) art = pathToFileURL(imgs.sort((x, y) => fs.statSync(y).size - fs.statSync(x).size)[0]).href;
-          else if (fs.existsSync(old)) art = pathToFileURL(old).href;
+        let iconPath = null, art2 = null;
+        if (!art) { // sem capa boa no PC: pega a capa grande direto da Steam (nada de imagem pequena e embaçada)
+          art = CDN(id) + 'library_600x900.jpg'; art2 = CDN(id) + 'header.jpg';
         }
-        out.push({ id: 'steam:' + id, name, kind: 'game', launch: { type: 'uri', value: 'steam://rungameid/' + id }, art, installdir, iconPath });
+        out.push({ id: 'steam:' + id, name, kind: 'game', launch: { type: 'uri', value: 'steam://rungameid/' + id }, art, art2, installdir, iconPath });
       } catch (e) {}
     }
   }
@@ -1540,7 +1595,9 @@ function dlDone(d) {
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
   notice('Download concluído', d.name + ' já está na tela inicial', d.img);
   estrelas.event('store');
-  win && win.webContents.send('dl-done', pub(d)); dlSave(); dlSend();
+  win && win.webContents.send('dl-done', pub(d));
+  downloads.delete(d.id); // some da lista na hora
+  dlSave(); dlSend();
 }
 
 // Jogos da Steam: a Steam baixa, o StarkOS acompanha
@@ -1558,6 +1615,7 @@ ipcMain.handle('dl:steam', async (e, g) => {
   if (!steamLibs.length) await steamGames();
   const id = 'steam:' + g.id;
   if (!downloads.has(id)) downloads.set(id, { id, kind: 'steam', appid: g.id, name: g.name, img: g.img, state: 'aguardando', percent: 0, done: 0, total: 0, speed: 0, started: Date.now() });
+  sendCmd('launch|app'); // a janelinha da Steam pode aparecer
   await shell.openExternal('steam://install/' + g.id);
   dlSave(); dlSend(); return true;
 });
@@ -1591,11 +1649,39 @@ function steamLog(appid) {
     return last ? Object.assign(last, { paused }) : null;
   } catch (e) { return null; }
 }
+// downloads começados na própria Steam também aparecem aqui
+const ACTIVE = 256 | 1024 | 1048576 | 2097152 | 4194304;
+let steamScanT = 0;
+function findSteamDownloads() {
+  if (Date.now() - steamScanT < 5000) return false; steamScanT = Date.now();
+  let added = false;
+  for (const lib of steamLibs) {
+    let files; try { files = fs.readdirSync(lib); } catch (e) { continue; }
+    for (const f of files) {
+      const m = f.match(/^appmanifest_(\d+)\.acf$/); if (!m) continue;
+      const appid = m[1], id = 'steam:' + appid;
+      if (downloads.has(id) || appid === '228980') continue;
+      try {
+        const t = fs.readFileSync(path.join(lib, f), 'utf8');
+        const flags = Number((t.match(/"StateFlags"\s+"(\d+)"/) || [])[1] || 0);
+        const name = (t.match(/"name"\s+"([^"]+)"/) || [])[1] || ('Jogo ' + appid);
+        if (/(redistributable|steamworks|steam linux runtime|proton)/i.test(name)) continue;
+        if ((flags & ACTIVE) || !(flags & 4)) {
+          downloads.set(id, { id, kind: 'steam', appid, name, img: CDN(appid) + 'header.jpg', state: 'baixando', percent: 0, done: 0, total: 0, speed: 0, started: Date.now(), auto: true });
+          added = true; log('download da Steam encontrado: ' + name);
+        }
+      } catch (e) {}
+    }
+  }
+  return added;
+}
 let steamBusy = false;
 setInterval(async () => {
   if (steamBusy) return; steamBusy = true;
   let changed = false;
   try {
+  if (!steamLibs.length) await steamGames();
+  if (findSteamDownloads()) { changed = true; dlSave(); }
   for (const d of downloads.values()) {
     if (d.kind !== 'steam' || d.state === 'concluido') continue;
     const m = readManifest(d.appid);

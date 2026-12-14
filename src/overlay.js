@@ -74,6 +74,7 @@ S.onOverlayInfo(d => {
   if (d === null) { info.perfMode = !info.perfMode; $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal'; return; }
   info = d || {};
   $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal';
+  $('gmVal').textContent = info.gameMouse ? 'Ligado' : 'Desligado';
   $('game').hidden = !info.game;
   $('title').textContent = info.title || '';
   $('played').textContent = info.played ? 'Tempo jogado: ' + fmtT(info.played) : '';
