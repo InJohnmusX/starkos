@@ -149,6 +149,17 @@ const regras = [
         && /function hideGameBackdrop\(\) \{[\s\S]*?menuAberto[\s\S]*?kbdAberto[\s\S]*?backdropWin\.hide\(\); log\('fundo escuro desligado'\);/.test(main)
         && /menu abriu sobre jogo/.test(main) && /teclado abriu sobre jogo/.test(main)
         && /fundo escuro ligado/.test(main) && /sessão de jogo encerrada/.test(main); }],
+  ['Menu/teclado sobre jogo: fundo NUNCA cobre menu/teclado (fundo sem alwaysOnTop; menu/teclado screen-saver + moveTop após o fundo, 1.35.12)',
+    () => { const o = fnBody(main, 'async function showOverlay'); const b = fnBody(main, 'function showKbd');
+      return /backdropWin = new BrowserWindow\(\{[^}]*alwaysOnTop: false/.test(main)
+        && !/backdropWin\.setAlwaysOnTop\(true/.test(main)
+        && /backdropWin\.setAlwaysOnTop\(false\); \/\/ reafirma a banda normal/.test(main)
+        && /overlay\.setAlwaysOnTop\(true, 'screen-saver'\)/.test(main)
+        && /kbdWin\.setAlwaysOnTop\(true, 'screen-saver'\)/.test(main)
+        && /function raiseGameUi\(\)/.test(main) && /overlay\.moveTop\(\)/.test(main) && /kbdWin\.moveTop\(\); kbdWin\.focus\(\)/.test(main)
+        && /if \(jogoNativoOv\) showGameBackdrop\(\);\s*overlay\.show\(\); overlay\.moveTop\(\); overlay\.focus\(\); if \(jogoNativoOv\) raiseGameUiSoon\(\);/.test(o)
+        && /showGameBackdrop\(\); \/\/ só o teclado sobre o fundo escuro[\s\S]*?kbdWin\.show\(\); kbdWin\.moveTop\(\); kbdWin\.focus\(\); raiseGameUiSoon\(\);/.test(b)
+        && /menu\/teclado reafirmados sobre o fundo escuro/.test(main); }],
   ['Teclado virtual: envio pro chat digita com teclas FÍSICAS (VkKeyScanEx no layout da janela em foco + scan codes; unicode só reserva) e registra cada etapa',
     () => /VkKeyScanEx\(ch, hkl\)/.test(helper) && /GetKeyboardLayout\(ftid\)/.test(helper) && /MapVirtualKeyEx\(vk, 0, hkl\)/.test(helper)
         && /KEYEVENTF_UNICODE pode ser ignorada/.test(helper)

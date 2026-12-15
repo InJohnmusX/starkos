@@ -1608,14 +1608,20 @@ function showGameBackdrop() {
     const { screen } = require('electron');
     const b = screen.getPrimaryDisplay().bounds;
     if (!backdropWin || backdropWin.isDestroyed()) {
-      backdropWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#04081c', webPreferences: { backgroundThrottling: false } });
-      backdropWin.setAlwaysOnTop(true, 'screen-saver');
+      // Fundo SEM alwaysOnTop (1.35.12): menu/teclado são 'screen-saver' (banda topmost do
+      // Windows) e o fundo fica na banda normal, então ele NUNCA cobre menu/teclado. Na 1.35.11
+      // os três eram 'screen-saver' e o fundo, mostrado/movido por último, ficava por cima:
+      // tela azul vazia, menu/teclado atrás. Atrás do fundo não aparece área de trabalho porque
+      // a janela principal está escondida, o jogo minimizado e o ajudante esconde a barra.
+      backdropWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: false, hasShadow: false, backgroundColor: '#04081c', webPreferences: { backgroundThrottling: false } });
       backdropWin.setMenu(null);
       backdropWin.loadFile(path.join(__dirname, 'src', 'backdrop.html'));
       backdropWin.on('closed', () => { backdropWin = null; });
     }
     backdropWin.setBounds(b);
+    backdropWin.setAlwaysOnTop(false); // reafirma a banda normal a cada abertura (nunca por cima do menu/teclado)
     backdropWin.showInactive(); log('fundo escuro ligado (menu/teclado sobre jogo)'); // nunca rouba o foco do menu/teclado; só cobre a tela inicial
+    raiseGameUi(); // se menu/teclado já estavam visíveis (troca menu -> teclado), voltam pra cima do fundo
   } catch (e) { log('fundo do menu: ' + e); }
 }
 function hideGameBackdrop() {
@@ -1626,6 +1632,16 @@ function hideGameBackdrop() {
   const kbdAberto = kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible();
   if (!menuAberto && !kbdAberto && backdropWin && !backdropWin.isDestroyed() && backdropWin.isVisible()) { backdropWin.hide(); log('fundo escuro desligado'); }
 }
+// Ordem de camadas garantida (1.35.12): fundo na banda normal, menu/teclado 'screen-saver'
+// (topmost) + moveTop DEPOIS de mostrar o fundo, em todos os caminhos. Reafirma também um
+// instante depois, pra nenhuma janela mostrada em seguida ficar por cima.
+function raiseGameUi() {
+  try {
+    if (typeof overlay !== 'undefined' && overlay && !overlay.isDestroyed() && overlay.isVisible()) { overlay.moveTop(); }
+    if (typeof kbdWin !== 'undefined' && kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible() && kbdCollect) { kbdWin.moveTop(); kbdWin.focus(); }
+  } catch (e) {}
+}
+function raiseGameUiSoon() { setTimeout(() => { if (gameSession) { raiseGameUi(); log('menu/teclado reafirmados sobre o fundo escuro'); } }, 120); }
 
 // ---------- teclado na tela (digitação AO VIVO no jogo ou app que está na frente) ----------
 let kbdWin = null, kbdLive = false, kbdBuffer = '', kbdTouched = false;
@@ -1678,7 +1694,7 @@ function showKbd(opts) {
       showGameBackdrop(); // só o teclado sobre o fundo escuro, sem a tela inicial atrás
       // jogo parado e sem foco: o controle navega só no teclado, nada mexe atrás dele.
       // Pausa só jogo sem anti-cheat (o ajudante recusa suspender protegido); minimizado já está parado.
-      kbdWin.setFocusable(true); kbdWin.show(); kbdWin.moveTop(); kbdWin.focus();
+      kbdWin.setFocusable(true); kbdWin.show(); kbdWin.moveTop(); kbdWin.focus(); raiseGameUiSoon(); // teclado SEMPRE sobre o fundo (1.35.12)
       if (!gameMinimized) sendCmd('freeze|on');
       return;
     }
@@ -1931,7 +1947,7 @@ async function showOverlay(origem) {
   // Menu aparece NA HORA, junto com o fundo (mesmo instante, sem await no meio — esperar a
   // informação deixava tela azul vazia só com o fundo). A informação chega logo depois.
   if (jogoNativoOv) showGameBackdrop();
-  overlay.show(); overlay.moveTop(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
+  overlay.show(); overlay.moveTop(); overlay.focus(); if (jogoNativoOv) raiseGameUiSoon(); updateCursorWin(); // menu aberto: some a setinha própria; sobre jogo, menu SEMPRE sobre o fundo (1.35.12)
   centerInfo(true).then(info => { if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', info); }).catch(() => {});
   musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
