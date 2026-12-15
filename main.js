@@ -632,13 +632,12 @@ public static class StarkHelper {
             else if (cmd == "key|paste") { SendScan(0x1D, false, false); Thread.Sleep(20); SendScan(0x2F, false, false); Thread.Sleep(20); SendScan(0x2F, true, false); Thread.Sleep(20); SendScan(0x1D, true, false); }
             else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
             else if (cmd.StartsWith("media|")) { byte mv = cmd == "media|next" ? (byte)0xB0 : cmd == "media|prev" ? (byte)0xB1 : (byte)0xB3; keybd_event(mv, 0, 1, UIntPtr.Zero); keybd_event(mv, 0, 3, UIntPtr.Zero); }
-            else if (cmd == "killshell") {
-              // um app (ex.: Spotify) abriu a área de trabalho do Windows sem o jogador pedir: a barra dela brigava com a tela cheia
-              // (o app ficava tremendo e sobrava um espaço embaixo). Fecha, se não tiver nenhuma pasta aberta.
-              if (FindWindow("Shell_TrayWnd", null) != IntPtr.Zero && FindWindow("CabinetWClass", null) == IntPtr.Zero) {
-                foreach (var ex in Process.GetProcessesByName("explorer")) { try { ex.Kill(); } catch {} }
-                Thread.Sleep(400); FullWorkArea(true); Out("SHELLKILLED");
-              }
+            else if (cmd == "hidetaskbar") {
+              // um app (ex.: Spotify) abriu a área de trabalho do Windows sem o jogador pedir, ou o jogador voltou
+              // do Windows pro StarkOS: só esconde a barra e devolve a tela toda. NUNCA matar o Explorer aqui:
+              // o Windows religa ele na hora (AutoRestartShell), a barra voltava a cada poucos segundos e o
+              // StarkOS ficava travando/piscando e voltando pra tela inicial ao abrir um app.
+              if (stark) { taskbarShown = true; Taskbar(false); }
             }
             else if (cmd.StartsWith("mmove|")) { var mv = cmd.Split('|'); int mx2, my2; if (mv.Length == 3 && int.TryParse(mv[1], out mx2) && int.TryParse(mv[2], out my2)) { mouse_event(0x0001, mx2, my2, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; ShowCursor(); } } // controle pelo celular
             else if (cmd == "mclick|l" || cmd == "mclick|r") { bool rr = cmd.EndsWith("r"); mouse_event(rr ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(30); mouse_event(rr ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; }
@@ -1537,8 +1536,9 @@ function musicClose() {
   execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 20000 }, () => {});
   notice('Música fechada', (m.title || '') + (m.artist ? ' · ' + m.artist : ''));
 }
-// um app abriu a área de trabalho do Windows sem o jogador pedir (ex.: Spotify): o ajudante fecha ela
-setInterval(() => { if (app.isPackaged && getAuto() && !windowsMode && !quitting) sendCmd('killshell'); }, 5000);
+// um app abriu a área de trabalho do Windows sem o jogador pedir (ex.: Spotify): o ajudante esconde a barra
+// (sem matar o Explorer: o Windows religa ele e a barra voltava a cada poucos segundos, travando o StarkOS)
+setInterval(() => { if (app.isPackaged && getAuto() && !windowsMode && !quitting) sendCmd('hidetaskbar'); }, 5000);
 function overlayAction(a) {
   if (a.startsWith('vol|') || a === 'mute') { sendCmd(a); return; }
   if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
@@ -1585,7 +1585,7 @@ function bringToFront() {
   win.show(); win.setFullScreen(true); win.focus(); try { win.webContents.focus(); } catch (e) {}
 }
 function goStark() {
-  windowsMode = false; setMode('starkos'); sendCmd('home'); bringToFront();
+  windowsMode = false; setMode('starkos'); sendCmd('home'); sendCmd('hidetaskbar'); bringToFront();
   if (helperGame) sendCmd('homeprio|on'); // jogo aberto atrás: a tela inicial fica com a preferência (menu liso)
   // se o jogo não deixou a tela inicial aparecer, minimiza ele
   setTimeout(() => { if (win && !win.isFocused() && !(overlay && overlay.isVisible())) { sendCmd('home'); bringToFront(); } }, 1200);

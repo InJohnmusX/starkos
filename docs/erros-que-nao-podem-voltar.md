@@ -19,6 +19,7 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 ## Janelas e tela cheia
 - Jogos e apps em tela cheia, sem barra de minimizar/fechar (Roblox: F11 do próprio jogo).
 - A barra do Windows nunca aparece por cima dos apps; app nenhum treme ou deixa espaço embaixo.
+- Nunca matar o Explorer para esconder a barra: o Windows religa ele na hora (AutoRestartShell), a barra voltava a cada poucos segundos depois de voltar do Windows para o StarkOS e o StarkOS ficava travando/piscando e voltando para a tela inicial ao abrir um app. Só esconder a barra (`hidetaskbar`).
 - Sem borda amarela em volta dos apps (gravação da janela só com o StarkOS na frente).
 
 ## Downloads e instalação
