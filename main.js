@@ -57,6 +57,9 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern short VkKeyScan(char ch);
+  [DllImport("user32.dll")] static extern short VkKeyScanEx(char ch, IntPtr hkl);
+  [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+  [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr hkl);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int size);
@@ -297,15 +300,21 @@ public static class StarkHelper {
     INPUT d = new INPUT(); d.type = 1; d.ki.scan = sc; d.ki.flags = 0x0008u | (up ? 0x0002u : 0u) | (ext ? 0x0001u : 0u);
     SendInput(1, new[] { d }, Marshal.SizeOf(typeof(INPUT)));
   }
+  static void PressScan(ushort sc) { SendScan(sc, false, false); Thread.Sleep(20); SendScan(sc, true, false); } // tecla física (scan code): o jogo lê a posição da tecla, não o caractere
   static void TypeChar(char ch) {
-    short r = VkKeyScan(ch);
+    // tecla física de verdade (scan code via SendInput), resolvida no layout da JANELA EM FOCO
+    // (VkKeyScanEx): digitação só por KEYEVENTF_UNICODE pode ser ignorada pelo chat do jogo.
+    // Unicode fica só como reserva pra caractere sem tecla física (acento morto, emoji...).
+    IntPtr hkl = IntPtr.Zero;
+    try { uint fpid2; uint ftid = GetWindowThreadProcessId(GetForegroundWindow(), out fpid2); if (ftid != 0) hkl = GetKeyboardLayout(ftid); } catch {}
+    short r = hkl != IntPtr.Zero ? VkKeyScanEx(ch, hkl) : VkKeyScan(ch);
     if (r == -1 || ch == (char)10 || ch == (char)13) {
       INPUT d = new INPUT(); d.type = 1; d.ki.scan = ch; d.ki.flags = 0x0004;
       INPUT u = new INPUT(); u.type = 1; u.ki.scan = ch; u.ki.flags = 0x0004 | 0x0002;
       SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(INPUT))); return;
     }
     uint vk = (uint)(r & 0xFF); int mods = (r >> 8) & 0xFF;
-    ushort sc = (ushort)MapVirtualKey(vk, 0);
+    ushort sc = (ushort)(hkl != IntPtr.Zero ? MapVirtualKeyEx(vk, 0, hkl) : MapVirtualKey(vk, 0));
     if (sc == 0) { INPUT d = new INPUT(); d.type = 1; d.ki.scan = ch; d.ki.flags = 0x0004; INPUT u = d; u.ki.flags = 0x0004 | 0x0002; SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(INPUT))); return; }
     if ((mods & 2) != 0) SendScan(0x1D, false, false);
     if ((mods & 4) != 0) SendScan(0x38, false, false);
@@ -716,7 +725,7 @@ public static class StarkHelper {
                     }
                   }
                   if (!clicou) {
-                    TypeChar('/'); Thread.Sleep(500); // abre o chat (se já estava aberto, a barra entra no campo...)
+                    PressScan(0x35); Thread.Sleep(500); // '/' FÍSICO (posição OEM_2): o Roblox lê a tecla física, não o caractere do layout (se já estava aberto, a barra entra no campo...)
                     SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(250); // ...e sai com o apagar
                   }
                 } catch {}
@@ -790,28 +799,35 @@ public static class StarkHelper {
                   System.Threading.Interlocked.Exchange(ref typeWaitUntil, DateTime.UtcNow.Ticks + 45000000); // nenhuma letra sai antes do chat estar pronto
                   ThreadPool.QueueUserWorkItem(_ => {
                     try {
+                      Out("SENDLOG|envio pro chat: jogo=" + pnR + " letras=" + textoR.Length);
                       Thread.Sleep(1400); // o jogo demora pra voltar de minimizado e aceitar foco/tecla
-                      if (!IsWindow(alvoR)) return; // fechou enquanto estava minimizado: não trava
+                      if (!IsWindow(alvoR)) { Out("SENDLOG|jogo fechou minimizado: envio cancelado"); return; } // fechou enquanto estava minimizado: não trava
                       Front(alvoR); Thread.Sleep(450);
-                      if (mineR) { SendScan(0x14, false, false); Thread.Sleep(20); SendScan(0x14, true, false); Thread.Sleep(600); } // T abre o chat do Minecraft
+                      Out("SENDLOG|foco no jogo: " + (GetForegroundWindow() == alvoR ? "ok" : "NAO"));
+                      if (mineR) { PressScan(0x14); Thread.Sleep(600); Out("SENDLOG|Minecraft: T fisico enviado (abre o chat)"); } // T abre o chat do Minecraft
                       else if (robloxR) {
-                        // foco determinístico, sem depender de onde a setinha estava: clica no CENTRO
-                        // da barra larga do chat (x=42%, y=37% da janela, pelo vídeo do João) e depois
-                        // garante com a barra: se o clique focou, a barra entra e sai com o apagar; se
-                        // o chat estava fechado, a barra abre ele.
+                        // foco determinístico na posição REAL da barra registrada no clique do João
+                        // (x=25%, y=40% da janela): clica nela pra focar e depois garante com a tecla
+                        // '/' FÍSICA (scan 0x35, posição OEM_2 — o Roblox lê a tecla física; o caractere
+                        // '/' do layout ABNT2 não abre o chat). Se o clique já focou, o '/' entra no
+                        // campo e sai com o apagar; se o chat estava fechado, o '/' abre ele.
                         RECT grR;
                         if (GetWindowRect(alvoR, out grR)) {
-                          SetCursorPos(grR.l + (grR.r - grR.l) * 42 / 100, grR.t + (grR.b - grR.t) * 37 / 100); Thread.Sleep(120);
+                          SetCursorPos(grR.l + (grR.r - grR.l) * 25 / 100, grR.t + (grR.b - grR.t) * 40 / 100); Thread.Sleep(120);
                           mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(50); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
-                          Thread.Sleep(600);
+                          Out("SENDLOG|Roblox: clique na barra em x=25% y=40%");
+                          Thread.Sleep(450);
                         }
-                        TypeChar('/'); Thread.Sleep(450);
-                        SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(300); // apaga a barra que entrou no campo
+                        PressScan(0x35); Thread.Sleep(450);
+                        PressScan(0x0E); Thread.Sleep(300); // apaga a barra que entrou no campo
+                        Out("SENDLOG|Roblox: '/' fisico (scan 0x35) + apagar enviados");
                       }
-                      else if (gameMouse && minCurSet) { SetCursorPos(minCurX, minCurY); Thread.Sleep(120); mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(50); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(400); } // campo onde a setinha estava antes de minimizar (ex.: nome de usuário)
+                      else if (gameMouse && minCurSet) { SetCursorPos(minCurX, minCurY); Thread.Sleep(120); mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(50); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(400); Out("SENDLOG|outro jogo: clique onde a setinha estava antes de minimizar"); } // campo onde a setinha estava antes de minimizar (ex.: nome de usuário)
                       WaitType(); TypeTextSlow(textoR); Thread.Sleep(250);
-                      SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); // Enter = enviar
-                    } catch {}
+                      Out("SENDLOG|digitado devagar com teclas fisicas: " + textoR.Length + " letras");
+                      PressScan(0x1C); // Enter físico = enviar
+                      Out("SENDLOG|Enter fisico enviado");
+                    } catch (Exception e2) { Out("SENDLOG|erro no envio: " + e2.Message); }
                   });
                 }
               }
@@ -975,6 +991,16 @@ public static class StarkHelper {
           // o controle SÓ vira mouse quando o jogador liga o Cursor no menu do meio (gameMouse).
           // Nada de ligar sozinho ao entrar num app (Twitch, Edge, Steam, janelinha de aviso):
           // o menu mostrava Desligado e a setinha aparecia mesmo assim, e o João pediu pra parar.
+          // atalho View (Xbox) / Create-Share (PS, mesmo bit 0x20) DENTRO de um jogo: abre o
+          // teclado do StarkOS direto, sem Cursor e sem menu (minimiza e coleta igual ao menu).
+          // Fora de jogo nada muda (com Cursor ligado o View continua sendo Esc/voltar).
+          if ((pressed & 0x0020) != 0 && !overlayMode && !guide) {
+            IntPtr fgV = GetForegroundWindow(); uint fpV = 0; if (fgV != IntPtr.Zero) GetWindowThreadProcessId(fgV, out fpV);
+            if (fpV != 0 && fpV != (uint)pid) {
+              string kindV; bool jogoV = (pidKind.TryGetValue(fpV, out kindV) && kindV == "game") || IsGameProc(fpV, Cls(fgV)) || PName(fpV).Contains("roblox") || PName(fpV).Contains("minecraft");
+              if (jogoV) { minimizeGame(fgV, fpV); Out("KBD"); prevBtn = btn; Thread.Sleep(15); tick++; continue; }
+            }
+          }
           bool emu = gameMouse && !overlayMode && !guide;
           // jogo com anti-cheat na frente: avisa uma vez que o Cursor está ligado de propósito (igual ao mouse do Steam)
           if (emu && !mine) { uint afp; GetWindowThreadProcessId(GetForegroundWindow(), out afp); if (IsAC(afp)) { if (!acWarned) { acWarned = true; Out("ACPAUSE"); } } else acWarned = false; }
@@ -1310,6 +1336,7 @@ function onHelper(line) {
     log('jogo minimizado ao abrir menu/teclado: ' + line.slice(8) + ' (restaura ao voltar)');
     return;
   }
+  if (line.startsWith('SENDLOG|')) { log(line.slice(8)); return; } // etapas do envio pro chat do jogo (diagnóstico conclusivo)
   if (line.startsWith('CLICKLOG|')) { const [, pn, rx, ry, zona] = line.split('|'); log(`clique no jogo: ${pn} em x=${rx}% y=${ry}% zona=${zona}`); return; }
   if (line === 'GAMERESTORE') { gameMinimized = false; log('jogo restaurado da minimização'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
@@ -1543,6 +1570,39 @@ function startTextHelper() {
   } catch (e) { log('ajudante de texto: ' + e); }
 }
 
+// ---------- fundo escuro do menu/teclado sobre jogo (estilo console) ----------
+// Abrir o menu do meio ou o teclado sobre um jogo minimiza o jogo (isolamento do controle) —
+// mas atrás aparecia a TELA INICIAL com os tiles, e parecia que o jogador tinha saído do jogo
+// (teste do João na 1.35.9). Agora, sobre jogo, só o menu/teclado aparecem, sobre este fundo
+// escuro em tela cheia: sem tela inicial, sem tiles, sem página do jogo. A tela inicial continua
+// acessível pela opção "Tela inicial" do menu. Fechar/voltar esconde o fundo e restaura o jogo.
+let backdropWin = null, backdropHideT = null;
+function showGameBackdrop() {
+  clearTimeout(backdropHideT);
+  try {
+    const { screen } = require('electron');
+    const b = screen.getPrimaryDisplay().bounds;
+    if (!backdropWin || backdropWin.isDestroyed()) {
+      backdropWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#04081c', webPreferences: { backgroundThrottling: false } });
+      backdropWin.setAlwaysOnTop(true, 'screen-saver');
+      backdropWin.setMenu(null);
+      backdropWin.loadFile(path.join(__dirname, 'src', 'backdrop.html'));
+      backdropWin.on('closed', () => { backdropWin = null; });
+    }
+    backdropWin.setBounds(b);
+    backdropWin.showInactive(); // nunca rouba o foco do menu/teclado; só cobre a tela inicial
+  } catch (e) { log('fundo do menu: ' + e); }
+}
+function hideGameBackdrop() {
+  // espera um pouco: menu -> teclado mantém o fundo (sem piscar a tela inicial no meio)
+  clearTimeout(backdropHideT);
+  backdropHideT = setTimeout(() => {
+    const menuAberto = overlay && !overlay.isDestroyed() && overlay.isVisible();
+    const kbdAberto = kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible();
+    if (!menuAberto && !kbdAberto && backdropWin && !backdropWin.isDestroyed()) backdropWin.hide();
+  }, 300);
+}
+
 // ---------- teclado na tela (digitação AO VIVO no jogo ou app que está na frente) ----------
 let kbdWin = null, kbdLive = false, kbdBuffer = '', kbdTouched = false;
 let gameMinimized = false, kbdCollect = false, kbdFromGame = false;
@@ -1587,6 +1647,7 @@ function showKbd(opts) {
     kbdWin.webContents.send('kbd-open', { text: inicial, selected: !!inicial, collect: kbdCollect });
     updateCursorWin(); // teclado aberto: some a setinha própria
     if (kbdCollect) {
+      showGameBackdrop(); // só o teclado sobre o fundo escuro, sem a tela inicial atrás
       // jogo parado e sem foco: o controle navega só no teclado, nada mexe atrás dele.
       // Pausa só jogo sem anti-cheat (o ajudante recusa suspender protegido); minimizado já está parado.
       kbdWin.setFocusable(true); kbdWin.show(); kbdWin.focus();
@@ -1612,6 +1673,7 @@ function hideKbd(enter) {
     else if (kbdLive) sendCmd('key|enter'); // enviar = Enter na hora, no campo/chat que já está focado
   }
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
+  hideGameBackdrop();
   sendCmd('kbd|off');
   updateCursorWin(); // teclado fechou: a setinha própria volta se o Cursor continua ligado
   if (collect) {
@@ -1831,7 +1893,8 @@ async function showOverlay() {
   // menu sobre jogo nativo: minimiza o jogo já, antes de qualquer espera (modelo console;
   // o botão do meio já minimizou no ajudante, isto é a garantia). App/navegador não minimizam.
   const gOv = gameInfo();
-  if (overlayFromGame && !gOv.web && (gOv.nativeGame || /roblox|minecraft|marvel rivals/i.test(String(gOv.title || '')))) sendCmd('gamemin');
+  const jogoNativoOv = overlayFromGame && !gOv.web && (gOv.nativeGame || /roblox|minecraft|marvel rivals/i.test(String(gOv.title || '')));
+  if (jogoNativoOv) { sendCmd('gamemin'); showGameBackdrop(); } // menu estilo console: só o menu sobre fundo escuro, sem a tela inicial/tiles atrás
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
   overlay.webContents.send('overlay-info', await centerInfo(true));
   overlay.show(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
@@ -1844,6 +1907,7 @@ async function showOverlay() {
   // (pausa do jogo por baixo do menu desligada: estava travando o PC em alguns jogos)
 }
 function hideOverlay() {
+  hideGameBackdrop();
   sendCmd('freeze|off'); sendCmd('overlay|off');
   // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
   if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); updateCursorWin(); } }, 180); }
@@ -1914,7 +1978,7 @@ function overlayAction(a) {
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
     if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha
-    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica (na barra de chat do jogo abre o teclado) · B volta · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
+    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica (na barra de chat do jogo abre o teclado) · View/Create abre o teclado direto no jogo · B volta · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
     back(); return;
   }
   if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
@@ -1940,6 +2004,7 @@ function bringToFront() {
   win.show(); win.setFullScreen(true); win.focus(); try { win.webContents.focus(); } catch (e) {}
 }
 function goStark() {
+  hideGameBackdrop();
   windowsMode = false; setMode('starkos'); sendCmd('home'); sendCmd('hidetaskbar'); bringToFront();
   if (helperGame) sendCmd('homeprio|on'); // jogo aberto atrás: a tela inicial fica com a preferência (menu liso)
   // se o jogo não deixou a tela inicial aparecer, minimiza ele

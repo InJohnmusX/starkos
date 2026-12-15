@@ -108,8 +108,9 @@ const regras = [
     () => /Out\("TEXTCLICK"\)/.test(helper) && /PName\(fgP\)\.Contains\("roblox"\)/.test(helper) && /line === 'TEXTCLICK'/.test(main) && /showKbd\(\{ fromField: true, fromGame: true \}\)/.test(main)],
   ['Teclado virtual: abrindo pelo menu do meio, o foco volta pro jogo/app com o teclado aberto (não digita no nada)',
     () => /cmd == "kbdprev"\) \{[\s\S]*?else if \(game != IntPtr\.Zero && IsWindow\(game\)\) kbdPrev = game/.test(helper) && /cmd == "kbdfocus"\)/.test(helper) && /cmd == "kbdback"\) \{ IntPtr alvo =/.test(helper)],
-  ['Teclado virtual: abrir o chat do Roblox digita a barra pelo layout (ABNT2), sem tecla física fixa',
-    () => /TypeChar\('\/'\)/.test(helper) && !/SendScan\(0x35/.test(helper)],
+  ['Teclado virtual: abrir o chat do Roblox usa a tecla '/' FÍSICA (scan 0x35/OEM_2), não o caractere do layout ABNT2',
+    () => /PressScan\(0x35\)/.test(helper) && !/TypeChar\('\/'\)/.test(helper)
+        && /static void PressScan\(ushort sc\) \{ SendScan\(sc, false, false\);/.test(helper)],
   ['Teclado virtual: texto que já estava no campo abre selecionado (lido do campo, senha nunca) e X apaga tudo',
     () => /function FieldText/.test(main) && /IsPassword/.test(main) && /Say 'TEXTCLICK' \$campo/.test(main) && /initialText: inicial/.test(main)
       && /selected: !!inicial/.test(main) && /sendCmd\('key\|all'\)/.test(main) && /cmd == "key\|all"\)/.test(helper)
@@ -117,8 +118,8 @@ const regras = [
       && /if \(selected\) \{ S\.kbdKey\('all'\); typed = t;/.test(kbd)],
   ['Teclado virtual: ao enviar em jogo o chat foca ANTES de digitar (Roblox barra/clique na barra, Minecraft T, letra espera)',
     () => /cmd\.StartsWith\("gamerestore-type\|"\)/.test(helper) && /Front\(alvoR\)/.test(helper)
-        && /SetCursorPos\(grR\.l \+ \(grR\.r - grR\.l\) \* 42 \/ 100, grR\.t \+ \(grR\.b - grR\.t\) \* 37 \/ 100\)/.test(helper)
-        && /TypeChar\('\/'\)/.test(helper) && /pnR\.Contains\("minecraft"\)/.test(helper) && /SendScan\(0x14/.test(helper)
+        && /SetCursorPos\(grR\.l \+ \(grR\.r - grR\.l\) \* 25 \/ 100, grR\.t \+ \(grR\.b - grR\.t\) \* 40 \/ 100\)/.test(helper)
+        && /PressScan\(0x35\)/.test(helper) && /pnR\.Contains\("minecraft"\)/.test(helper) && /PressScan\(0x14\)/.test(helper)
         && /Thread\.Sleep\(1400\)/.test(helper) && /TypeTextSlow\(textoR\)/.test(helper)
         && /Interlocked\.Exchange\(ref typeWaitUntil, DateTime\.UtcNow\.Ticks \+ 45000000\)/.test(helper) && /static void WaitType\(\)/.test(helper)],
   ['Teclado virtual: B fecha sem apagar nem enviar (Enter só no enviar/Start)',
@@ -128,6 +129,24 @@ const regras = [
         && /bool zonaBarra = relXC >= 15 && relXC < 75 && relYC >= 30 && relYC < 45;/.test(helper)
         && /Out\("CLICKLOG\|" \+ PName\(fgP\)/.test(helper) && /clique no jogo: \$\{pn\} em x=\$\{rx\}% y=\$\{ry\}% zona=\$\{zona\}/.test(main)
         && /minimizeGame\(fgW, fgP\); Out\("TEXTCLICK"\);/.test(helper)],
+  ['Menu/teclado sobre jogo: SÓ o menu/teclado sobre fundo escuro (sem tela inicial/tiles atrás); fechar esconde o fundo e restaura',
+    () => { const o = fnBody(main, 'async function showOverlay'); const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
+      return /function showGameBackdrop\(\)/.test(main) && /backdrop\.html/.test(main) && /focusable: false/.test(main)
+        && /if \(jogoNativoOv\) \{ sendCmd\('gamemin'\); showGameBackdrop\(\); \}/.test(o)
+        && /showGameBackdrop\(\); \/\/ só o teclado sobre o fundo escuro/.test(b)
+        && /hideGameBackdrop\(\);/.test(h) && /function hideOverlay\(\) \{\s*hideGameBackdrop\(\);/.test(main)
+        && /function goStark\(\) \{\s*hideGameBackdrop\(\);/.test(main)
+        && /menuAberto/.test(main) && /kbdAberto/.test(main); }],
+  ['Teclado virtual: envio pro chat digita com teclas FÍSICAS (VkKeyScanEx no layout da janela em foco + scan codes; unicode só reserva) e registra cada etapa',
+    () => /VkKeyScanEx\(ch, hkl\)/.test(helper) && /GetKeyboardLayout\(ftid\)/.test(helper) && /MapVirtualKeyEx\(vk, 0, hkl\)/.test(helper)
+        && /KEYEVENTF_UNICODE pode ser ignorada/.test(helper)
+        && /Out\("SENDLOG\|envio pro chat: jogo=" \+ pnR/.test(helper) && /SENDLOG\|foco no jogo:/.test(helper)
+        && /SENDLOG\|Roblox: clique na barra em x=25% y=40%/.test(helper) && /SENDLOG\|Enter fisico enviado/.test(helper)
+        && /line\.startsWith\('SENDLOG\|'\)\) \{ log\(line\.slice\(8\)\); return; \}/.test(main)],
+  ['Teclado virtual: atalho View/Create dentro de jogo abre o teclado direto (minimiza e coleta, sem Cursor/menu); fora de jogo View continua Esc',
+    () => /\(pressed & 0x0020\) != 0 && !overlayMode && !guide/.test(helper)
+        && /bool jogoV =/.test(helper) && /if \(jogoV\) \{ minimizeGame\(fgV, fpV\); Out\("KBD"\);/.test(helper)
+        && /View = Esc/.test(helper) && /View\/Create abre o teclado direto no jogo/.test(main)],
   ['Teclado virtual: clicar num campo de texto com o A abre o teclado pelo clique (campo já selecionado também)',
     () => /clique\.txt/.test(helper) && /FromPoint/.test(main) && /ControlType\]::Edit/.test(main) && /m\[1\] === 'TEXTCLICK'/.test(main) && /kbdClosedAt > 600/.test(main)],
   ['Teclado virtual: foco voltando depois de enviar não reabre sozinho, mas sem travar 5 s',
