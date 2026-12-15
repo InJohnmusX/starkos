@@ -2,9 +2,10 @@
 // (o foco fica lá atrás; este teclado só recebe os botões do controle). Abrindo num campo que já
 // tem texto, o texto vem selecionado (azul, igual ao Edge do Xbox): X apaga tudo, a primeira
 // letra escreve por cima, apagar limpa a seleção e B fecha sem apagar nada.
+// Jogo minimizado pro menu aparecer (collect): o texto fica aqui e só entra no jogo ao enviar.
 const S = window.stark;
 const ROWS = [['1','2','3','4','5','6','7','8','9','0'], ['q','w','e','r','t','y','u','i','o','p'], ['a','s','d','f','g','h','j','k','l','ç'], ['⇧','z','x','c','v','b','n','m','?','!'], ['@','.',',','espaço','apagar','enviar']];
-let shift = false, r = 1, c = 0, typed = '', selected = false;
+let shift = false, r = 1, c = 0, typed = '', selected = false, collect = false;
 const label = k => k.length === 1 && shift ? k.toUpperCase() : k;
 function draw() {
   document.getElementById('rows').innerHTML = ROWS.map((row, i) => `<div class="r">${row.map((k, j) => {
@@ -17,7 +18,9 @@ function draw() {
   if (!selected) txt.textContent = mostra;
   document.getElementById('hint').textContent = selected
     ? 'X apaga tudo · A escreve por cima · B fecha sem apagar'
-    : 'A escreve · X apaga · Y espaço · Start envia · B fecha';
+    : collect
+      ? 'Escreva aqui · Start volta pro jogo e digita o texto nele · B volta sem enviar'
+      : 'A escreve · X apaga · Y espaço · Start envia · B fecha';
 }
 function beep(f) { try { const a = beep.a || (beep.a = new AudioContext()), t = a.currentTime, o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.08); } catch (e) {} }
 function press() {
@@ -52,7 +55,7 @@ S.onPad(k => {
   else if (k === 'start') send(); else if (k === 'b') S.kbdClose();
   else if (k === 'lb') { shift = !shift; draw(); }
 });
-S.onKbdOpen(d => { typed = String((d && d.text) || ''); selected = !!(d && d.selected && typed); shift = false; r = 1; c = 0; draw(); });
+S.onKbdOpen(d => { typed = String((d && d.text) || ''); selected = !!(d && d.selected && typed); collect = !!(d && d.collect); shift = false; r = 1; c = 0; draw(); });
 draw();
 
 // o teclado sempre cabe inteiro na janela (em TVs com zoom ele ficava cortado em cima)

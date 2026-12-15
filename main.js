@@ -551,12 +551,26 @@ public static class StarkHelper {
     try { starkExe = proc.MainModule.FileName; } catch {}
     string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
+    // Jogo em tela cheia exclusiva/anti-cheat que não deixa o menu do meio ficar na frente
+    // (ex.: Marvel Rivals): em vez de brigar pelo primeiro plano, o StarkOS minimiza a janela
+    // dele, mostra o menu/teclado e restaura a MESMA janela ao voltar. Guardado em arquivo
+    // para o jogo não ficar minimizado para sempre se o ajudante reiniciar no meio.
+    IntPtr minGame = IntPtr.Zero; uint minGamePid = 0; string minF = Path.Combine(dir, "minimizado.txt");
+    try {
+      string[] mp = File.ReadAllText(minF).Trim().Split(','); long mh; uint mpid;
+      if (mp.Length == 2 && long.TryParse(mp[0], out mh) && uint.TryParse(mp[1], out mpid) && mh != 0 && IsWindow(new IntPtr(mh))) {
+        uint chk = 0; GetWindowThreadProcessId(new IntPtr(mh), out chk);
+        if (chk == mpid) { minGame = new IntPtr(mh); minGamePid = mpid; game = minGame; gamePid = mpid; }
+      }
+      if (minGame == IntPtr.Zero) File.Delete(minF);
+    } catch {}
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
     bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
+    if (minGame != IntPtr.Zero) Out("GAMEMIN|" + PName(minGamePid)); // ajudante reiniciou com o jogo minimizado: avisa de novo
     // vigia: se o ajudante ficar parado (esperando algum programa travado), ele reinicia sozinho
     beat = DateTime.UtcNow.Ticks;
     var dog = new Thread(() => { while (true) { Thread.Sleep(1000); if (DateTime.UtcNow.Ticks - beat > 60000000) { Unfreeze(); Out("TRAVOU"); Environment.Exit(3); } } });
@@ -684,7 +698,7 @@ public static class StarkHelper {
                 } catch {}
               });
             }
-            else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); uint keep = (uint)pid; ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); int f = ForceLeft(keep); Out("FORCED|" + f); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
+            else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); uint keep = (uint)pid; ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); int f = ForceLeft(keep); Out("FORCED|" + f); }); game = IntPtr.Zero; gamePid = 0; minGame = IntPtr.Zero; minGamePid = 0; try { File.Delete(minF); } catch {} Out("NOGAME"); Out("CLOSED|" + c2); }
             else if (cmd == "vol|get") VolStatus();
             else if (cmd.StartsWith("vol|")) { var v = Vol(); float f; if (v != null && float.TryParse(cmd.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) { Guid g0 = Guid.Empty; v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(1, f)), ref g0); v.SetMute(false, ref g0); } VolStatus(); }
             else if (cmd == "mute") { var v = Vol(); if (v != null) { bool m; v.GetMute(out m); Guid g0 = Guid.Empty; v.SetMute(!m, ref g0); } VolStatus(); }
@@ -731,7 +745,37 @@ public static class StarkHelper {
             else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
             else if (cmd == "prio|off") { perfOn = false; Prio(gamePid, false); }
             else if (cmd.StartsWith("launch|")) { homeWantUntil = DateTime.MinValue; pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
-            else if (cmd == "resume" && game != IntPtr.Zero && IsWindow(game)) { homeWantUntil = DateTime.MinValue; freezeWant = 0; Unfreeze(); Front(game); if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd == "gamerestore" || cmd.StartsWith("gamerestore-type|")) {
+              // voltar pro jogo que foi minimizado pro menu aparecer. Com texto (teclado aberto com o
+              // jogo minimizado, ex.: nome de usuário): restaura, foca, clica onde a setinha estava
+              // (se o Cursor estiver ligado), digita o texto coletado e aperta Enter.
+              string textoR = null;
+              if (cmd.StartsWith("gamerestore-type|")) { try { textoR = Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(17))); } catch { textoR = ""; } }
+              IntPtr alvoR = (minGame != IntPtr.Zero && IsWindow(minGame)) ? minGame : ((game != IntPtr.Zero && IsWindow(game)) ? game : IntPtr.Zero);
+              minGame = IntPtr.Zero; minGamePid = 0; try { File.Delete(minF); } catch {}
+              homeWantUntil = DateTime.MinValue; freezeWant = 0; Unfreeze();
+              if (alvoR != IntPtr.Zero) {
+                game = alvoR; GetWindowThreadProcessId(alvoR, out gamePid);
+                ShowWindowAsync(alvoR, 9); Front(alvoR); // SW_RESTORE: a mesma janela que foi minimizada
+                if (textoR != null) ThreadPool.QueueUserWorkItem(_ => {
+                  try {
+                    Thread.Sleep(800); // o jogo demora pra voltar da minimização e focar o campo de novo
+                    if (!IsWindow(alvoR)) return; // fechou enquanto estava minimizado: não trava
+                    Front(alvoR); Thread.Sleep(250);
+                    if (gameMouse) { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(300); }
+                    TypeText(textoR);
+                    SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); // Enter = enviar
+                  } catch {}
+                });
+              }
+              Out("GAMERESTORE");
+              if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor();
+            }
+            else if (cmd == "resume" && ((game != IntPtr.Zero && IsWindow(game)) || (minGame != IntPtr.Zero && IsWindow(minGame)))) {
+              homeWantUntil = DateTime.MinValue; freezeWant = 0; Unfreeze();
+              if (minGame != IntPtr.Zero && IsWindow(minGame)) { game = minGame; gamePid = minGamePid; ShowWindowAsync(minGame, 9); minGame = IntPtr.Zero; minGamePid = 0; try { File.Delete(minF); } catch {} Out("GAMERESTORE"); }
+              Front(game); if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor();
+            }
             else if (cmd == "close" && game != IntPtr.Zero) {
               IntPtr g = game; uint gp = gamePid;
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
@@ -744,23 +788,38 @@ public static class StarkHelper {
                 // fecha também as outras partes do mesmo jogo que ficaram abertas (som, recarregamento...)
                 if (gn != "" && gn != "explorer" && !gn.StartsWith("steam") && gn != "starkos") foreach (var p in Process.GetProcessesByName(gn)) { try { p.Kill(); } catch {} }
               });
-              game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Front(me);
+              game = IntPtr.Zero; gamePid = 0; minGame = IntPtr.Zero; minGamePid = 0; try { File.Delete(minF); } catch {} Out("NOGAME"); Front(me);
             }
           }
         }
-        if (tick % 20 == 0 && game != IntPtr.Zero && !IsWindow(game) && !(gamePid != 0 && Alive(gamePid))) { game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); }
+        // jogo fechou (inclusive enquanto estava minimizado pro menu aparecer): esquece ele, sem travar
+        if (tick % 20 == 0 && game != IntPtr.Zero && !IsWindow(game) && !(gamePid != 0 && Alive(gamePid))) { game = IntPtr.Zero; gamePid = 0; minGame = IntPtr.Zero; minGamePid = 0; try { File.Delete(minF); } catch {} Out("NOGAME"); }
 
         if (stark) {
           if (tick % 8 == 0) {
             IntPtr fg = GetForegroundWindow(); uint fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
             mine = fp == (uint)pid;
             // o menu do botão do meio (ou a tela inicial que acabou de ser pedida) TEM que ficar na frente:
-            // se o jogo continuar na frente, o controle mexe nele por trás. Puxa de volta e avisa se não conseguir.
+            // se o jogo continuar na frente, o controle mexe nele por trás. Puxa de volta; se o jogo
+            // não deixar de jeito nenhum (tela cheia exclusiva/anti-cheat, ex.: Marvel Rivals), em vez
+            // de brigar pelo primeiro plano e assustar com aviso de problema, MINIMIZA a janela do
+            // jogo, mostra o menu normalmente e restaura a mesma janela ao voltar (resume/gamerestore).
+            // Jogo normal, que deixa o menu ficar por cima, nunca é minimizado.
             if (!mine && fg != IntPtr.Zero && Cls(fg) != "#32770" && PName(fp) != "consent") { // tela de permissão do Windows: não puxa o menu por cima dela
               IntPtr wantH = (overlayMode && !kbdMode) ? ovHwnd : (DateTime.UtcNow < homeWantUntil ? me : IntPtr.Zero); // teclado aberto: quem fica na frente é o app/jogo, não a janela do teclado
               if (wantH != IntPtr.Zero && IsWindow(wantH) && (DateTime.UtcNow - lastFrontTry).TotalMilliseconds > 300) {
-                lastFrontTry = DateTime.UtcNow; frontTries++; Front(wantH);
-                if (frontTries == 6) Out("FGFAIL|" + PName(fp));
+                lastFrontTry = DateTime.UtcNow; frontTries++;
+                bool fgJogo = game != IntPtr.Zero && (fg == game || (gamePid != 0 && fp == gamePid));
+                if (fgJogo && frontTries >= 5 && minGame == IntPtr.Zero && IsWindowVisible(fg) && !IsIconic(fg)) {
+                  minGame = fg; minGamePid = fp; game = fg; gamePid = fp;
+                  try { File.WriteAllText(minF, fg.ToInt64() + "," + fp); } catch {}
+                  ShowWindowAsync(fg, 6); // SW_MINIMIZE: só quando o menu não conseguiu ficar na frente
+                  Out("GAMEMIN|" + PName(fp));
+                  frontTries = 0; Front(wantH);
+                } else {
+                  Front(wantH);
+                  if (frontTries == 12) Out("FGFAIL|" + PName(fp)); // uma vez só, e só se nem minimizando resolveu
+                }
               }
             } else if (mine) frontTries = 0;
             if (!mine) {
@@ -1172,12 +1231,19 @@ function onHelper(line) {
   if (!line) return;
   helperSeen = Date.now();
   if (line === 'VIVO') return;
-  if (line.startsWith('FGFAIL|')) { problem('O jogo não deixou o menu do StarkOS ficar na frente: ' + line.slice(7), 'O controle pode ter mexido no jogo por trás do menu'); return; }
-  if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Use só para clicar no que precisa e depois desligue o Cursor no menu do botão do meio'); return; }
+  if (line.startsWith('FGFAIL|')) { problem('Aviso do StarkOS: o menu não conseguiu ficar na frente do jogo (' + line.slice(7) + ')', 'Isso é o StarkOS avisando, não é punição nem proibição do jogo. O controle pode ter mexido no jogo por trás do menu.'); return; }
+  if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Aviso do StarkOS, não é punição do jogo. Se a setinha não aparecer, coloque o jogo em janela sem bordas nas configurações de vídeo do jogo. Use o Cursor só para clicar no que precisa e desligue no menu do botão do meio.'); return; }
+  if (line.startsWith('GAMEMIN|')) { // jogo minimizado pro menu aparecer (tela cheia exclusiva/anti-cheat)
+    gameMinimized = true;
+    log('jogo minimizado para o menu do StarkOS aparecer: ' + line.slice(8) + ' (restaura ao voltar)');
+    if (!minNoticeShown) { minNoticeShown = true; notice('Menu do StarkOS aberto', 'Este jogo não deixa o menu ficar por cima, então ele foi minimizado. Ao voltar, ele abre de novo do mesmo jeito. Aviso do StarkOS, não é punição do jogo.'); }
+    return;
+  }
+  if (line === 'GAMERESTORE') { gameMinimized = false; log('jogo restaurado da minimização'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
-  if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; updateCursorWin(); sendCmd('uacnormal'); } // ajudante novo avisa o EMU de novo (setinha não fica presa) e deixa a tela de permissão do Windows clicável com o controle
+  if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') { if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
   else if (line === 'GUIDE') {
@@ -1224,11 +1290,12 @@ function onHelper(line) {
     if (pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
     else if (helperGame && helperGame.pid === pid) id = helperGame.id;
     // (o Cursor continua ligado quando o launcher passa para o jogo; ele só desliga quando o jogo fecha)
+    if (!helperGame || helperGame.pid !== pid) minNoticeShown = false; // jogo novo: pode avisar uma vez da minimização
     helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
     sendRunning();
   }
   else if (line === 'NOGAME') {
-    helperGame = null; sendRunning(); sendCmd('gamemute|off');
+    helperGame = null; gameMinimized = false; minNoticeShown = false; sendRunning(); sendCmd('gamemute|off');
     // o Cursor só desliga sozinho se o jogador voltou mesmo pra tela inicial sem nada aberto
     // (antes desligava quando um app trocava de janela — tela de carregamento, launcher — e a setinha sumia)
     setTimeout(() => { if (gameMouse && !helperGame && !(appWin && !appWin.isDestroyed()) && win && win.isFocused()) { cursorOff(); notice('Cursor desligado', 'O app fechou, o controle voltou ao normal'); } }, 4000);
@@ -1401,6 +1468,7 @@ function startTextHelper() {
 
 // ---------- teclado na tela (digitação AO VIVO no jogo ou app que está na frente) ----------
 let kbdWin = null, kbdLive = false, kbdBuffer = '', kbdTouched = false;
+let gameMinimized = false, minNoticeShown = false, kbdCollect = false, kbdFromGame = false;
 // Igual ao Xbox: o teclado abre por cima, mas o foco do Windows fica no app/jogo/campo e cada
 // letra aparece na hora onde a pessoa está escrevendo (nada de juntar tudo e colar no envio —
 // era assim que o texto se perdia no chat do Roblox). O controle navega no teclado pelos eventos
@@ -1409,6 +1477,11 @@ let kbdWin = null, kbdLive = false, kbdBuffer = '', kbdTouched = false;
 // igual ao Edge do Xbox): X apaga tudo, a primeira letra escreve por cima, apagar limpa a seleção
 // e B fecha sem apagar nada se nada foi mexido. Sem app/jogo na frente (tela inicial), não há onde
 // digitar: avisa e guarda o texto só na tela do teclado.
+// Exceção: jogo MINIMIZADO pro menu aparecer (tela cheia exclusiva/anti-cheat, ex.: Marvel Rivals
+// pedindo nome de usuário) não recebe digitação ao vivo. Nesse caso o teclado COLETA o texto na
+// própria tela e, ao enviar, o StarkOS restaura o jogo, foca de volta (clica onde a setinha estava,
+// se o Cursor estiver ligado), digita o texto e aperta Enter. Jogo que não precisou minimizar
+// continua com digitação ao vivo normal.
 function showKbd(opts) {
   const fromField = !!(opts && opts.fromField);
   const inicial = String((opts && opts.initialText) || '');
@@ -1421,15 +1494,18 @@ function showKbd(opts) {
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
   const g = gameInfo();
-  kbdLive = !!(g.web || g.game || fromField); kbdBuffer = inicial; kbdTouched = false;
+  kbdCollect = !!(gameMinimized && g.game && !g.web);
+  kbdFromGame = !!(opts && opts.fromGame);
+  kbdLive = !kbdCollect && !!(g.web || g.game || fromField); kbdBuffer = inicial; kbdTouched = false;
   estrelas.event('kbd');
   sendCmd('kbdprev'); // guarda a janela de antes (abrindo pelo menu, quem está na frente é o StarkOS)
   sendCmd('killosk'); // se o teclado gigante do Windows abriu sozinho, fecha: quem escreve é este aqui
   sendCmd('kbd|on'); // controle navega no teclado, sem virar mouse
   const go = () => {
-    kbdWin.webContents.send('kbd-open', { text: inicial, selected: !!inicial });
+    kbdWin.webContents.send('kbd-open', { text: inicial, selected: !!inicial, collect: kbdCollect });
     kbdWin.showInactive(); // nunca rouba o foco do campo/jogo: é lá que as letras têm que cair
     updateCursorWin(); // teclado aberto: some a setinha própria
+    if (kbdCollect) return; // jogo minimizado: coleta aqui; ao enviar, restaura o jogo e digita lá
     if (!kbdLive) { notice('Teclado aberto', 'Abra um app ou jogo para escrever nele'); return; }
     const jogoChat = /roblox|minecraft/i.test(String(g.title || '') + ' ' + String(g.name || ''));
     if (g.web && appWin && !appWin.isDestroyed()) { if (!fromField) { appWin.show(); appWin.focus(); } } // veio do clique: o campo já está focado, não mexe
@@ -1443,17 +1519,25 @@ function showKbd(opts) {
 }
 function hideKbd(enter) {
   kbdClosedAt = Date.now();
+  const collect = kbdCollect, texto = kbdBuffer, fromGame = kbdFromGame;
   if (enter) {
     kbdSentAt = Date.now(); // o foco voltando pro campo não pode reabrir o teclado sozinho
-    if (kbdLive) sendCmd('key|enter'); // enviar = Enter na hora, no campo/chat que já está focado
+    if (collect) { sendCmd('gamerestore-type|' + Buffer.from(String(texto), 'utf8').toString('base64')); gameMinimized = false; } // restaura o jogo, foca, digita o texto coletado e aperta Enter
+    else if (kbdLive) sendCmd('key|enter'); // enviar = Enter na hora, no campo/chat que já está focado
   }
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
   sendCmd('kbd|off');
   updateCursorWin(); // teclado fechou: a setinha própria volta se o Cursor continua ligado
-  const g = gameInfo();
-  if (g.web && appWin && !appWin.isDestroyed()) { /* o foco já estava no app o tempo todo */ }
-  else sendCmd('kbdback'); // garante o foco de volta no jogo/app (e esquece a janela guardada)
-  kbdLive = false; kbdBuffer = '';
+  if (collect) {
+    // B sem enviar, vindo do jogo: volta pro jogo restaurado. Vindo da tela inicial, o jogo
+    // continua minimizado atrás (nada de kbdback aqui: ele restauraria o jogo sem pedir).
+    if (!enter && fromGame) { sendCmd('gamerestore'); gameMinimized = false; }
+  } else {
+    const g = gameInfo();
+    if (g.web && appWin && !appWin.isDestroyed()) { /* o foco já estava no app o tempo todo */ }
+    else sendCmd('kbdback'); // garante o foco de volta no jogo/app (e esquece a janela guardada)
+  }
+  kbdLive = false; kbdBuffer = ''; kbdCollect = false; kbdFromGame = false;
 }
 ipcMain.handle('kbd:send', () => hideKbd(true));
 ipcMain.handle('kbd:type', (e, t) => { kbdTouched = true; if (kbdLive) sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')); else kbdBuffer += String(t); });
@@ -1735,7 +1819,7 @@ function overlayAction(a) {
   if (a === 'wifi') { goStark(); win && win.webContents.send('open-view', 'ajustes:internet'); return; }
   if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); back(); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
-  if (a === 'kbd') { showKbd(); return; } // o teclado aparece direto por cima do jogo
+  if (a === 'kbd') { showKbd({ fromGame: overlayFromGame }); return; } // teclado por cima do jogo (ou coletando, se o jogo foi minimizado pro menu aparecer)
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
     if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha

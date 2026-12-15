@@ -14,7 +14,7 @@ const regras = [
   ['Cursor: SÓ liga pelo menu do meio (entrar em app de stream/nativo não liga sozinho; menu e setinha coerentes)',
     () => /bool emu = gameMouse && !overlayMode && !guide;/.test(helper) && !/forceMouse|fgApp|mousemode/.test(main) && /else if \(emu\) ShowCursor\(\);/.test(helper) && /else if \(padActive\) HideCursor\(\);/.test(helper)],
   ['Cursor: ao voltar do menu ou ao jogo, a setinha aparece se o Cursor estiver ligado',
-    () => /cmd == "overlay\|off"\) \{[^\n]*if \(gameMouse\) ShowCursor\(\)/.test(helper) && /cmd == "resume"[^\n]*if \(gameMouse\) ShowCursor\(\)/.test(helper)],
+    () => /cmd == "overlay\|off"\) \{[^\n]*if \(gameMouse\) ShowCursor\(\)/.test(helper) && /cmd == "resume"[\s\S]*?Front\(game\); if \(gameMouse\) ShowCursor\(\)/.test(helper)],
   ['Cursor: funciona em jogo com anti-cheat só quando ligado de propósito (e avisa)',
     () => /bool emu = gameMouse &&/.test(helper) && /if \(IsAC\(afp\)\) \{ if \(!acWarned\)/.test(helper)],
   ['Anti-cheat: não lê a memória do jogo (MainModule só do próprio StarkOS)',
@@ -24,7 +24,27 @@ const regras = [
   ['Menu do botão do meio: nunca pausa (suspende) o jogo — travava o PC',
     () => !/sendCmd\('freeze\|on'\)/.test(main)],
   ['Menu do botão do meio: fica na frente do jogo (o controle não mexe no jogo por trás)',
-    () => /Out\("FGFAIL\|"/.test(helper) && /\(overlayMode && !kbdMode\) \? ovHwnd/.test(helper)],
+    () => /Out\("FGFAIL\|"/.test(helper) && /\(overlayMode && !kbdMode\) \? ovHwnd/.test(helper) && /if \(overlayMode\) \{/.test(helper) && /Out\("PAD\|a"\)/.test(helper)],
+  ['Menu do botão do meio: jogo que não deixa o menu ficar na frente é MINIMIZADO (só depois de tentar, só o jogo conhecido)',
+    () => /bool fgJogo = game != IntPtr\.Zero && \(fg == game/.test(helper) && /frontTries >= 5 && minGame == IntPtr\.Zero/.test(helper)
+      && /ShowWindowAsync\(fg, 6\); \/\/ SW_MINIMIZE/.test(helper) && /Out\("GAMEMIN\|"/.test(helper) && /minimizado\.txt/.test(helper)],
+  ['Menu do botão do meio: voltar restaura a MESMA janela minimizada (resume e gamerestore); jogo fechado minimizado não trava',
+    () => /cmd == "gamerestore"/.test(helper) && (helper.match(/ShowWindowAsync\((alvoR|minGame), 9\)/g) || []).length >= 2
+      && /Out\("GAMERESTORE"\)/.test(helper) && /fechou enquanto estava minimizado: não trava/.test(helper)
+      && /gameMinimized = false/.test(main)],
+  ['Menu do botão do meio: sem aviso de problema repetido quando minimizar resolve; aviso deixa claro que é do StarkOS',
+    () => /if \(frontTries == 12\) Out\("FGFAIL\|"/.test(helper) && !/frontTries == 6/.test(helper)
+      && /Aviso do StarkOS: o menu não conseguiu ficar na frente/.test(main) && /não é punição nem proibição do jogo/.test(main)
+      && /line\.startsWith\('GAMEMIN\|'\)/.test(main) && /minNoticeShown/.test(main)],
+  ['Teclado virtual: jogo minimizado coleta o texto e ao enviar restaura, foca, clica onde a setinha estava e digita + Enter',
+    () => { const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
+      return /kbdCollect = !!\(gameMinimized && g\.game && !g\.web\)/.test(b) && /collect: kbdCollect/.test(b)
+        && /gamerestore-type\|/.test(h) && /cmd\.StartsWith\("gamerestore-type\|"\)/.test(helper)
+        && /if \(gameMouse\) \{ mouse_event\(0x0002/.test(helper) && /TypeText\(textoR\)/.test(helper)
+        && /Start volta pro jogo e digita o texto nele/.test(kbd) && /showKbd\(\{ fromGame: overlayFromGame \}\)/.test(main); }],
+  ['Cursor: em jogo de tela cheia exclusiva/anti-cheat o aviso orienta janela sem bordas, sem assustar (uma vez)',
+    () => /if \(IsAC\(afp\)\) \{ if \(!acWarned\)/.test(helper) && /janela sem bordas nas configurações de vídeo do jogo/.test(main)
+      && /Aviso do StarkOS, não é punição do jogo/.test(main)],
   ['Menu do botão do meio: abre na hora (não espera o Wi-Fi)',
     () => { const b = fnBody(main, 'async function showOverlay'); const i = b.indexOf('overlay.show()'); const w = b.indexOf('await wifiInfo'); return i > 0 && (w < 0 || w > i); }],
   ['Tela cheia: Roblox e jogos com anti-cheat usam a tela cheia do próprio jogo',
