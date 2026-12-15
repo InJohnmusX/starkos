@@ -6,8 +6,8 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 - O Cursor tem que aparecer (a setinha visível) em QUALQUER app ou jogo quando estiver ligado — inclusive depois de voltar do menu do meio.
 - O Cursor NÃO pode desligar sozinho quando o app troca de janela (tela de carregamento, launcher → jogo, splash). Só desliga sozinho se o jogador voltou pra tela inicial sem nada aberto.
 - O Cursor NÃO pode ficar ligado "escondido": o que o menu mostra (Ligado/Desligado) tem que ser o que o ajudante está fazendo.
-- Com o Cursor desligado, a setinha não aparece sozinha nos apps (ex.: Microsoft Store).
-- O Cursor funciona mesmo com o mouse físico desconectado do PC (o Windows esconde a setinha sem mouse: o StarkOS força a setinha padrão do sistema e mantém ela viva enquanto o Cursor estiver ligado).
+- Com o Cursor desligado e o controle sem virar mouse, a setinha não aparece sozinha (ex.: dentro do jogo). Nos apps em que o controle vira mouse (ex.: Twitch), a setinha aparece sempre.
+- O Cursor funciona mesmo com o mouse físico desconectado do PC, em qualquer app ou jogo (inclusive apps web como a Twitch): quem desenha a setinha é o próprio StarkOS (janelinha transparente que segue o cursor, clique atravessa, nunca rouba o foco), porque a setinha do Windows some sem mouse e o receptor sem fio continua "presente" mesmo com o mouse desligado. Ela some com o menu do meio ou o teclado abertos e volta ao fechar.
 - Analógico esquerdo move a setinha, analógico direito rola pra cima, pra baixo e pros lados (Xbox e PlayStation), A clica e B volta.
 - Jogos com anti-cheat: o StarkOS não lê a memória do jogo, não tira foto da janela, não muda prioridade; o Cursor só funciona se o jogador ligar de propósito.
 
@@ -27,6 +27,7 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 - Nada de "erro" falso ao instalar (ler o resultado só quando o Windows terminar de escrever).
 
 ## Teclado virtual
+- Nunca o teclado gigante do Windows: menu do meio, botão Y, clique em campo de texto e clique no chat do Roblox abrem sempre o teclado do StarkOS. O teclado de toque do Windows não abre sozinho (auto-invoke desligado) e, se abrir, é fechado ao abrir o do StarkOS.
 - O texto tem que chegar no jogo (nos jogos vai colado de uma vez) e no chat do Roblox.
 - Clicar num campo de texto abre o teclado na hora: nos apps pelo campo do Windows e no chat do Roblox pelo clique com o A no canto do chat (o jogo desenha o próprio chat).
 - O aviso de "controle em uso" se repete enquanto o jogador mexe no controle (se avisar só na primeira mexida, o teclado para de abrir sozinho).

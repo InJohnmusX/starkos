@@ -2,7 +2,7 @@
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
-const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js');
+const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
 const helper = (() => { const m = main.match(/const HELPER_PS = `([\s\S]*?)`;\n/); return m ? m[1] : ''; })();
@@ -11,8 +11,8 @@ const regras = [
     () => nogame && !/^\s*helperGame = null;[^\n]*cursorOff\(\)/m.test(nogame) && /setTimeout\([\s\S]*win\.isFocused\(\)[\s\S]*cursorOff\(\)/.test(nogame)],
   ['Cursor: desligar avisa o ajudante também (sem Cursor "escondido" ligado)',
     () => /function cursorOff\(\) \{[\s\S]*?sendCmd\('gamemouse\|off'\)/.test(main)],
-  ['Cursor: com o Cursor ligado a setinha aparece; desligado ela não aparece sozinha nos apps',
-    () => /else if \(emu && gameMouse\) ShowCursor\(\);/.test(helper) && !/else if \(emu\) ShowCursor\(\);/.test(helper)],
+  ['Cursor: controle como mouse (Cursor ligado ou app de mouse, ex.: Twitch) a setinha aparece; sem isso ela some',
+    () => /else if \(emu\) ShowCursor\(\);/.test(helper) && /else if \(padActive\) HideCursor\(\);/.test(helper)],
   ['Cursor: ao voltar do menu ou ao jogo, a setinha aparece se o Cursor estiver ligado',
     () => /cmd == "overlay\|off"\) \{[^\n]*if \(gameMouse\) ShowCursor\(\)/.test(helper) && /cmd == "resume"[^\n]*if \(gameMouse\) ShowCursor\(\)/.test(helper)],
   ['Cursor: funciona em jogo com anti-cheat só quando ligado de propósito',
@@ -51,8 +51,16 @@ const regras = [
     () => /function findFolder\(/.test(main) && /ipcMain\.handle\('uninstall:mcjava'/.test(main)],
   ['Controle pelo celular: o PC escuta o celular e só aceita com o código da TV',
     () => /function remotoIniciar\(\)/.test(main) && /c === 'PIN' && v === remotoPin/.test(main) && /cmd\.StartsWith\("mmove\|"\)/.test(helper) && /remotoIniciar\(\); \} catch/.test(main)],
-  ['Cursor: funciona sem mouse físico (força a setinha padrão do sistema quando não tem mouse conectado)',
-    () => { const b = fnBody(helper, 'static void ShowCursor()'); return /GetSystemMetrics\(19\)/.test(b) && /LoadCursor\(IntPtr\.Zero, id\)/.test(b) && /SetSystemCursor\(CopyIcon\(c\)/.test(b) && /mouse_event\(0x0001, 1, 0/.test(b) && /cmd == "gamemouse\|on"\) \{[^}]*lastCursorForce = 0; ShowCursor\(\)/.test(helper); }],
+  ['Cursor: funciona sem mouse físico (força a setinha padrão sem confiar só no receptor sem fio "presente")',
+    () => { const b = fnBody(helper, 'static void ShowCursor()'); return /bool semMouse = GetSystemMetrics\(19\) == 0;/.test(b) && /!cursorHidden && !cursorForced && !semMouse/.test(b) && /LoadCursor\(IntPtr\.Zero, id\)/.test(b) && /SetSystemCursor\(CopyIcon\(c\)/.test(b) && /mouse_event\(0x0001, 1, 0/.test(b) && /cmd == "gamemouse\|on"\) \{[^}]*lastCursorForce = 0; ShowCursor\(\)/.test(helper); }],
+  ['Cursor: setinha própria do StarkOS segue o cursor (janela transparente, clique atravessa, nunca rouba o foco)',
+    () => { const b = fnBody(main, 'function updateCursorWin()'); return /<svg/.test(cur) && /cursor\.html/.test(b) && /focusable: false/.test(b) && /setIgnoreMouseEvents\(true\)/.test(b) && /showInactive\(\)/.test(b) && /getCursorScreenPoint\(\)/.test(b) && /Out\("EMU\|"/.test(helper) && /line\.startsWith\('EMU\|'\)/.test(main); }],
+  ['Cursor: setinha própria some com o menu do meio ou o teclado abertos e volta ao fechar',
+    () => { const b = fnBody(main, 'function updateCursorWin()'); return /overlay\.isVisible\(\)/.test(b) && /kbdWin\.isVisible\(\)/.test(b) && /emuOn &&/.test(b) && (main.match(/updateCursorWin\(\)/g) || []).length >= 5; }],
+  ['Teclado virtual: Y abre o teclado do StarkOS, nunca o teclado gigante do Windows',
+    () => /Out\("KBD"\)/.test(helper) && /line === 'KBD'/.test(main) && /showKbd\(\)/.test(main) && !/osk\.exe/.test(main)],
+  ['Teclado virtual: teclado do Windows fechado ao abrir o do StarkOS e sem abrir sozinho no campo de texto',
+    () => /cmd == "killosk"/.test(helper) && /"TextInputHost"/.test(helper) && /sendCmd\('killosk'\)/.test(main) && /TabletTip/.test(main) && /EnableDesktopModeAutoInvoke \/t REG_DWORD \/d 0/.test(main)],
   ['Cursor: analógico direito rola também pros lados (Xbox e PlayStation)',
     () => /mouse_event\(0x1000, 0, 0, rx > 0/.test(helper) && /Math\.Abs\(psRX\) > Math\.Abs\(rx\)/.test(helper) && /padActive = [^;]*Math\.Abs\(rx\) > 9000/.test(helper)],
   ['Teclado virtual: o aviso de controle em uso se repete (senão o teclado não abria sozinho no campo de texto)',

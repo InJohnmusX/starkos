@@ -129,14 +129,15 @@ public static class StarkHelper {
     if (blankCur == IntPtr.Zero) { byte[] a = new byte[128], x = new byte[128]; for (int i = 0; i < 128; i++) a[i] = 0xFF; blankCur = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, a, x); }
     foreach (var id in CURS) SetSystemCursor(CopyIcon(blankCur), (uint)id);
   }
-  // Sem mouse físico conectado o Windows esconde a setinha e não adianta só recarregar o esquema:
+  // Sem mouse de verdade o Windows esconde a setinha e não adianta só recarregar o esquema:
   // é preciso instalar as setinhas padrão do sistema e dar um empurrãozinho pra ela existir de verdade.
-  // (GetSystemMetrics(19) = SM_MOUSEPRESENT: tem mouse conectado?)
+  // Não dá pra confiar no GetSystemMetrics(19) (SM_MOUSEPRESENT): receptor sem fio e driver HID
+  // continuam "presentes" mesmo com o mouse desligado/desconectado, e a setinha não aparecia.
+  // Por isso força sempre que a setinha foi escondida por nós, já foi forçada ou não tem mouse.
+  // (a setinha que o jogador vê mesmo é a própria do StarkOS; esta aqui é o reforço do Windows)
   static void ShowCursor() {
-    if (GetSystemMetrics(19) != 0) {
-      if (!cursorHidden && !cursorForced) return;
-      cursorHidden = false; cursorForced = false; SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); return;
-    }
+    bool semMouse = GetSystemMetrics(19) == 0;
+    if (!cursorHidden && !cursorForced && !semMouse) return; // mouse presente e nada escondido: esquema do jogador já vale
     long nowC = DateTime.UtcNow.Ticks;
     if (!cursorHidden && cursorForced && nowC - lastCursorForce < 20000000) return; // já forçou agora há pouco: não fica tremendo a setinha
     cursorHidden = false; cursorForced = true; lastCursorForce = nowC;
@@ -550,7 +551,7 @@ public static class StarkHelper {
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
-    bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
+    bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false, emuSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
@@ -671,6 +672,7 @@ public static class StarkHelper {
             else if (cmd == "snap|off") snapOn = false;
             else if (cmd == "gamemouse|on") { gameMouse = true; restX = 0; restY = 0; lastCursorForce = 0; ShowCursor(); } // força a setinha na hora, mesmo sem mouse físico
             else if (cmd == "gamemouse|off") { gameMouse = false; HideCursor(); }
+            else if (cmd == "killosk") { foreach (var n in new[] { "osk", "TextInputHost" }) foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); } catch {} } } // fecha o teclado do Windows: quem escreve é o teclado do StarkOS
             else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
             else if (cmd == "kbdprev") { IntPtr pf = GetForegroundWindow(); uint pp = 0; if (pf != IntPtr.Zero) GetWindowThreadProcessId(pf, out pp); if (pf != IntPtr.Zero && pp != (uint)pid) kbdPrev = pf; else if (game != IntPtr.Zero && IsWindow(game)) kbdPrev = game; else kbdPrev = IntPtr.Zero; } // guarda a janela de antes do teclado; abrindo pelo menu do meio quem está na frente é o StarkOS, então vale a janela do jogo conhecida
             else if (cmd == "kbdback") { IntPtr alvo = (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) ? kbdPrev : ((game != IntPtr.Zero && IsWindow(game)) ? game : IntPtr.Zero); if (alvo != IntPtr.Zero) { Front(alvo); uint kp; GetWindowThreadProcessId(alvo, out kp); string kk; bool isGame = (pidKind.TryGetValue(kp, out kk) && kk == "game") || IsGameProc(kp, Cls(alvo)); if (!isGame || gameMouse) { lastCursorForce = 0; ShowCursor(); } } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
@@ -814,6 +816,7 @@ public static class StarkHelper {
 
           // central de controle aberta: o controle anda pelo menu (não importa qual janela está na frente)
           if (overlayMode) {
+            if (emuSent) { emuSent = false; Out("EMU|0"); } // menu/teclado aberto: some a setinha própria do StarkOS
             string pdir = (btn & 0x1) != 0 || ly > 16000 ? "up" : (btn & 0x2) != 0 || ly < -16000 ? "down" : (btn & 0x4) != 0 || lx < -16000 ? "left" : (btn & 0x8) != 0 || lx > 16000 ? "right" : null;
             if (pdir != heldDir) { heldDir = pdir; if (pdir != null) { Out("PAD|" + pdir); dirNext = nowT + 3800000; } }
             else if (pdir != null && nowT > dirNext) { Out("PAD|" + pdir); dirNext = nowT + 1200000; }
@@ -830,14 +833,16 @@ public static class StarkHelper {
           bool emu = ((!mine && (fgApp || gameMouse)) || (mine && (forceMouse || (gameMouse && !overlayMode)))) && !guide;
           // jogo com anti-cheat na frente: o mouse só mexe se a pessoa ligou o Cursor de propósito (nada escondido, igual ao mouse do Steam)
           if (emu && !mine) { uint afp; GetWindowThreadProcessId(GetForegroundWindow(), out afp); if (IsAC(afp)) { if (!gameMouse) emu = false; else if (!acWarned) { acWarned = true; Out("ACPAUSE"); } } else acWarned = false; }
+          // avisa o StarkOS quando o controle vira mouse (e quando deixa de ser): é ele que desenha
+          // a setinha própria na tela, sem depender da setinha do Windows (some sem mouse físico)
+          if (emu != emuSent) { emuSent = emu; Out("EMU|" + (emu ? "1" : "0")); }
           if (tick % 4 == 0) {
             PT cp; GetCursorPos(out cp); LII l2 = new LII(); l2.size = 8; GetLastInputInfo(ref l2);
             bool moved = cp.x != lastPos.x || cp.y != lastPos.y, typed = l2.time != lastInput;
             bool byMe = (nowT - lastInject) < 2000000 || (nowT - lastPad) < 2000000;
             if (moved && typed && !byMe) ShowCursor();
             else if (typed && !byMe && !moved && (nowT - lastPad) > 30000000) ShowCursor();
-            else if (emu && gameMouse) ShowCursor(); // só quando o jogador ligou o Cursor (em apps como a Microsoft Store a setinha não fica aparecendo)
-            else if (emu) { } // apps: fica como era antes
+            else if (emu) ShowCursor(); // controle como mouse (Cursor ligado ou app de mouse, ex.: Twitch): setinha viva mesmo sem mouse físico
             else if (padActive) HideCursor();
             lastPos = cp; lastInput = l2.time;
           }
@@ -874,10 +879,7 @@ public static class StarkHelper {
             if ((released & 0x1000) != 0) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
             if ((pressed & 0x4000) != 0) { mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); }
             if ((pressed & 0x2000) != 0) Combo(0x12, 0x25);           // B = voltar
-            if ((pressed & 0x8000) != 0) {                            // Y = teclado na tela
-              bool open = false; foreach (var p in Process.GetProcessesByName("osk")) { open = true; try { p.Kill(); } catch {} }
-              if (!open) try { Process.Start("osk.exe"); } catch {}
-            }
+            if ((pressed & 0x8000) != 0) Out("KBD");                 // Y = teclado do StarkOS (nunca o teclado gigante do Windows)
             if ((pressed & 0x0100) != 0) Combo(0x11, 0x10, 0x09);     // LB = aba anterior
             if ((pressed & 0x0200) != 0) Combo(0x11, 0x09);           // RB = próxima aba
             if ((pressed & 0x0001) != 0) Combo(0x26); if ((pressed & 0x0002) != 0) Combo(0x28);
@@ -1124,7 +1126,7 @@ function onHelper(line) {
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
-  if (line === 'PRONTO') log('ajudante pronto');
+  if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; updateCursorWin(); } // ajudante novo avisa o EMU de novo: setinha não fica presa na tela
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') showOverlay();
   else if (line === 'GUIDE') {
@@ -1133,6 +1135,11 @@ function onHelper(line) {
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
   }
   else if (line === 'PADUSE') lastPadTime = Date.now();
+  else if (line.startsWith('EMU|')) { emuOn = line === 'EMU|1'; updateCursorWin(); } // controle virou mouse: mostra a setinha própria
+  else if (line === 'KBD') { // Y no modo mouse: sempre o teclado do StarkOS, igual ao menu do meio
+    if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd();
+    else if (!(overlay && overlay.isVisible())) showKbd();
+  }
   else if (line === 'TEXTCLICK') {
     // clicou no chat do jogo com o A (modo Cursor): abre o teclado na hora, depois que o clique termina
     setTimeout(() => {
@@ -1199,6 +1206,41 @@ function notice(title, text, img) {
 }
 ipcMain.handle('notice', (e, t, x, i) => notice(t, x, i));
 
+// ---------- setinha própria do StarkOS ----------
+// A setinha do Windows some sem mouse físico (e página de vídeo esconde ela também), então quem
+// desenha a setinha é o StarkOS: uma janelinha transparente que segue a posição real do cursor,
+// sem roubar o foco e com o clique atravessando ela. Aparece só quando o controle está como
+// mouse (o ajudante avisa com EMU|1/EMU|0) e some com o menu do meio ou o teclado abertos.
+let cursorWin = null, cursorTimer = null, emuOn = false, cursorPos = '';
+function updateCursorWin() {
+  try {
+    const show = emuOn && !windowsMode && !quitting && !(overlay && !overlay.isDestroyed() && overlay.isVisible()) && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible());
+    if (!show) {
+      if (cursorTimer) { clearInterval(cursorTimer); cursorTimer = null; }
+      if (cursorWin && !cursorWin.isDestroyed()) cursorWin.hide();
+      return;
+    }
+    if (!cursorWin || cursorWin.isDestroyed()) {
+      cursorWin = new BrowserWindow({ width: 44, height: 44, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { backgroundThrottling: false } });
+      cursorWin.setAlwaysOnTop(true, 'screen-saver');
+      cursorWin.setIgnoreMouseEvents(true); // o clique atravessa a setinha: quem clica é o controle como mouse
+      cursorWin.setMenu(null);
+      cursorWin.loadFile(path.join(__dirname, 'src', 'cursor.html'));
+      cursorWin.on('closed', () => { cursorWin = null; if (cursorTimer) { clearInterval(cursorTimer); cursorTimer = null; } });
+    }
+    const { screen } = require('electron');
+    const move = () => {
+      try {
+        const p = screen.getCursorScreenPoint(), k = p.x + ',' + p.y;
+        if (k !== cursorPos) { cursorPos = k; cursorWin.setPosition(p.x - 4, p.y - 2); } // a pontinha da seta fica no ponto do cursor
+      } catch (e) {}
+    };
+    move();
+    if (!cursorWin.isVisible()) cursorWin.showInactive(); // nunca rouba o foco do jogo/app
+    if (!cursorTimer) cursorTimer = setInterval(move, 16);
+  } catch (e) { log('setinha: ' + e); }
+}
+
 // ---------- percebe quando uma caixa de texto foi selecionada (funciona em apps; jogos desenham o próprio texto) ----------
 const TEXT_PS = `
 param([int]$starkPid)
@@ -1248,8 +1290,9 @@ function showKbd(opts) {
   }
   estrelas.event('kbd');
   sendCmd('kbdprev');
+  sendCmd('killosk'); // se o teclado gigante do Windows abriu sozinho, fecha: quem escreve é este aqui
   const go = () => {
-    kbdWin.webContents.send('kbd-open'); kbdWin.show(); kbdWin.focus(); sendCmd('overlay|on');
+    kbdWin.webContents.send('kbd-open'); kbdWin.show(); kbdWin.focus(); sendCmd('overlay|on'); updateCursorWin();
     try { sendCmd('fronthwnd|' + kbdWin.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
   };
   if (kbdWin.webContents.isLoading()) kbdWin.webContents.once('did-finish-load', go); else go();
@@ -1259,6 +1302,7 @@ function hideKbd(text, enter) {
   const fromField = kbdFromField; kbdFromField = false;
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
   sendCmd('overlay|off');
+  updateCursorWin(); // teclado fechou: a setinha própria volta se o controle continua como mouse
   const g = gameInfo();
   if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('kbdback'); // volta pra janela de antes (jogo, navegador ou app)
   const inGame = g.game && !g.web;
@@ -1479,7 +1523,7 @@ async function showOverlay() {
   overlayFromGame = !(win && win.isFocused());
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
   overlay.webContents.send('overlay-info', await centerInfo(true));
-  overlay.show(); overlay.focus();
+  overlay.show(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
   musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
@@ -1491,7 +1535,7 @@ async function showOverlay() {
 function hideOverlay() {
   sendCmd('freeze|off'); sendCmd('overlay|off');
   // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
-  if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); } }, 180); }
+  if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); updateCursorWin(); } }, 180); }
 }
 // ---------- Música tocando (Spotify, Deezer, YouTube...): aparece na central do botão do meio ----------
 const MUSIC_PS = String.raw`
@@ -2163,7 +2207,7 @@ ipcMain.handle('launch', async (e, item) => {
 
 ipcMain.handle('power', (e, what) => {
   if (what === 'desligar' || what === 'reiniciar') { sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
-  else if (what === 'windows') { windowsMode = true; setMode('windows'); startWindows(); win.minimize(); }
+  else if (what === 'windows') { windowsMode = true; setMode('windows'); startWindows(); updateCursorWin(); win.minimize(); }
   else if (what === 'sair') { setMode('windows'); startWindows().then(() => setTimeout(() => app.quit(), 1500)); }
 });
 ipcMain.handle('show', () => goStark());
@@ -3653,6 +3697,9 @@ app.whenReady().then(() => {
   // (o conserto automático do "entrar sem senha" foi tirado: o jeito do próprio Windows é o certo)
 
   exec('reg add HKCU\\Software\\Microsoft\\GameBar /v UseNexusForGameBarEnabled /t REG_DWORD /d 0 /f', { windowsHide: true });
+  // o teclado de toque do Windows não abre sozinho ao clicar num campo de texto (sem teclado físico
+  // ele aparecia gigante por cima do app): quem abre é sempre o teclado do StarkOS
+  exec('reg add HKCU\\Software\\Microsoft\\TabletTip\\1.7 /v EnableDesktopModeAutoInvoke /t REG_DWORD /d 0 /f', { windowsHide: true });
   setMode('starkos');
   try { for (const f of fs.readdirSync(ud())) if (/^comando/.test(f)) fs.unlinkSync(path.join(ud(), f)); } catch (e) {}
   dlRestore();
