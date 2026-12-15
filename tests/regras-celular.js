@@ -40,6 +40,8 @@ const regras = [
   ['Saindo do app pela barra: animação da tela encolhendo', () => /function minimiza/.test(js) && /abreTrocar\('app'\)/.test(java)],
   ['Barras ficam em cima das do Android (não ao lado delas)', () => /lp\.setFitInsetsTypes\(0\)/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /lpc\.setFitInsetsTypes\(0\)/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
   ['Cor do app nas barras funciona mesmo sem "Fotos dos apps" (a foto só é guardada se ligar)', () => /final boolean salvar = fotosLigadas\(\)/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java')) && /if \(salvar\) \{/.test(R('app/src/main/java/br/com/starkos/celular/BarraService.java'))],
+  ['Poderes extras: liberados uma vez pelo Shizuku (não mexe no sistema)', () => /pm grant " \+ getPackageName\(\) \+ " android\.permission\.WRITE_SECURE_SETTINGS/.test(java) && /function guiaPoderes/.test(js)],
+  ['Barra fica sempre ligada (com poderes), mas dá pra desligar pelo StarkOS', () => /void garanteBarra\(\)/.test(java) && /public void desligarBarra\(\)/.test(java) && /putBoolean\("barraQuer", false\)/.test(java)],
   ['Atualização pelo próprio app (sem atrapalhar a do PC)', () => /celular-v/.test(js) && /per_page=100/.test(js)],
   ['Atualização: baixa dentro do StarkOS e abre o instalador (não depende do navegador)', () => /public void atualizar\(String url/.test(java) && /S\.atualizar\(novaVersao\.url/.test(js) && /REQUEST_INSTALL_PACKAGES/.test(man)],
 ];

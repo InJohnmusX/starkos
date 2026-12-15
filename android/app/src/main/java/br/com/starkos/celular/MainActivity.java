@@ -246,7 +246,19 @@ public class MainActivity extends Activity {
     void pcFechar() { try { if (pc != null) pc.close(); } catch (Exception e) {} pc = null; pcOut = null; }
 
     @Override protected void onDestroy() { try { unregisterReceiver(mudou); } catch (Exception e) {} try { getPackageManager().getPackageInstaller().unregisterSessionCallback(sessoes); } catch (Exception e) {} pcFechar(); super.onDestroy(); }
-    @Override protected void onResume() { super.onResume(); telaCheia(); js("window.aoVoltar && aoVoltar()"); }
+    // a Barra do StarkOS fica sempre ligada (o Android às vezes desliga ela quando o StarkOS atualiza)
+    boolean temPoderesInt() { return checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED; }
+    void garanteBarra() {
+        try {
+            if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return;
+            String me = getPackageName() + "/" + BarraService.class.getName();
+            String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (s != null && s.contains(getPackageName() + "/")) return;
+            Settings.Secure.putString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (s == null || s.isEmpty()) ? me : s + ":" + me);
+            Settings.Secure.putInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+        } catch (Exception e) {}
+    }
+    @Override protected void onResume() { super.onResume(); telaCheia(); if (prefs().getBoolean("barraQuer", false)) garanteBarra(); js("window.aoVoltar && aoVoltar()"); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if ("br.com.starkos.TROCAR".equals(i.getAction())) js("window.abreTrocar && abreTrocar('app')"); else js("window.botaoInicio && botaoInicio()"); } // apertou o botão de início (ou o de trocar de app da barra do StarkOS)
     @Override public void onBackPressed() { js("window.voltar && voltar()"); } // a tela inicial nunca fecha
 
@@ -347,9 +359,23 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public boolean barraLigada() {
             String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            return s != null && s.contains(getPackageName() + "/");
+            boolean on = s != null && s.contains(getPackageName() + "/");
+            return on;
         }
-        @JavascriptInterface public void ligarBarra() { abrirTela(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+        @JavascriptInterface public void ligarBarra() {
+            prefs().edit().putBoolean("barraQuer", true).apply();
+            if (temPoderesInt()) { garanteBarra(); js("window.aoVoltar && aoVoltar()"); return; } // com os poderes extras liga sozinho
+            abrirTela(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        }
+        @JavascriptInterface public void desligarBarra() {
+            prefs().edit().putBoolean("barraQuer", false).apply();
+            if (!temPoderesInt()) { abrirTela(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return; }
+            try {
+                String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES); if (s == null) return;
+                StringBuilder o = new StringBuilder(); for (String x : s.split(":")) if (!x.startsWith(getPackageName() + "/") && !x.isEmpty()) { if (o.length() > 0) o.append(':'); o.append(x); }
+                Settings.Secure.putString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, o.toString());
+            } catch (Exception e) {}
+        }
         // atualização: baixa dentro do próprio StarkOS e abre o instalador sozinho (antes abria o navegador e parecia que nada acontecia)
         @JavascriptInterface public void atualizar(String url, String versao) {
             try {
@@ -394,6 +420,42 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void fecharApp(String pkg) {
             try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(pkg); } catch (Exception e) {}
             new File(new File(getFilesDir(), "fotos"), pkg + ".jpg").delete();
+        }
+        // ---------- poderes extras (liberados uma vez pelo Shizuku; depois o modo desenvolvedor pode ser desligado) ----------
+        @JavascriptInterface public boolean temPoderes() { return checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED; }
+        @JavascriptInterface public String shizukuEstado() {
+            try {
+                if (getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api") == null) return "sem";
+                if (!rikka.shizuku.Shizuku.pingBinder()) return "parado";
+                return rikka.shizuku.Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ? "ok" : "pedir";
+            } catch (Throwable e) { return "parado"; }
+        }
+        @JavascriptInterface public void shizukuPedir() {
+            ui.post(() -> {
+                try {
+                    rikka.shizuku.Shizuku.addRequestPermissionResultListener(new rikka.shizuku.Shizuku.OnRequestPermissionResultListener() {
+                        @Override public void onRequestPermissionResult(int code, int res) { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(this); js("window.poderesMudou && poderesMudou()"); }
+                    });
+                    rikka.shizuku.Shizuku.requestPermission(77);
+                } catch (Throwable e) { js("window.aviso && aviso('Abra o Shizuku e toque em Iniciar primeiro')"); }
+            });
+        }
+        @JavascriptInterface public void liberarPoderes() { // o Shizuku dá ao StarkOS a permissão de mudar ajustes do sistema (pra sempre, até desinstalar)
+            new Thread(() -> {
+                boolean ok = false;
+                try {
+                    java.lang.reflect.Method m = rikka.shizuku.Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+                    m.setAccessible(true);
+                    Process pr = (Process) m.invoke(null, new String[] { "sh", "-c", "pm grant " + getPackageName() + " android.permission.WRITE_SECURE_SETTINGS" }, null, null);
+                    pr.waitFor(); ok = temPoderes();
+                } catch (Throwable e) {}
+                if (ok) { garanteBarra(); prefs().edit().putBoolean("barraQuer", true).apply(); }
+                js("window.poderesMudou && poderesMudou(" + ok + ")");
+            }).start();
+        }
+        @JavascriptInterface public float animacoes() { try { return Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f); } catch (Exception e) { return 1f; } }
+        @JavascriptInterface public boolean mudaAnimacoes(float v) {
+            try { for (String k : new String[] { Settings.Global.ANIMATOR_DURATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE, Settings.Global.WINDOW_ANIMATION_SCALE }) Settings.Global.putFloat(getContentResolver(), k, v); return true; } catch (Exception e) { return false; }
         }
         @JavascriptInterface public void virarPadrao() { // pede pro Android deixar o StarkOS como tela inicial
             ui.post(() -> {

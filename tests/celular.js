@@ -15,7 +15,7 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.addInitScript(apps => {
     window.__abertos = []; window.__acoes = []; window.__apps0 = JSON.stringify(apps);
     window.Stark = { apps: () => JSON.stringify(apps), abrir: p => (__abertos.push(p), true), desinstalar: p => __acoes.push('desinst:' + p), info: p => __acoes.push('info:' + p),
-      ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => window.__padrao || false, barraLigada: () => false, ligarBarra: () => __acoes.push('barra'), virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
+      ajustes: q => __acoes.push('ajustes:' + q), loja: q => __acoes.push('loja:' + q), link: u => __acoes.push('link:' + u), status: () => JSON.stringify({ bat: 76, carga: true, net: 'wifi' }), versao: () => '1.0.0', ehPadrao: () => window.__padrao || false, barraLigada: () => false, desligarBarra: () => 0, temPoderes: () => !!window.__poder, shizukuEstado: () => window.__shz || 'sem', shizukuPedir: () => setTimeout(() => poderesMudou(), 50), liberarPoderes: () => { window.__poder = true; setTimeout(() => poderesMudou(true), 50); }, animacoes: () => 1, mudaAnimacoes: v => __acoes.push('anim:' + v), ligarBarra: () => __acoes.push('barra'), virarPadrao: () => __acoes.push('padrao'), papelInfo: () => '', escolherPapel: () => __acoes.push('papel'), tirarPapel: () => 0,
       temUso: () => window.__uso !== false, som: t => __acoes.push('som:' + t), pedirUso: () => 0, usados: () => JSON.stringify([{ p: 'com.spotify.music', t: Date.now() - 120000 }, { p: 'com.whatsapp', t: Date.now() - 3600000 }]),
       procurarPCs: () => setTimeout(() => pcsAchados([{ ip: '192.168.0.10', nome: 'PC-JOAO', porta: 47800 }]), 50), conectarPC: (ip, po, l) => { __acoes.push('conectar:' + l); setTimeout(() => pcDiz(l.startsWith('PEDIR') ? 'PIN' : l === 'PIN|1234' ? 'OK|tk1|PC-JOAO' : 'NAO'), 50); },
       pcEnviar: l => __acoes.push('pc:' + l), fotosLigadas: () => !!window.__fotos, ligarFotos: on => { window.__fotos = on; }, fotoDe: () => '', fecharApp: p => __acoes.push('fechou:' + p), pcSair: () => 0, vibrar: () => 0 };
@@ -65,6 +65,10 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   await pg.tap('#btnAjustes'); await pg.waitForTimeout(300);
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-ajustes.png' });
   check('Ajustes abre organizado em grupos', await pg.evaluate(() => !document.getElementById('ajustes').hidden && document.querySelectorAll('#ajLista .grupo').length >= 4));
+  await pg.evaluate(() => { window.__shz = 'ok'; guiaPoderes(); }); await pg.waitForTimeout(300);
+  if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-poderes.png' });
+  await pg.tap('.op[data-o="liberar"]'); await pg.waitForTimeout(400);
+  check('Poderes extras: liberar pelo Shizuku', await pg.evaluate(() => window.__poder === true && document.body.innerText.includes('Velocidade das animações')));
   await pg.evaluate(() => voltar()); await pg.waitForTimeout(300);
   check('Voltar fecha os Ajustes', await pg.evaluate(() => document.getElementById('ajustes').hidden));
   // instalou / desinstalou / baixando
@@ -98,7 +102,7 @@ const APPS = [['com.whatsapp', 'WhatsApp'], ['com.google.android.youtube', 'YouT
   check('Trocar de app mostra os apps usados', await pg.evaluate(() => document.querySelectorAll('#cartas .carta').length === 2));
   await pg.evaluate(() => { fechaTrocar(); abreTrocar('app'); }); await pg.waitForTimeout(60);
   check('Saindo do app pela barra: a tela encolhe até a carta', await pg.evaluate(() => !!document.getElementById('voa')));
-  await pg.waitForTimeout(500);
+  await pg.waitForTimeout(900);
   check('...e a animação termina', await pg.evaluate(() => !document.getElementById('voa') && !document.getElementById('trocar').hidden));
   if (process.argv[2]) await pg.screenshot({ path: process.argv[2] + '-trocar2.png' });
   const p0 = await pg.evaluate(() => document.querySelector('#cartas .carta').dataset.p);

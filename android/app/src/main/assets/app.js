@@ -424,6 +424,31 @@ function entraCarta(k) {
   cs.addEventListener('click', e => { if ('ontouchstart' in window) return; const c = e.target.closest('.carta'); if (c) entraCarta(c); });
 })();
 
+// ---------- Poderes extras: liberados uma vez pelo Shizuku ----------
+function guiaPoderes() {
+  const est = S.shizukuEstado ? S.shizukuEstado() : 'sem';
+  if (S.temPoderes()) return folha(`<div class="cab"><div><b>Poderes extras liberados</b><small>Não precisa mais do Shizuku</small></div></div><p style="margin:0 6px 14px;color:#dbe4ff;line-height:1.5;font-size:15px">Pode <b>desligar o modo desenvolvedor</b> do celular (assim os bancos não reclamam). Os poderes continuam funcionando.</p><button class="op" data-o="dev">Abrir os ajustes do celular</button><button class="op" data-o="x">Ok</button>`, o => { if (o === 'dev') S.ajustes(''); });
+  const passos = {
+    sem: 'Instale o app <b>Shizuku</b> da Play Store.',
+    parado: 'Abra o <b>Shizuku</b> e ligue ele pela <b>Depuração sem fio</b> (Pareamento + código). Quando aparecer <b>"Shizuku está em execução"</b>, volte aqui.',
+    pedir: 'O Shizuku está ligado. Toque em <b>Liberar</b> e depois em <b>Permitir</b> na pergunta do Shizuku.',
+    ok: 'Tudo pronto. Toque em <b>Liberar</b>.'
+  }[est];
+  folha(`<div class="cab"><div><b>Poderes extras</b><small>Uma vez só · não mexe no sistema · banco e Pix continuam</small></div></div>
+    <p style="margin:0 6px 14px;color:#dbe4ff;line-height:1.5;font-size:15px">${passos}<br><br>Com eles, a <b>Barra do StarkOS fica sempre ligada</b> (mesmo depois de atualizar) e você muda a <b>velocidade das animações</b> do celular.</p>
+    ${est === 'sem' ? '<button class="op" data-o="loja">Baixar o Shizuku</button>' : est === 'parado' ? '<button class="op" data-o="abrir">Abrir o Shizuku</button>' : '<button class="op" data-o="liberar">Liberar</button>'}
+    <button class="op" data-o="x">Fechar</button>`, o => {
+    if (o === 'loja') S.loja('Shizuku');
+    else if (o === 'abrir') S.abrir('moe.shizuku.privileged.api');
+    else if (o === 'liberar') { if (S.shizukuEstado() === 'pedir') S.shizukuPedir(); else { aviso('Liberando...'); S.liberarPoderes(); } }
+  });
+}
+window.poderesMudou = ok => {
+  if (ok === undefined) { if (S.shizukuEstado() === 'ok') { aviso('Liberando...'); S.liberarPoderes(); } return; }
+  if (ok) { som('instalou'); aviso('Poderes extras liberados! Já pode desligar o modo desenvolvedor', 6000); } else { som('erro'); aviso('Não deu pra liberar. Confira se o Shizuku está em execução', 5000); }
+  if (!$('ajustes').hidden) desenhaAjustes();
+};
+
 // ---------- Ajustes (organizados em grupos) ----------
 const IC = {
   inicio: ['#3d6bff', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>'],
@@ -448,6 +473,10 @@ function desenhaAjustes() {
       ${linha('uso', 'uso', 'Recentes e trocar de app', 'Mostra os apps e jogos que você usar', chave(uso))}
       ${linha('fotos', 'foto', 'Fotos dos apps abertos', barra ? 'A imagem de cada app na tela de trocar de app' : 'Precisa da Barra do StarkOS ligada', chave(fotos))}
     </div></div>
+    <div class="grupo"><h4>Poderes extras</h4><div class="caixa">
+      ${linha('poderes', 'cel', 'Poderes extras do StarkOS', S.temPoderes && S.temPoderes() ? 'Liberados: a Barra fica sempre ligada' : 'Liberar com o Shizuku (uma vez só)', valor(S.temPoderes && S.temPoderes() ? 'Ligado' : 'Desligado'))}
+      ${S.temPoderes && S.temPoderes() ? linha('anim', 'att', 'Velocidade das animações', 'Do celular inteiro', valor(({ '0.5': 'Rápida', '1': 'Normal', '0': 'Desligadas' })[String(S.animacoes())] || 'Normal')) : ''}
+    </div></div>
     <div class="grupo"><h4>Aparência</h4><div class="caixa">
       ${linha('papel', 'papel', 'Papel de parede', 'Foto ou vídeo da sua galeria', valor(papel ? (/^video/.test(papel) ? 'Vídeo' : 'Foto') : 'Nenhum'))}
       ${papel ? linha('semPapel', 'papel', 'Tirar o papel de parede', '', '') : ''}
@@ -466,8 +495,10 @@ $('ajFechar').onclick = () => { som('voltar'); $('ajustes').hidden = true; };
 $('ajLista').addEventListener('click', e => {
   const b = e.target.closest('.linha'); if (!b) return; const o = b.dataset.o; som('ok'); vibra();
   if (o === 'inicio') S.virarPadrao();
-  else if (o === 'barra') explicaBarra();
+  else if (o === 'barra') { if (S.barraLigada()) { S.desligarBarra(); setTimeout(desenhaAjustes, 400); aviso('Barra do StarkOS desligada'); } else explicaBarra(); }
   else if (o === 'uso') S.pedirUso();
+  else if (o === 'poderes') guiaPoderes();
+  else if (o === 'anim') folha(`<div class="cab"><div><b>Velocidade das animações</b><small>Abrir, fechar e trocar de app no celular inteiro</small></div></div><button class="op" data-o="0.5">Rápida</button><button class="op" data-o="1">Normal</button><button class="op" data-o="0">Desligadas</button><button class="op" data-o="x">Cancelar</button>`, v => { S.mudaAnimacoes(parseFloat(v)); desenhaAjustes(); aviso('Pronto'); });
   else if (o === 'fotos') {
     if (!S.barraLigada()) { aviso('Ligue primeiro a Barra do StarkOS'); return explicaBarra(); }
     const on = !S.fotosLigadas(); S.ligarFotos(on); desenhaAjustes();
