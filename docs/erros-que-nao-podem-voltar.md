@@ -29,13 +29,13 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 
 ## Teclado virtual
 - Nunca o teclado gigante do Windows: menu do meio, botão Y, clique em campo de texto e clique no chat do Roblox abrem sempre o teclado do StarkOS. O teclado de toque do Windows não abre sozinho (auto-invoke desligado) e, se abrir, é fechado ao abrir o do StarkOS.
-- O texto tem que chegar no jogo (nos jogos vai colado de uma vez) e no chat do Roblox.
+- Digitação AO VIVO, igual ao Xbox: o teclado abre por cima, mas o foco fica no app/jogo/campo e cada letra aparece na hora onde a pessoa está escrevendo; enviar/Start é Enter na hora e B fecha sem apagar nem enviar. Nada de juntar o texto e colar no envio (era assim que ele se perdia no chat do Roblox). A janela do teclado nunca rouba o foco (focusable: false + showInactive) e o ajudante não puxa ela pra frente (kbdMode).
 - Clicar num campo de texto com o A (Cursor ligado) abre o teclado na hora pelo CLIQUE (o ajudante de texto olha o que está embaixo da setinha), não só pela mudança de foco: campo já selecionado (clicar de novo na barra de pesquisa do Google) também abre. A mudança de foco continua como reserva, sem travar 5 s e sem reabrir sozinho quando o foco volta depois de enviar.
 - No chat do Roblox o clique vale na parte de cima do lado esquerdo, incluindo o botãozinho na barrinha do topo (a região antiga excluía o topo e o teclado não abria).
 - O aviso de "controle em uso" se repete enquanto o jogador mexe no controle (se avisar só na primeira mexida, o teclado para de abrir sozinho).
-- Abrindo o teclado pelo menu do meio, ao enviar o foco volta pro jogo/app antes de colar o texto e apertar Enter (quem estava na frente era o StarkOS: sem isso o texto ia pro nada).
-- Veio do clique no campo: ao enviar, clica de novo no campo antes de colar e não aperta a tecla de abrir o chat de novo.
-- Enviar pro Roblox (pelo menu ou pelo clique) é uma sequência só no ajudante: foco de volta no jogo, foca a caixa do chat clicando nela se a setinha ficou sobre ela (abaixo da barrinha do topo) ou abrindo com a barra se não ficou, cola o texto e aperta Enter. Abrir pelo menu, digitar e enviar tem que cair no chat.
+- Abrindo o teclado pelo menu do meio ou pelo Y, o foco volta pro jogo/app com o teclado aberto por cima (quem estava na frente era o StarkOS: sem isso a letra ia pro nada). Veio do clique no campo: o campo já está focado, não mexe no foco.
+- Texto que já estava no campo (ex.: pesquisou "gamer" e quer escrever "Julieta") abre no teclado SELECIONADO, azul, igual ao Edge do Xbox — o ajudante de texto lê o valor do campo (senha nunca é lida). X/Quadrado apaga tudo, a primeira letra escreve por cima, apagar limpa a seleção e B fecha sem apagar nada. Sem texto legível (jogo), abre vazio e digita ao vivo.
+- Em jogo, o chat abre e foca ANTES da primeira letra (a digitação espera no ajudante): Roblox clicando na caixa se a setinha ficou sobre ela (abaixo da barrinha do topo) ou abrindo com a barra; Minecraft com T (só com detecção do processo/título). Outro jogo: só devolve o foco e digita no que estiver focado, sem inventar tecla.
 - Abrir o chat do Roblox pela tecla digita a barra pelo layout do teclado (no ABNT2 a tecla física antiga não é a barra).
 
 ## Testes automáticos

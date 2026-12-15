@@ -2,7 +2,7 @@
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
-const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html');
+const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
 const helper = (() => { const m = main.match(/const HELPER_PS = `([\s\S]*?)`;\n/); return m ? m[1] : ''; })();
@@ -24,7 +24,7 @@ const regras = [
   ['Menu do botão do meio: nunca pausa (suspende) o jogo — travava o PC',
     () => !/sendCmd\('freeze\|on'\)/.test(main)],
   ['Menu do botão do meio: fica na frente do jogo (o controle não mexe no jogo por trás)',
-    () => /Out\("FGFAIL\|"/.test(helper) && /overlayMode \? ovHwnd/.test(helper)],
+    () => /Out\("FGFAIL\|"/.test(helper) && /\(overlayMode && !kbdMode\) \? ovHwnd/.test(helper)],
   ['Menu do botão do meio: abre na hora (não espera o Wi-Fi)',
     () => { const b = fnBody(main, 'async function showOverlay'); const i = b.indexOf('overlay.show()'); const w = b.indexOf('await wifiInfo'); return i > 0 && (w < 0 || w > i); }],
   ['Tela cheia: Roblox e jogos com anti-cheat usam a tela cheia do próprio jogo',
@@ -45,8 +45,11 @@ const regras = [
     () => /if \(dn != null && !String\(dn\)\.trim\(\)\) dn = null;/.test(main)],
   ['Instalação: app que recusa administrador tenta de novo do jeito normal (Spotify)',
     () => /if \(!d\.localTry\)/.test(main)],
-  ['Teclado virtual: nos jogos o texto vai colado de uma vez (chat do Roblox)',
-    () => /sendCmd\(inGame \? 'key\|paste'/.test(main) && /cmd == "key\|paste"/.test(helper)],
+  ['Teclado virtual: digitação AO VIVO (foco fica no app/jogo, cada letra aparece na hora, enviar é Enter)',
+    () => { const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
+      return /focusable: false/.test(b) && /showInactive\(\)/.test(b) && /sendCmd\('kbd\|on'\)/.test(b) && !/kbdWin\.focus\(\)/.test(main)
+        && /S\.kbdType\(t\)/.test(kbd) && /sendCmd\('type\|'/.test(main) && /if \(enter\)[\s\S]*sendCmd\('key\|enter'\)/.test(h)
+        && /cmd == "kbd\|on"\) \{ overlayMode = true; kbdMode = true/.test(helper) && !/robloxsend|key\|paste/.test(main); }],
   ['Desinstalar: procura a pasta em todos os discos e launchers; Minecraft Java guarda os mundos',
     () => /function findFolder\(/.test(main) && /ipcMain\.handle\('uninstall:mcjava'/.test(main)],
   ['Controle pelo celular: o PC escuta o celular e só aceita com o código da TV',
@@ -67,18 +70,26 @@ const regras = [
     () => /nowT - lastPadOut > 5000000/.test(helper) && /Out\("PADUSE"\)/.test(helper) && /line === 'PADUSE'\) lastPadTime = Date\.now\(\)/.test(main)],
   ['Teclado virtual: clicar no chat do Roblox com o A abre o teclado na hora',
     () => /Out\("TEXTCLICK"\)/.test(helper) && /PName\(gamePid\)\.Contains\("roblox"\)/.test(helper) && /line === 'TEXTCLICK'/.test(main) && /showKbd\(\{ fromField: true \}\)/.test(main)],
-  ['Teclado virtual: abrindo pelo menu do meio, ao enviar o foco volta pro jogo (não cola no nada)',
-    () => /cmd == "kbdprev"\) \{[\s\S]*?else if \(game != IntPtr\.Zero && IsWindow\(game\)\) kbdPrev = game/.test(helper) && /cmd == "kbdback"\) \{ IntPtr alvo =/.test(helper)],
+  ['Teclado virtual: abrindo pelo menu do meio, o foco volta pro jogo/app com o teclado aberto (não digita no nada)',
+    () => /cmd == "kbdprev"\) \{[\s\S]*?else if \(game != IntPtr\.Zero && IsWindow\(game\)\) kbdPrev = game/.test(helper) && /cmd == "kbdfocus"\)/.test(helper) && /cmd == "kbdback"\) \{ IntPtr alvo =/.test(helper)],
   ['Teclado virtual: abrir o chat do Roblox digita a barra pelo layout (ABNT2), sem tecla física fixa',
     () => /TypeChar\('\/'\)/.test(helper) && !/SendScan\(0x35/.test(helper)],
-  ['Teclado virtual: veio do clique no campo, ao enviar clica de novo nele (jogos em geral)',
-    () => { const b = fnBody(main, 'function hideKbd'); return /fromField \|\| gameMouse/.test(b) && /sendCmd\('click\|here'\)/.test(b); }],
-  ['Teclado virtual: enviar pro Roblox é uma sequência só no ajudante (foco, caixa do chat, cola, Enter)',
-    () => { const b = fnBody(main, 'function hideKbd'); return /roblox && \(text \|\| enter\)/.test(b) && /sendCmd\('robloxsend\|'/.test(b) && /cmd\.StartsWith\("robloxsend\|"\)/.test(helper) && /Front\(alvoR\)/.test(helper) && /TypeChar\('\/'\)/.test(helper) && /relY2 > gwH2 \* 6 \/ 100/.test(helper); }],
+  ['Teclado virtual: texto que já estava no campo abre selecionado (lido do campo, senha nunca) e X apaga tudo',
+    () => /function FieldText/.test(main) && /IsPassword/.test(main) && /Say 'TEXTCLICK' \$campo/.test(main) && /initialText: inicial/.test(main)
+      && /selected: !!inicial/.test(main) && /sendCmd\('key\|all'\)/.test(main) && /cmd == "key\|all"\)/.test(helper)
+      && /if \(selected\) \{ S\.kbdKey\('all'\); S\.kbdKey\('back'\);/.test(kbd) && /X apaga tudo/.test(kbd)
+      && /if \(selected\) \{ S\.kbdKey\('all'\); typed = t;/.test(kbd)],
+  ['Teclado virtual: em jogo o chat abre e foca ANTES da primeira letra (Roblox barra/clique, Minecraft T, letra espera)',
+    () => { const b = fnBody(main, 'function showKbd');
+      return /sendCmd\('chatopen'\)/.test(b) && /cmd == "chatopen"\)/.test(helper) && /Front\(alvoC\)/.test(helper)
+        && /TypeChar\('\/'\)/.test(helper) && /relY2 > gwH2 \* 6 \/ 100/.test(helper) && /pnC\.Contains\("minecraft"\)/.test(helper)
+        && /SendScan\(0x14/.test(helper) && /typeWaitUntil = DateTime\.UtcNow\.Ticks \+ 17000000/.test(helper) && /static void WaitType\(\)/.test(helper); }],
+  ['Teclado virtual: B fecha sem apagar nem enviar (Enter só no enviar/Start)',
+    () => /else if \(k === 'b'\) S\.kbdClose\(\);/.test(kbd) && /ipcMain\.handle\('kbd:close', \(\) => hideKbd\(\)\)/.test(main) && /ipcMain\.handle\('kbd:send', \(\) => hideKbd\(true\)\)/.test(main)],
   ['Teclado virtual: região do chat do Roblox inclui a barrinha do topo (botão do chat) e é mais larga',
     () => /relX < gwW \* 55 \/ 100 && relY >= 0 && relY < gwH \* 40 \/ 100/.test(helper)],
   ['Teclado virtual: clicar num campo de texto com o A abre o teclado pelo clique (campo já selecionado também)',
-    () => /clique\.txt/.test(helper) && /FromPoint/.test(main) && /ControlType\]::Edit/.test(main) && /t\.includes\('TEXTCLICK'\)/.test(main) && /kbdClosedAt > 600/.test(main)],
+    () => /clique\.txt/.test(helper) && /FromPoint/.test(main) && /ControlType\]::Edit/.test(main) && /m\[1\] === 'TEXTCLICK'/.test(main) && /kbdClosedAt > 600/.test(main)],
   ['Teclado virtual: foco voltando depois de enviar não reabre sozinho, mas sem travar 5 s',
     () => /kbdSentAt > 2500/.test(main) && /kbdClosedAt > 1500/.test(main) && !/kbdClosedAt > 5000/.test(main)],
   ['Permissão do Windows (UAC): prompt na área normal pra clicar Sim/Não com o Cursor, sem desligar o UAC',

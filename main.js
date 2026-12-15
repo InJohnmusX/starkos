@@ -316,6 +316,7 @@ public static class StarkHelper {
     Thread.Sleep(8);
   }
   static void TypeText(string t) { foreach (char ch in t) TypeChar(ch); }
+  static void WaitType() { while (DateTime.UtcNow.Ticks < typeWaitUntil) Thread.Sleep(40); } // segura a letra até o chat estar pronto
   // fecha também os programas que ficam escondidos perto do relógio
   static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk", "minecraftlauncher", "xboxpcapp", "xboxpcappft", "gamingservicesui", "robloxplayerbeta", "hoyoplay", "riotclientux", "eaclient", "origin", "skype", "slack" };
   static volatile bool keepSteam = false; // a Steam está baixando um jogo: não pode ser fechada
@@ -430,6 +431,7 @@ public static class StarkHelper {
   [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  static volatile long typeWaitUntil = 0; // digitação ao vivo espera o chat do jogo abrir/focar (senão a letra mexe no personagem)
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
   static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero; static bool acWarned = false; static IntPtr ovHwnd = IntPtr.Zero; static DateTime homeWantUntil = DateTime.MinValue, lastFrontTry = DateTime.MinValue; static int frontTries = 0;
@@ -551,7 +553,7 @@ public static class StarkHelper {
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
-    bool stark = false, mine = true, gameMouse = false, overlayMode = false, emuSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
+    bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
@@ -626,12 +628,17 @@ public static class StarkHelper {
               }, IntPtr.Zero);
               if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
             }
-            else if (cmd == "overlay|on") { overlayMode = true; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); } // solta o clique do A: senão o botão ficava apertado no jogo quando o menu/teclado abria
-            else if (cmd == "overlay|off") { overlayMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
-            else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
-            else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
-            else if (cmd == "key|paste") { SendScan(0x1D, false, false); Thread.Sleep(20); SendScan(0x2F, false, false); Thread.Sleep(20); SendScan(0x2F, true, false); Thread.Sleep(20); SendScan(0x1D, true, false); }
-            else if (cmd == "key|back") { SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
+            else if (cmd == "overlay|on") { overlayMode = true; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); } // solta o clique do A: senão o botão ficava apertado no jogo quando o menu abria
+            else if (cmd == "overlay|off") { overlayMode = false; kbdMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            // teclado ao vivo: o controle navega no teclado (PAD, sem virar mouse), mas o foco do
+            // Windows fica no app/jogo/campo — cada letra aparece na hora onde a pessoa está escrevendo.
+            // Diferente do menu do meio, ninguém puxa a janela do teclado pra frente (kbdMode).
+            else if (cmd == "kbd|on") { overlayMode = true; kbdMode = true; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); }
+            else if (cmd == "kbd|off") { overlayMode = false; kbdMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd.StartsWith("type|")) { WaitType(); try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
+            else if (cmd == "key|enter") { WaitType(); SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
+            else if (cmd == "key|all") { WaitType(); SendScan(0x1D, false, false); Thread.Sleep(20); SendScan(0x1E, false, false); Thread.Sleep(20); SendScan(0x1E, true, false); Thread.Sleep(20); SendScan(0x1D, true, false); } // Ctrl+A: seleciona o texto que já estava no campo (igual ao Edge do Xbox)
+            else if (cmd == "key|back") { WaitType(); SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); }
             else if (cmd.StartsWith("media|")) { byte mv = cmd == "media|next" ? (byte)0xB0 : cmd == "media|prev" ? (byte)0xB1 : (byte)0xB3; keybd_event(mv, 0, 1, UIntPtr.Zero); keybd_event(mv, 0, 3, UIntPtr.Zero); }
             else if (cmd == "hidetaskbar") {
               // um app (ex.: Spotify) abriu a área de trabalho do Windows sem o jogador pedir, ou o jogador voltou
@@ -644,26 +651,24 @@ public static class StarkHelper {
             else if (cmd == "mclick|l" || cmd == "mclick|r") { bool rr = cmd.EndsWith("r"); mouse_event(rr ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(30); mouse_event(rr ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; }
             else if (cmd.StartsWith("mscroll|")) { int sn; if (int.TryParse(cmd.Substring(8), out sn)) { mouse_event(0x0800, 0, 0, sn * 120, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } }
             else if (cmd.StartsWith("vk|")) { int vkn; if (int.TryParse(cmd.Substring(3), out vkn) && vkn > 0 && vkn < 256) { Key((byte)vkn, true); Thread.Sleep(20); Key((byte)vkn, false); lastInject = DateTime.UtcNow.Ticks; } }
-            else if (cmd == "click|here") { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } // clica de novo no campo de texto antes de escrever
-            else if (cmd == "key|chat") {
-              if (gamePid != 0 && PName(gamePid).Contains("roblox")) {
-                TypeChar('/'); Thread.Sleep(300); // digita a barra pelo layout do teclado (no ABNT2 a tecla física antiga não é a barra)
-                SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(150); // apaga a barra que entrou no campo
-              }
-            }
-            else if (cmd.StartsWith("robloxsend|")) {
-              // enviar pro chat do Roblox numa sequência só, aqui no ajudante (ele sabe onde a setinha
-              // ficou e qual é a janela do jogo): volta o foco pro jogo, foca a caixa do chat — clicando
-              // nela se a setinha ficou sobre ela, senão abrindo com a barra — cola o texto e aperta Enter.
-              bool colar = cmd.EndsWith("1");
-              IntPtr alvoR = (game != IntPtr.Zero && IsWindow(game)) ? game : kbdPrev;
-              kbdPrev = IntPtr.Zero;
+            else if (cmd == "chatopen") {
+              // teclado abriu dentro de um jogo: o chat tem que estar aberto e focado ANTES da
+              // primeira letra (digitação ao vivo). Roblox abre com a barra (ou clicando na caixa
+              // se a setinha ficou sobre ela); Minecraft abre com T. Outro jogo: só devolve o foco
+              // e digita no que estiver focado (não inventa tecla que pode mexer no personagem).
+              IntPtr alvoC = (game != IntPtr.Zero && IsWindow(game)) ? game : kbdPrev;
+              uint alvoPid = 0; if (alvoC != IntPtr.Zero) GetWindowThreadProcessId(alvoC, out alvoPid);
+              string pnC = alvoPid != 0 ? PName(alvoPid) : "", ttC = alvoC != IntPtr.Zero ? Title(alvoC).ToLower() : "";
+              bool robloxC = pnC.Contains("roblox"), mineC = pnC.Contains("minecraft") || ttC.Contains("minecraft");
+              if (robloxC || mineC) typeWaitUntil = DateTime.UtcNow.Ticks + 17000000; // segura as letras até o chat abrir
               ThreadPool.QueueUserWorkItem(_ => {
                 try {
-                  if (alvoR != IntPtr.Zero && IsWindow(alvoR)) Front(alvoR);
-                  Thread.Sleep(900); // o jogo demora pra voltar e "esquece" o campo de texto
+                  if (alvoC != IntPtr.Zero && IsWindow(alvoC)) Front(alvoC);
+                  if (!robloxC && !mineC) return;
+                  Thread.Sleep(650); // o jogo demora pra voltar e "esquece" o campo de texto
+                  if (mineC) { SendScan(0x14, false, false); Thread.Sleep(20); SendScan(0x14, true, false); Thread.Sleep(400); return; } // T abre o chat do Minecraft
                   bool clicou = false; PT cp3; RECT gr2;
-                  if (alvoR != IntPtr.Zero && IsWindow(alvoR) && GetWindowRect(alvoR, out gr2) && GetCursorPos(out cp3)) {
+                  if (alvoC != IntPtr.Zero && IsWindow(alvoC) && GetWindowRect(alvoC, out gr2) && GetCursorPos(out cp3)) {
                     int gwW2 = gr2.r - gr2.l, gwH2 = gr2.b - gr2.t, relX2 = cp3.x - gr2.l, relY2 = cp3.y - gr2.t;
                     // setinha sobre a caixa do chat (abaixo da barrinha do topo, onde fica o botão que
                     // abre/fecha o chat): clica nela pra focar, sem apertar a barra de novo
@@ -674,13 +679,8 @@ public static class StarkHelper {
                   }
                   if (!clicou) {
                     TypeChar('/'); Thread.Sleep(500); // abre o chat (se já estava aberto, a barra entra no campo...)
-                    SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(300); // ...e sai com o apagar
+                    SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(250); // ...e sai com o apagar
                   }
-                  if (colar) {
-                    SendScan(0x1D, false, false); Thread.Sleep(20); SendScan(0x2F, false, false); Thread.Sleep(20);
-                    SendScan(0x2F, true, false); Thread.Sleep(20); SendScan(0x1D, true, false); Thread.Sleep(500); // Ctrl+V
-                  }
-                  SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); // Enter: manda
                 } catch {}
               });
             }
@@ -722,6 +722,7 @@ public static class StarkHelper {
             }
             else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
             else if (cmd == "kbdprev") { IntPtr pf = GetForegroundWindow(); uint pp = 0; if (pf != IntPtr.Zero) GetWindowThreadProcessId(pf, out pp); if (pf != IntPtr.Zero && pp != (uint)pid) kbdPrev = pf; else if (game != IntPtr.Zero && IsWindow(game)) kbdPrev = game; else kbdPrev = IntPtr.Zero; } // guarda a janela de antes do teclado; abrindo pelo menu do meio quem está na frente é o StarkOS, então vale a janela do jogo conhecida
+            else if (cmd == "kbdfocus") { IntPtr alvo2 = (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) ? kbdPrev : ((game != IntPtr.Zero && IsWindow(game)) ? game : IntPtr.Zero); if (alvo2 != IntPtr.Zero) Front(alvo2); } // foco de volta pro app/jogo com o teclado aberto por cima (digitação ao vivo)
             else if (cmd == "kbdback") { IntPtr alvo = (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) ? kbdPrev : ((game != IntPtr.Zero && IsWindow(game)) ? game : IntPtr.Zero); if (alvo != IntPtr.Zero) { Front(alvo); if (gameMouse) { lastCursorForce = 0; ShowCursor(); } else HideCursor(); } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
             else if (cmd == "freeze|on") { freezeWant = gamePid; freezeSince = DateTime.UtcNow.Ticks; } // só pausa depois que o menu estiver na frente
             else if (cmd == "freeze|off") { freezeWant = 0; Unfreeze(); }
@@ -756,7 +757,7 @@ public static class StarkHelper {
             // o menu do botão do meio (ou a tela inicial que acabou de ser pedida) TEM que ficar na frente:
             // se o jogo continuar na frente, o controle mexe nele por trás. Puxa de volta e avisa se não conseguir.
             if (!mine && fg != IntPtr.Zero && Cls(fg) != "#32770" && PName(fp) != "consent") { // tela de permissão do Windows: não puxa o menu por cima dela
-              IntPtr wantH = overlayMode ? ovHwnd : (DateTime.UtcNow < homeWantUntil ? me : IntPtr.Zero);
+              IntPtr wantH = (overlayMode && !kbdMode) ? ovHwnd : (DateTime.UtcNow < homeWantUntil ? me : IntPtr.Zero); // teclado aberto: quem fica na frente é o app/jogo, não a janela do teclado
               if (wantH != IntPtr.Zero && IsWindow(wantH) && (DateTime.UtcNow - lastFrontTry).TotalMilliseconds > 300) {
                 lastFrontTry = DateTime.UtcNow; frontTries++; Front(wantH);
                 if (frontTries == 6) Out("FGFAIL|" + PName(fp));
@@ -1178,7 +1179,7 @@ function onHelper(line) {
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
   if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; updateCursorWin(); sendCmd('uacnormal'); } // ajudante novo avisa o EMU de novo (setinha não fica presa) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
-  else if (line === 'COMBO') showOverlay();
+  else if (line === 'COMBO') { if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
   else if (line === 'GUIDE') {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) { hideKbd(); return; }
     if (overlay && overlay.isVisible()) overlayAction(overlayFromGame ? 'resume' : 'hide');
@@ -1315,6 +1316,20 @@ function IsText($e) {
   } catch {}
   return $false
 }
+# texto que já está escrito no campo (pra abrir o teclado mostrando ele, selecionado, igual ao
+# Edge do Xbox). Senha nunca é lida. Sem valor legível (jogo, campo estranho) vai vazio.
+function FieldText($e) {
+  try {
+    if ($e -eq $null -or $e.Current.IsPassword) { return '' }
+    try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if ($vp -ne $null) { return [string]$vp.Current.Value } } catch {}
+    try { $tp = $e.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern); if ($tp -ne $null) { return ([string]$tp.DocumentRange.GetText(-1)).TrimEnd("\`r", "\`n") } } catch {}
+  } catch {}
+  return ''
+}
+function Say($kind, $e) {
+  $v = FieldText $e; if ($v.Length -gt 500) { $v = $v.Substring(0, 500) }
+  [Console]::Out.WriteLine($kind + '|' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($v))); [Console]::Out.Flush()
+}
 $last = $null; $lastClick = ''; $pend = $null
 while ($true) {
   Start-Sleep -Milliseconds 120
@@ -1328,22 +1343,22 @@ while ($true) {
     }
   } catch {}
   if ($pend -ne $null) {
-    $achou = $false
+    $campo = $null
     try {
       $pt = New-Object System.Windows.Point($pend.x, $pend.y)
       # o que está embaixo da setinha, subindo pelos pais (no navegador o clique cai num pedaço dentro da caixa)
       $e = [System.Windows.Automation.AutomationElement]::FromPoint($pt)
       $w = [System.Windows.Automation.TreeWalker]::RawViewWalker
-      for ($i = 0; $i -lt 7 -and $e -ne $null -and -not $achou; $i++) {
-        if (IsText $e) { $achou = $true } else { $e = $w.GetParent($e) }
+      for ($i = 0; $i -lt 7 -and $e -ne $null -and $campo -eq $null; $i++) {
+        if (IsText $e) { $campo = $e } else { $e = $w.GetParent($e) }
       }
-      if (-not $achou) {
+      if ($campo -eq $null) {
         # a setinha própria do StarkOS fica por cima do campo: vale o campo que ficou selecionado pelo clique
         $f = [System.Windows.Automation.AutomationElement]::FocusedElement
-        if ((IsText $f) -and $f.Current.BoundingRectangle.Contains($pt)) { $achou = $true }
+        if ((IsText $f) -and $f.Current.BoundingRectangle.Contains($pt)) { $campo = $f }
       }
     } catch {}
-    if ($achou) { [Console]::Out.WriteLine('TEXTCLICK'); [Console]::Out.Flush(); $pend = $null }
+    if ($campo -ne $null) { Say 'TEXTCLICK' $campo; $pend = $null }
     elseif ((Get-Date) -gt $pend.ate) { $pend = $null }
   }
   # reserva: campo selecionado sem clique (ex.: Tab do controle) também abre, uma vez por campo
@@ -1354,7 +1369,7 @@ while ($true) {
     if ($c.ProcessId -eq $starkPid) { continue } # voltar pro mesmo campo depois de fechar o teclado não abre ele de novo
     $isText = IsText $e
     $key = '' + $c.ProcessId + '|' + $c.AutomationId + '|' + $c.Name + '|' + $c.BoundingRectangle
-    if ($isText -and $key -ne $last) { [Console]::Out.WriteLine('TEXTFOCUS'); [Console]::Out.Flush() }
+    if ($isText -and $key -ne $last) { Say 'TEXTFOCUS' $e }
     $last = if ($isText) { $key } else { $null }
   } catch {}
 }
@@ -1367,76 +1382,86 @@ function startTextHelper() {
     try { fs.unlinkSync(path.join(ud(), 'clique.txt')); } catch (e) {} // clique velho não abre o teclado ao ligar
     textHelper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), ud()], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     textHelper.stdout.on('data', d => {
-      const t = String(d);
       const livre = !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) && !(overlay && overlay.isVisible());
-      // clicou num campo de texto com o A (Cursor ligado): abre na hora, mesmo se o campo já estava
-      // selecionado — era isso que falhava ao clicar de novo na barra de pesquisa do Google
-      if (t.includes('TEXTCLICK') && livre && Date.now() - kbdClosedAt > 600) { showKbd({ fromField: true }); return; }
-      // reserva por foco: espera um pouco depois de fechar/enviar pra não reabrir sozinho quando o
-      // foco volta pro campo, mas sem travar por 5 s quem quer escrever de novo em outro campo
-      if (t.includes('TEXTFOCUS') && livre && Date.now() - lastPadTime < 4000 && Date.now() - kbdClosedAt > 1500 && Date.now() - kbdSentAt > 2500) showKbd({ fromField: true });
+      for (const linha of String(d).split(/\r?\n/)) {
+        const m = linha.match(/^(TEXTCLICK|TEXTFOCUS)\|(.*)$/); if (!m) continue;
+        let inicial = ''; try { inicial = Buffer.from(m[2], 'base64').toString('utf8'); } catch (e) {}
+        // clicou num campo de texto com o A (Cursor ligado): abre na hora, mesmo se o campo já estava
+        // selecionado — era isso que falhava ao clicar de novo na barra de pesquisa do Google.
+        // O texto que já estava no campo vai junto, pra abrir selecionado (apagar ou escrever por cima).
+        if (m[1] === 'TEXTCLICK' && livre && Date.now() - kbdClosedAt > 600) { showKbd({ fromField: true, initialText: inicial }); return; }
+        // reserva por foco: espera um pouco depois de fechar/enviar pra não reabrir sozinho quando o
+        // foco volta pro campo, mas sem travar por 5 s quem quer escrever de novo em outro campo
+        if (m[1] === 'TEXTFOCUS' && livre && Date.now() - lastPadTime < 4000 && Date.now() - kbdClosedAt > 1500 && Date.now() - kbdSentAt > 2500) { showKbd({ fromField: true, initialText: inicial }); return; }
+      }
     });
     textHelper.on('exit', () => { textHelper = null; });
   } catch (e) { log('ajudante de texto: ' + e); }
 }
 
-// ---------- teclado na tela (escreve no jogo ou app que está na frente) ----------
-let kbdWin = null, kbdFromField = false; // o teclado abriu clicando no campo de texto (a setinha ficou em cima dele)
-// Enquanto o teclado está aberto ele fica com a "atenção" do Windows, então o jogo não recebe os botões.
-// Ao enviar, o StarkOS volta pro jogo/app e escreve a mensagem toda de uma vez.
+// ---------- teclado na tela (digitação AO VIVO no jogo ou app que está na frente) ----------
+let kbdWin = null, kbdLive = false, kbdBuffer = '', kbdTouched = false;
+// Igual ao Xbox: o teclado abre por cima, mas o foco do Windows fica no app/jogo/campo e cada
+// letra aparece na hora onde a pessoa está escrevendo (nada de juntar tudo e colar no envio —
+// era assim que o texto se perdia no chat do Roblox). O controle navega no teclado pelos eventos
+// PAD do ajudante (kbd|on: sem virar mouse e sem puxar a janela do teclado pra frente).
+// Abrindo pelo clique num campo que já tem texto, o texto vem junto e abre SELECIONADO (azul,
+// igual ao Edge do Xbox): X apaga tudo, a primeira letra escreve por cima, apagar limpa a seleção
+// e B fecha sem apagar nada se nada foi mexido. Sem app/jogo na frente (tela inicial), não há onde
+// digitar: avisa e guarda o texto só na tela do teclado.
 function showKbd(opts) {
-  kbdFromField = !!(opts && opts.fromField);
+  const fromField = !!(opts && opts.fromField);
+  const inicial = String((opts && opts.initialText) || '');
   const { screen } = require('electron');
   const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.46);
   if (!kbdWin || kbdWin.isDestroyed()) {
-    kbdWin = new BrowserWindow({ x: b.x, y: b.y + b.height - h, width: b.width, height: h, show: false, frame: false, transparent: true, resizable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+    kbdWin = new BrowserWindow({ x: b.x, y: b.y + b.height - h, width: b.width, height: h, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
     kbdWin.setAlwaysOnTop(true, 'screen-saver');
+    kbdWin.setIgnoreMouseEvents(true); // clique atravessa: quem recebe é o app/jogo atrás do teclado
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
+  const g = gameInfo();
+  kbdLive = !!(g.web || g.game || fromField); kbdBuffer = inicial; kbdTouched = false;
   estrelas.event('kbd');
-  sendCmd('kbdprev');
+  sendCmd('kbdprev'); // guarda a janela de antes (abrindo pelo menu, quem está na frente é o StarkOS)
   sendCmd('killosk'); // se o teclado gigante do Windows abriu sozinho, fecha: quem escreve é este aqui
+  sendCmd('kbd|on'); // controle navega no teclado, sem virar mouse
   const go = () => {
-    kbdWin.webContents.send('kbd-open'); kbdWin.show(); kbdWin.focus(); sendCmd('overlay|on'); updateCursorWin();
-    try { sendCmd('fronthwnd|' + kbdWin.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
+    kbdWin.webContents.send('kbd-open', { text: inicial, selected: !!inicial });
+    kbdWin.showInactive(); // nunca rouba o foco do campo/jogo: é lá que as letras têm que cair
+    updateCursorWin(); // teclado aberto: some a setinha própria
+    if (!kbdLive) { notice('Teclado aberto', 'Abra um app ou jogo para escrever nele'); return; }
+    const jogoChat = /roblox|minecraft/i.test(String(g.title || '') + ' ' + String(g.name || ''));
+    if (g.web && appWin && !appWin.isDestroyed()) { if (!fromField) { appWin.show(); appWin.focus(); } } // veio do clique: o campo já está focado, não mexe
+    else if (g.game && !g.web && jogoChat) sendCmd('chatopen'); // jogo: foco de volta e chat aberto/focado antes da primeira letra (Roblox/Minecraft)
+    else if (!fromField) sendCmd('kbdfocus'); // app comum pelo menu/Y: foco de volta pra janela de antes (veio do clique: já está focado)
+    // texto que já estava no campo abre selecionado nele também (azul), igual ao Edge do Xbox —
+    // só se ele ainda não mexeu em nada, senão selecionaria a primeira letra que ele acabou de escrever
+    if (inicial && fromField) setTimeout(() => { if (!kbdTouched && kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) sendCmd('key|all'); }, 350);
   };
   if (kbdWin.webContents.isLoading()) kbdWin.webContents.once('did-finish-load', go); else go();
 }
-function hideKbd(text, enter) {
+function hideKbd(enter) {
   kbdClosedAt = Date.now();
-  if (text || enter) kbdSentAt = Date.now(); // o foco voltando pro campo não pode reabrir o teclado sozinho
-  const fromField = kbdFromField; kbdFromField = false;
+  if (enter) {
+    kbdSentAt = Date.now(); // o foco voltando pro campo não pode reabrir o teclado sozinho
+    if (kbdLive) sendCmd('key|enter'); // enviar = Enter na hora, no campo/chat que já está focado
+  }
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
-  sendCmd('overlay|off');
+  sendCmd('kbd|off');
   updateCursorWin(); // teclado fechou: a setinha própria volta se o Cursor continua ligado
   const g = gameInfo();
-  const inGame = g.game && !g.web;
-  const roblox = /roblox/i.test(String(g.title || '') + ' ' + String(g.name || ''));
-  // nos jogos o texto vai colado de uma vez (Ctrl+V): letra por letra alguns jogos perdiam tudo (ex.: chat do Roblox)
-  let oldClip = null;
-  if (text && inGame) { try { oldClip = require('electron').clipboard.readText(); require('electron').clipboard.writeText(String(text)); } catch (e) {} }
-  if (inGame && roblox && (text || enter)) {
-    // sequência inteira no ajudante: foco no jogo, foca a caixa do chat (clique se a setinha ficou
-    // sobre ela, senão barra), cola e Enter — abrir pelo menu e enviar não chegava no chat antes
-    sendCmd('robloxsend|' + (text ? '1' : '0'));
-    if (oldClip != null) setTimeout(() => { try { require('electron').clipboard.writeText(oldClip); } catch (e) {} }, 4500);
-    return;
-  }
-  if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('kbdback'); // volta pra janela de antes (jogo, navegador ou app)
-  // jogos demoram para voltar e "esquecem" o campo de texto: espera o foco voltar e clica de novo nele
-  // (a setinha do Cursor ficou em cima dele)
-  if (text && inGame && (fromField || gameMouse)) setTimeout(() => sendCmd('click|here'), 1000);
-  if (text || enter) setTimeout(() => {
-    setTimeout(() => {
-      if (text) sendCmd(inGame ? 'key|paste' : 'type|' + Buffer.from(String(text), 'utf8').toString('base64'));
-      if (enter) setTimeout(() => sendCmd('key|enter'), 450);
-      if (oldClip != null) setTimeout(() => { try { require('electron').clipboard.writeText(oldClip); } catch (e) {} }, 2500);
-    }, inGame ? 700 : 350);
-  }, inGame ? 1200 : 700); // espera o foco voltar pro jogo/app antes de colar e apertar Enter
+  if (g.web && appWin && !appWin.isDestroyed()) { /* o foco já estava no app o tempo todo */ }
+  else sendCmd('kbdback'); // garante o foco de volta no jogo/app (e esquece a janela guardada)
+  kbdLive = false; kbdBuffer = '';
 }
-ipcMain.handle('kbd:send', (e, t) => hideKbd(t, true));
-ipcMain.handle('kbd:type', (e, t) => sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')));
-ipcMain.handle('kbd:key', (e, k) => sendCmd('key|' + k));
+ipcMain.handle('kbd:send', () => hideKbd(true));
+ipcMain.handle('kbd:type', (e, t) => { kbdTouched = true; if (kbdLive) sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')); else kbdBuffer += String(t); });
+ipcMain.handle('kbd:key', (e, k) => {
+  kbdTouched = true;
+  if (kbdLive) { sendCmd('key|' + k); return; }
+  if (k === 'back') kbdBuffer = kbdBuffer.slice(0, -1); else if (k === 'all') kbdBuffer = '';
+});
 ipcMain.handle('kbd:close', () => hideKbd());
 ipcMain.handle('kbd:open', () => showKbd());
 
