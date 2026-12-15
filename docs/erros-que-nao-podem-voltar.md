@@ -6,9 +6,10 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 - O Cursor tem que aparecer (a setinha visível) em QUALQUER app ou jogo quando estiver ligado — inclusive depois de voltar do menu do meio.
 - O Cursor NÃO pode desligar sozinho quando o app troca de janela (tela de carregamento, launcher → jogo, splash). Só desliga sozinho se o jogador voltou pra tela inicial sem nada aberto.
 - O Cursor NÃO pode ficar ligado "escondido": o que o menu mostra (Ligado/Desligado) tem que ser o que o ajudante está fazendo.
-- Com o Cursor desligado e o controle sem virar mouse, a setinha não aparece sozinha (ex.: dentro do jogo). Nos apps em que o controle vira mouse (ex.: Twitch), a setinha aparece sempre.
+- O Cursor SÓ liga quando o jogador liga no menu do botão do meio. Entrar num app de stream (Twitch, Kick...), navegador, Steam ou app nativo NÃO liga o cursor sozinho: o menu mostrava Desligado e a setinha aparecia mesmo assim (1.35.3). Desligado no menu = sem setinha e o controle não vira mouse em lugar nenhum; ligado = setinha visível e clicando.
 - O Cursor funciona mesmo com o mouse físico desconectado do PC, em qualquer app ou jogo (inclusive apps web como a Twitch): quem desenha a setinha é o próprio StarkOS (janelinha transparente que segue o cursor, clique atravessa, nunca rouba o foco), porque a setinha do Windows some sem mouse e o receptor sem fio continua "presente" mesmo com o mouse desligado. Ela some com o menu do meio ou o teclado abertos e volta ao fechar.
-- Analógico esquerdo move a setinha, analógico direito rola pra cima, pra baixo e pros lados (Xbox e PlayStation), A clica e B volta.
+- Analógico esquerdo move a setinha, analógico direito rola pra cima, pra baixo e pros lados (Xbox e PlayStation), A clica e B volta. Y abre o teclado do StarkOS e LB/RB trocam de aba — tudo só com o Cursor ligado.
+- Tela de permissão do Windows (UAC, Sim/Não ao instalar programa/jogo): tem que dar pra clicar com o Cursor ligado. Na área de trabalho segura nenhuma janela do StarkOS aparece e o clique do controle não chega, então o prompt aparece na área normal, sem escurecer a tela (`PromptOnSecureDesktop=0`, escrito pelo ajudante administrador; só esse valor — o UAC continua ligado e perguntando, `EnableLUA` não é tocado). A janela de permissão (consent) nunca vira "jogo", nunca vai pra tela cheia e o menu do meio não é puxado por cima dela. Direcional + Menu (Enter) também funcionam nela. Se não der pra escrever o valor (ajudante sem administrador), o StarkOS registra o problema sem quebrar.
 - Jogos com anti-cheat: o StarkOS não lê a memória do jogo, não tira foto da janela, não muda prioridade; o Cursor só funciona se o jogador ligar de propósito.
 
 ## Menu do botão do meio / tela inicial
@@ -29,10 +30,12 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 ## Teclado virtual
 - Nunca o teclado gigante do Windows: menu do meio, botão Y, clique em campo de texto e clique no chat do Roblox abrem sempre o teclado do StarkOS. O teclado de toque do Windows não abre sozinho (auto-invoke desligado) e, se abrir, é fechado ao abrir o do StarkOS.
 - O texto tem que chegar no jogo (nos jogos vai colado de uma vez) e no chat do Roblox.
-- Clicar num campo de texto abre o teclado na hora: nos apps pelo campo do Windows e no chat do Roblox pelo clique com o A no canto do chat (o jogo desenha o próprio chat).
+- Clicar num campo de texto com o A (Cursor ligado) abre o teclado na hora pelo CLIQUE (o ajudante de texto olha o que está embaixo da setinha), não só pela mudança de foco: campo já selecionado (clicar de novo na barra de pesquisa do Google) também abre. A mudança de foco continua como reserva, sem travar 5 s e sem reabrir sozinho quando o foco volta depois de enviar.
+- No chat do Roblox o clique vale na parte de cima do lado esquerdo, incluindo o botãozinho na barrinha do topo (a região antiga excluía o topo e o teclado não abria).
 - O aviso de "controle em uso" se repete enquanto o jogador mexe no controle (se avisar só na primeira mexida, o teclado para de abrir sozinho).
 - Abrindo o teclado pelo menu do meio, ao enviar o foco volta pro jogo/app antes de colar o texto e apertar Enter (quem estava na frente era o StarkOS: sem isso o texto ia pro nada).
 - Veio do clique no campo: ao enviar, clica de novo no campo antes de colar e não aperta a tecla de abrir o chat de novo.
+- Enviar pro Roblox (pelo menu ou pelo clique) é uma sequência só no ajudante: foco de volta no jogo, foca a caixa do chat clicando nela se a setinha ficou sobre ela (abaixo da barrinha do topo) ou abrindo com a barra se não ficou, cola o texto e aperta Enter. Abrir pelo menu, digitar e enviar tem que cair no chat.
 - Abrir o chat do Roblox pela tecla digita a barra pelo layout do teclado (no ABNT2 a tecla física antiga não é a barra).
 
 ## Testes automáticos
