@@ -97,6 +97,7 @@ public static class StarkHelper {
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
   [DllImport("user32.dll", EntryPoint="SystemParametersInfo")] static extern bool SPIRect(uint a, uint b, ref RECT c, uint d);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
@@ -316,6 +317,7 @@ public static class StarkHelper {
     Thread.Sleep(8);
   }
   static void TypeText(string t) { foreach (char ch in t) TypeChar(ch); }
+  static void TypeTextSlow(string t) { foreach (char ch in t) { TypeChar(ch); Thread.Sleep(35); } } // devagar: o jogo registra cada letra do chat
   static void WaitType() { while (DateTime.UtcNow.Ticks < System.Threading.Interlocked.Read(ref typeWaitUntil)) Thread.Sleep(40); } // segura a letra até o chat estar pronto
   // fecha também os programas que ficam escondidos perto do relógio
   static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk", "minecraftlauncher", "xboxpcapp", "xboxpcappft", "gamingservicesui", "robloxplayerbeta", "hoyoplay", "riotclientux", "eaclient", "origin", "skype", "slack" };
@@ -556,11 +558,14 @@ public static class StarkHelper {
     try { uint fpid; if (uint.TryParse(File.ReadAllText(Path.Combine(dir, "pausado.txt")).Trim(), out fpid) && fpid != 0) { IntPtr fh = OpenProcess(0x0800, false, fpid); if (fh != IntPtr.Zero) { NtResumeProcess(fh); CloseHandle(fh); } File.Delete(Path.Combine(dir, "pausado.txt")); } } catch {} // ajudante reiniciou com jogo pausado pelo teclado: despausa na hora, jogo nunca fica pausado pra sempre
     string modeF = Path.Combine(dir, "modo.txt"), hbF = Path.Combine(dir, "vivo.txt");
     IntPtr game = IntPtr.Zero; uint gamePid = 0; bool guideDown = false; int xi = 2; long tick = 0;
-    // Jogo em tela cheia exclusiva/anti-cheat que não deixa o menu do meio ficar na frente
-    // (ex.: Marvel Rivals): em vez de brigar pelo primeiro plano, o StarkOS minimiza a janela
-    // dele, mostra o menu/teclado e restaura a MESMA janela ao voltar. Guardado em arquivo
-    // para o jogo não ficar minimizado para sempre se o ajudante reiniciar no meio.
+    // Modelo console (1.35.9): abrir o menu do meio OU o teclado sobre um jogo nativo MINIMIZA
+    // o jogo na hora, sempre — sem brigar pelo primeiro plano e sem esperar. Antes o menu ficava
+    // por cima do jogo "normal" e o jogo lia o controle direto (XInput): navegar no menu/teclado
+    // mexia no personagem atrás. Minimizado, o jogo não recebe nada; menu/teclado aparecem sobre
+    // a tela do StarkOS e a MESMA janela é restaurada ao voltar (resume/gamerestore). Guardado em
+    // arquivo para o jogo não ficar minimizado para sempre se o ajudante reiniciar no meio.
     IntPtr minGame = IntPtr.Zero; uint minGamePid = 0; string minF = Path.Combine(dir, "minimizado.txt");
+    int minCurX = 0, minCurY = 0; bool minCurSet = false; // onde a setinha estava ao minimizar (clicar de volta no campo ao enviar)
     try {
       string[] mp = File.ReadAllText(minF).Trim().Split(','); long mh; uint mpid;
       if (mp.Length == 2 && long.TryParse(mp[0], out mh) && uint.TryParse(mp[1], out mpid) && mh != 0 && IsWindow(new IntPtr(mh))) {
@@ -571,6 +576,20 @@ public static class StarkHelper {
     } catch {}
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
+    // minimiza o jogo nativo na hora (menu/teclado abrindo por cima dele); idempotente e só jogo
+    Func<IntPtr, uint, bool> minimizeGame = (hw, hp) => {
+      try {
+        if (hw == IntPtr.Zero || hp == 0 || hp == (uint)pid || minGame != IntPtr.Zero || !IsWindow(hw) || IsIconic(hw)) return false;
+        string kindM; bool isGameM = (pidKind.TryGetValue(hp, out kindM) && kindM == "game") || IsGameProc(hp, Cls(hw)) || PName(hp).Contains("roblox") || PName(hp).Contains("minecraft");
+        if (!isGameM) return false;
+        PT cpM; if (GetCursorPos(out cpM)) { minCurX = cpM.x; minCurY = cpM.y; minCurSet = true; }
+        minGame = hw; minGamePid = hp; game = hw; gamePid = hp;
+        try { File.WriteAllText(minF, hw.ToInt64() + "," + hp); } catch {}
+        ShowWindowAsync(hw, 6); // SW_MINIMIZE imediato: o jogo para de receber o controle na hora
+        Out("GAMEMIN|" + PName(hp));
+        return true;
+      } catch { return false; }
+    };
     bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
@@ -752,6 +771,7 @@ public static class StarkHelper {
             else if (cmd == "prio|on") { perfOn = true; Prio(gamePid, true); }
             else if (cmd == "prio|off") { perfOn = false; Prio(gamePid, false); }
             else if (cmd.StartsWith("launch|")) { homeWantUntil = DateTime.MinValue; pend = cmd.Substring(7); pendUntil = DateTime.UtcNow.AddSeconds(150); }
+            else if (cmd == "gamemin") { if (game != IntPtr.Zero && IsWindow(game)) minimizeGame(game, gamePid); } // menu/teclado sobre jogo: minimiza já (o botão do meio já minimizou; isto é a garantia)
             else if (cmd == "gamerestore" || cmd.StartsWith("gamerestore-type|")) {
               // voltar pro jogo que foi minimizado pro menu aparecer. Com texto (teclado aberto com o
               // jogo minimizado, ex.: nome de usuário): restaura, foca, clica onde a setinha estava
@@ -767,27 +787,29 @@ public static class StarkHelper {
                 if (textoR != null) {
                   uint pidR = gamePid; string pnR = PName(pidR), ttR = Title(alvoR).ToLower();
                   bool robloxR = pnR.Contains("roblox"), mineR = pnR.Contains("minecraft") || ttR.Contains("minecraft");
-                  System.Threading.Interlocked.Exchange(ref typeWaitUntil, DateTime.UtcNow.Ticks + 30000000); // nenhuma letra sai antes do chat estar pronto
+                  System.Threading.Interlocked.Exchange(ref typeWaitUntil, DateTime.UtcNow.Ticks + 45000000); // nenhuma letra sai antes do chat estar pronto
                   ThreadPool.QueueUserWorkItem(_ => {
                     try {
-                      Thread.Sleep(800); // o jogo demora pra voltar (minimizado/pausado) e focar o campo de novo
+                      Thread.Sleep(1400); // o jogo demora pra voltar de minimizado e aceitar foco/tecla
                       if (!IsWindow(alvoR)) return; // fechou enquanto estava minimizado: não trava
-                      Front(alvoR); Thread.Sleep(350);
-                      if (mineR) { SendScan(0x14, false, false); Thread.Sleep(20); SendScan(0x14, true, false); Thread.Sleep(450); } // T abre o chat do Minecraft
+                      Front(alvoR); Thread.Sleep(450);
+                      if (mineR) { SendScan(0x14, false, false); Thread.Sleep(20); SendScan(0x14, true, false); Thread.Sleep(600); } // T abre o chat do Minecraft
                       else if (robloxR) {
-                        bool clicouR = false; PT cpR; RECT grR;
-                        if (GetWindowRect(alvoR, out grR) && GetCursorPos(out cpR)) {
-                          int gwWR = grR.r - grR.l, gwHR = grR.b - grR.t, relXR = cpR.x - grR.l, relYR = cpR.y - grR.t;
-                          // setinha sobre a barra do chat: clica nela pra focar a caixa
-                          if (relXR >= gwWR * 5 / 100 && relXR < gwWR * 70 / 100 && relYR >= gwHR * 28 / 100 && relYR < gwHR * 45 / 100) {
-                            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
-                            clicouR = true; Thread.Sleep(450);
-                          }
+                        // foco determinístico, sem depender de onde a setinha estava: clica no CENTRO
+                        // da barra larga do chat (x=42%, y=37% da janela, pelo vídeo do João) e depois
+                        // garante com a barra: se o clique focou, a barra entra e sai com o apagar; se
+                        // o chat estava fechado, a barra abre ele.
+                        RECT grR;
+                        if (GetWindowRect(alvoR, out grR)) {
+                          SetCursorPos(grR.l + (grR.r - grR.l) * 42 / 100, grR.t + (grR.b - grR.t) * 37 / 100); Thread.Sleep(120);
+                          mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(50); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                          Thread.Sleep(600);
                         }
-                        if (!clicouR) { TypeChar('/'); Thread.Sleep(500); SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(250); } // abre o chat com a barra (layout ABNT2)
+                        TypeChar('/'); Thread.Sleep(450);
+                        SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(300); // apaga a barra que entrou no campo
                       }
-                      else if (gameMouse) { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(300); } // campo onde a setinha estava (ex.: nome de usuário)
-                      WaitType(); TypeText(textoR); Thread.Sleep(150);
+                      else if (gameMouse && minCurSet) { SetCursorPos(minCurX, minCurY); Thread.Sleep(120); mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(50); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(400); } // campo onde a setinha estava antes de minimizar (ex.: nome de usuário)
+                      WaitType(); TypeTextSlow(textoR); Thread.Sleep(250);
                       SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); // Enter = enviar
                     } catch {}
                   });
@@ -825,24 +847,16 @@ public static class StarkHelper {
           if (tick % 8 == 0) {
             IntPtr fg = GetForegroundWindow(); uint fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
             mine = fp == (uint)pid;
-            // o menu do botão do meio (ou a tela inicial que acabou de ser pedida) TEM que ficar na frente:
-            // se o jogo continuar na frente, o controle mexe nele por trás. Puxa de volta; se o jogo
-            // não deixar de jeito nenhum (tela cheia exclusiva/anti-cheat, ex.: Marvel Rivals), em vez
-            // de brigar pelo primeiro plano e assustar com aviso de problema, MINIMIZA a janela do
-            // jogo, mostra o menu normalmente e restaura a mesma janela ao voltar (resume/gamerestore).
-            // Jogo normal, que deixa o menu ficar por cima, nunca é minimizado.
+            // menu/teclado abertos sobre jogo: o jogo já foi minimizado na abertura (botão do meio,
+            // Y, clique no chat ou comando gamemin). Se ele voltar pra frente mesmo assim, minimiza
+            // de novo na hora — nada de brigar pelo primeiro plano por 1,5 s com o controle vazando
+            // pro jogo atrás do menu (era o erro da 1.35.8). App/navegador: só puxa o menu pra frente.
             if (!mine && fg != IntPtr.Zero && Cls(fg) != "#32770" && PName(fp) != "consent") { // tela de permissão do Windows: não puxa o menu por cima dela
-              IntPtr wantH = (overlayMode && !kbdMode) ? ovHwnd : (DateTime.UtcNow < homeWantUntil ? me : IntPtr.Zero); // teclado aberto: quem fica na frente é o app/jogo, não a janela do teclado
-              if (wantH != IntPtr.Zero && IsWindow(wantH) && (DateTime.UtcNow - lastFrontTry).TotalMilliseconds > 300) {
-                lastFrontTry = DateTime.UtcNow; frontTries++;
-                bool fgJogo = game != IntPtr.Zero && (fg == game || (gamePid != 0 && fp == gamePid));
-                if (fgJogo && frontTries >= 5 && minGame == IntPtr.Zero && IsWindowVisible(fg) && !IsIconic(fg)) {
-                  minGame = fg; minGamePid = fp; game = fg; gamePid = fp;
-                  try { File.WriteAllText(minF, fg.ToInt64() + "," + fp); } catch {}
-                  ShowWindowAsync(fg, 6); // SW_MINIMIZE: só quando o menu não conseguiu ficar na frente
-                  Out("GAMEMIN|" + PName(fp));
-                  frontTries = 0; Front(wantH);
-                } else {
+              if (overlayMode && minimizeGame(fg, fp)) { frontTries = 0; if (ovHwnd != IntPtr.Zero && IsWindow(ovHwnd)) Front(ovHwnd); }
+              else {
+                IntPtr wantH = (overlayMode && !kbdMode) ? ovHwnd : (DateTime.UtcNow < homeWantUntil ? me : IntPtr.Zero); // teclado ao vivo em app: quem fica na frente é o app
+                if (wantH != IntPtr.Zero && IsWindow(wantH) && (DateTime.UtcNow - lastFrontTry).TotalMilliseconds > 300) {
+                  lastFrontTry = DateTime.UtcNow; frontTries++;
                   Front(wantH);
                   if (frontTries == 12) Out("FGFAIL|" + PName(fp)); // uma vez só, e só se nem minimizando resolveu
                 }
@@ -906,7 +920,12 @@ public static class StarkHelper {
 
           // botão do meio (Xbox / PS)
           bool guide = (btn & 0x0400) != 0 || ((btn & 0x30) == 0x30);
-          if (guide && !guideDown) { Out(mine ? "GUIDE" : "COMBO"); guideSince = DateTime.UtcNow.Ticks; emergDone = false; }
+          if (guide && !guideDown) {
+            // abrindo o menu sobre um jogo: minimiza ele JÁ, antes do menu aparecer, pra nenhum
+            // botão vazar pro jogo atrás (modelo console). Menu já aberto: é fechar/voltar, não minimiza.
+            if (!overlayMode) { IntPtr fgG = GetForegroundWindow(); uint fpG = 0; if (fgG != IntPtr.Zero) GetWindowThreadProcessId(fgG, out fpG); if (fpG != 0 && fpG != (uint)pid) minimizeGame(fgG, fpG); }
+            Out(mine ? "GUIDE" : "COMBO"); guideSince = DateTime.UtcNow.Ticks; emergDone = false;
+          }
           // botão de emergência: segurar o botão do meio por 10 segundos reinicia o StarkOS
           if (guide && guideDown && !emergDone && DateTime.UtcNow.Ticks - guideSince > 100000000) {
             emergDone = true; Unfreeze(); Out("EMERG");
@@ -999,16 +1018,24 @@ public static class StarkHelper {
                   try { File.WriteAllText(Path.Combine(dir, "clique.txt"), cp2.x + "," + cp2.y + "," + nowT); } catch {}
                   // clicou no chat do Roblox: o jogo desenha o próprio chat, então o StarkOS não percebe
                   // pelo campo de texto do Windows. Duas zonas: o botão do chat no topo-esquerdo e a
-                  // barra larga do chat no meio-esquerda da tela (a região antiga não cobria a barra).
+                  // barra larga do chat (x 15-75%, y 30-45%, pelo vídeo do João).
                   IntPtr fgW = GetForegroundWindow(); uint fgP = 0; if (fgW != IntPtr.Zero) GetWindowThreadProcessId(fgW, out fgP);
                   bool robloxFg = fgP != 0 && PName(fgP).Contains("roblox");
-                  if (!mine && (robloxFg || (gamePid != 0 && PName(gamePid).Contains("roblox")))) {
-                    IntPtr gw = robloxFg ? fgW : game; RECT gr;
-                    if (gw != IntPtr.Zero && IsWindow(gw) && GetWindowRect(gw, out gr)) {
-                      int gwW = gr.r - gr.l, gwH = gr.b - gr.t, relX = cp2.x - gr.l, relY = cp2.y - gr.t;
-                      bool zonaBotao = relX >= 0 && relX < gwW * 20 / 100 && relY >= 0 && relY < gwH * 15 / 100;
-                      bool zonaBarra = relX >= gwW * 5 / 100 && relX < gwW * 70 / 100 && relY >= gwH * 28 / 100 && relY < gwH * 45 / 100;
-                      if (zonaBotao || zonaBarra) Out("TEXTCLICK");
+                  // diagnóstico de clique em jogo (processo, posição relativa, zona): se o teclado
+                  // não abrir pelo clique, o registro mostra exatamente onde o clique caiu
+                  if (!mine && fgW != IntPtr.Zero && fgP != 0 && fgP != (uint)pid) {
+                    string kindC; bool jogoC = (pidKind.TryGetValue(fgP, out kindC) && kindC == "game") || IsGameProc(fgP, Cls(fgW)) || robloxFg || PName(fgP).Contains("minecraft");
+                    RECT grC;
+                    if (jogoC && GetWindowRect(fgW, out grC) && grC.r > grC.l && grC.b > grC.t) {
+                      int relXC = (cp2.x - grC.l) * 100 / (grC.r - grC.l), relYC = (cp2.y - grC.t) * 100 / (grC.b - grC.t);
+                      string zonaC = "nenhuma";
+                      if (robloxFg) {
+                        bool zonaBotao = relXC >= 0 && relXC < 25 && relYC >= 0 && relYC < 18;
+                        bool zonaBarra = relXC >= 15 && relXC < 75 && relYC >= 30 && relYC < 45;
+                        zonaC = zonaBotao ? "botao-chat" : zonaBarra ? "barra-chat" : "nenhuma";
+                        Out("CLICKLOG|" + PName(fgP) + "|" + relXC + "|" + relYC + "|" + zonaC);
+                        if (zonaBotao || zonaBarra) { minimizeGame(fgW, fgP); Out("TEXTCLICK"); } // jogo minimiza já: teclado coleta sem o controle vazar
+                      } else Out("CLICKLOG|" + PName(fgP) + "|" + relXC + "|" + relYC + "|" + zonaC);
                     }
                   }
                 }
@@ -1017,7 +1044,7 @@ public static class StarkHelper {
             if ((released & 0x1000) != 0) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
             if ((pressed & 0x4000) != 0) { mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); }
             if ((pressed & 0x2000) != 0) Combo(0x12, 0x25);           // B = voltar
-            if ((pressed & 0x8000) != 0) Out("KBD");                 // Y = teclado do StarkOS (nunca o teclado gigante do Windows)
+            if ((pressed & 0x8000) != 0) { IntPtr fgY = GetForegroundWindow(); uint fpY = 0; if (fgY != IntPtr.Zero) GetWindowThreadProcessId(fgY, out fpY); if (fpY != 0 && fpY != (uint)pid) minimizeGame(fgY, fpY); Out("KBD"); } // Y = teclado do StarkOS (nunca o gigante do Windows); em jogo minimiza já
             if ((pressed & 0x0100) != 0) Combo(0x11, 0x10, 0x09);     // LB = aba anterior
             if ((pressed & 0x0200) != 0) Combo(0x11, 0x09);           // RB = próxima aba
             if ((pressed & 0x0001) != 0) Combo(0x26); if ((pressed & 0x0002) != 0) Combo(0x28);
@@ -1276,14 +1303,14 @@ function onHelper(line) {
   if (!line) return;
   helperSeen = Date.now();
   if (line === 'VIVO') return;
-  if (line.startsWith('FGFAIL|')) { problem('Aviso do StarkOS: o menu não conseguiu ficar na frente do jogo (' + line.slice(7) + ')', 'Isso é o StarkOS avisando, não é punição nem proibição do jogo. O controle pode ter mexido no jogo por trás do menu.'); return; }
+  if (line.startsWith('FGFAIL|')) { log('menu não conseguiu ficar na frente de ' + line.slice(7) + ' mesmo minimizando (sem aviso de problema: abertura normal não gera relatório)'); return; }
   if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Aviso do StarkOS, não é punição do jogo. Se a setinha não aparecer, coloque o jogo em janela sem bordas nas configurações de vídeo do jogo. Use o Cursor só para clicar no que precisa e desligue no menu do botão do meio.'); return; }
-  if (line.startsWith('GAMEMIN|')) { // jogo minimizado pro menu aparecer (tela cheia exclusiva/anti-cheat)
+  if (line.startsWith('GAMEMIN|')) { // jogo minimizado na hora ao abrir menu/teclado (modelo console)
     gameMinimized = true;
-    log('jogo minimizado para o menu do StarkOS aparecer: ' + line.slice(8) + ' (restaura ao voltar)');
-    if (!minNoticeShown) { minNoticeShown = true; notice('Menu do StarkOS aberto', 'Este jogo não deixa o menu ficar por cima, então ele foi minimizado. Ao voltar, ele abre de novo do mesmo jeito. Aviso do StarkOS, não é punição do jogo.'); }
+    log('jogo minimizado ao abrir menu/teclado: ' + line.slice(8) + ' (restaura ao voltar)');
     return;
   }
+  if (line.startsWith('CLICKLOG|')) { const [, pn, rx, ry, zona] = line.split('|'); log(`clique no jogo: ${pn} em x=${rx}% y=${ry}% zona=${zona}`); return; }
   if (line === 'GAMERESTORE') { gameMinimized = false; log('jogo restaurado da minimização'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
   if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
@@ -1340,13 +1367,12 @@ function onHelper(line) {
     if (pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
     else if (helperGame && helperGame.pid === pid) id = helperGame.id;
     // (o Cursor continua ligado quando o launcher passa para o jogo; ele só desliga quando o jogo fecha)
-    if (!helperGame || helperGame.pid !== pid) minNoticeShown = false; // jogo novo: pode avisar uma vez da minimização
     helperGame = { pid, hwnd, kind, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
     sendRunning();
   }
   else if (line === 'NOGAME') {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); // jogo fechou com o teclado aberto: fecha e despausa
-    helperGame = null; gameMinimized = false; minNoticeShown = false; sendRunning(); sendCmd('gamemute|off');
+    helperGame = null; gameMinimized = false; sendRunning(); sendCmd('gamemute|off');
     // o Cursor só desliga sozinho se o jogador voltou mesmo pra tela inicial sem nada aberto
     // (antes desligava quando um app trocava de janela — tela de carregamento, launcher — e a setinha sumia)
     setTimeout(() => { if (gameMouse && !helperGame && !(appWin && !appWin.isDestroyed()) && win && win.isFocused()) { cursorOff(); notice('Cursor desligado', 'O app fechou, o controle voltou ao normal'); } }, 4000);
@@ -1519,7 +1545,7 @@ function startTextHelper() {
 
 // ---------- teclado na tela (digitação AO VIVO no jogo ou app que está na frente) ----------
 let kbdWin = null, kbdLive = false, kbdBuffer = '', kbdTouched = false;
-let gameMinimized = false, minNoticeShown = false, kbdCollect = false, kbdFromGame = false;
+let gameMinimized = false, kbdCollect = false, kbdFromGame = false;
 // Igual ao Xbox: o teclado abre por cima, mas o foco do Windows fica no app/jogo/campo e cada
 // letra aparece na hora onde a pessoa está escrevendo (nada de juntar tudo e colar no envio —
 // era assim que o texto se perdia no chat do Roblox). O controle navega no teclado pelos eventos
@@ -1553,6 +1579,7 @@ function showKbd(opts) {
   kbdFromGame = !!(opts && opts.fromGame);
   kbdLive = !kbdCollect && !!(g.web || g.game || fromField); kbdBuffer = inicial; kbdTouched = false;
   estrelas.event('kbd');
+  if (kbdCollect) sendCmd('gamemin'); // jogo minimiza já na abertura do teclado (garantia; botão do meio/Y/clique já minimizaram)
   sendCmd('kbdprev'); // guarda a janela de antes (abrindo pelo menu, quem está na frente é o StarkOS)
   sendCmd('killosk'); // se o teclado gigante do Windows abriu sozinho, fecha: quem escreve é este aqui
   sendCmd('kbd|on'); // controle navega no teclado, sem virar mouse
@@ -1581,7 +1608,7 @@ function hideKbd(enter) {
   const collect = kbdCollect, texto = kbdBuffer, fromGame = kbdFromGame;
   if (enter) {
     kbdSentAt = Date.now(); // o foco voltando pro campo não pode reabrir o teclado sozinho
-    if (collect) { sendCmd('gamerestore-type|' + Buffer.from(String(texto), 'utf8').toString('base64')); gameMinimized = false; } // despausa/restaura o jogo, foca o chat, digita o texto coletado e aperta Enter
+    if (collect) { if (String(texto).trim()) sendCmd('gamerestore-type|' + Buffer.from(String(texto), 'utf8').toString('base64')); else sendCmd('gamerestore'); gameMinimized = false; } // restaura o jogo, foca o chat, digita o texto coletado e aperta Enter (vazio: só restaura)
     else if (kbdLive) sendCmd('key|enter'); // enviar = Enter na hora, no campo/chat que já está focado
   }
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
@@ -1801,6 +1828,10 @@ async function showOverlay() {
   if (!overlay) createOverlay();
   ovHideTk++; overlay.setOpacity(1);
   overlayFromGame = !(win && win.isFocused());
+  // menu sobre jogo nativo: minimiza o jogo já, antes de qualquer espera (modelo console;
+  // o botão do meio já minimizou no ajudante, isto é a garantia). App/navegador não minimizam.
+  const gOv = gameInfo();
+  if (overlayFromGame && !gOv.web && (gOv.nativeGame || /roblox|minecraft|marvel rivals/i.test(String(gOv.title || '')))) sendCmd('gamemin');
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
   overlay.webContents.send('overlay-info', await centerInfo(true));
   overlay.show(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
@@ -1883,7 +1914,7 @@ function overlayAction(a) {
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
     if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha
-    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica · B volta · X clique direito · analógico direito rola pra cima, pra baixo e pros lados. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
+    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica (na barra de chat do jogo abre o teclado) · B volta · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
     back(); return;
   }
   if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }

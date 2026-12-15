@@ -21,30 +21,33 @@ const regras = [
     () => (helper.match(/\.MainModule/g) || []).length <= 1],
   ['Anti-cheat: sem foto da janela nem prioridade nos jogos protegidos',
     () => /!IsAC\(swp\)/.test(helper) && /gp != 0 && !IsAC\(gp\)/.test(helper)],
-  ['Menu do botão do meio: nunca pausa (suspende) o jogo — só o teclado em jogo pausa, e só sem anti-cheat',
+  ['Menu do botão do meio: nunca pausa (suspende) o jogo — minimiza; só o teclado em jogo pausa como reserva, e só sem anti-cheat',
     () => { const o = fnBody(main, 'async function showOverlay'); const b = fnBody(main, 'function showKbd');
-      return !/freeze\|on/.test(o) && /if \(!gameMinimized\) sendCmd\('freeze\|on'\)/.test(b)
+      return !/freeze\|on/.test(o) && /sendCmd\('gamemin'\)/.test(o) && /if \(kbdCollect\) sendCmd\('gamemin'\)/.test(b)
         && /HasAntiCheat\(pid\)\) return/.test(helper); }],
   ['Menu do botão do meio: fica na frente do jogo (o controle não mexe no jogo por trás)',
     () => /Out\("FGFAIL\|"/.test(helper) && /\(overlayMode && !kbdMode\) \? ovHwnd/.test(helper) && /if \(overlayMode\) \{/.test(helper) && /Out\("PAD\|a"\)/.test(helper)],
-  ['Menu do botão do meio: jogo que não deixa o menu ficar na frente é MINIMIZADO (só depois de tentar, só o jogo conhecido)',
-    () => /bool fgJogo = game != IntPtr\.Zero && \(fg == game/.test(helper) && /frontTries >= 5 && minGame == IntPtr\.Zero/.test(helper)
-      && /ShowWindowAsync\(fg, 6\); \/\/ SW_MINIMIZE/.test(helper) && /Out\("GAMEMIN\|"/.test(helper) && /minimizado\.txt/.test(helper)],
+  ['Menu/teclado sobre jogo: jogo nativo é MINIMIZADO NA HORA ao abrir (botão do meio, Y, clique no chat, comando gamemin), sem brigar pelo primeiro plano',
+    () => /Func<IntPtr, uint, bool> minimizeGame/.test(helper) && /ShowWindowAsync\(hw, 6\); \/\/ SW_MINIMIZE imediato/.test(helper)
+      && /if \(!overlayMode\) \{ IntPtr fgG = GetForegroundWindow\(\);[\s\S]*?minimizeGame\(fgG, fpG\); \}/.test(helper)
+      && /cmd == "gamemin"\) \{ if \(game != IntPtr\.Zero && IsWindow\(game\)\) minimizeGame\(game, gamePid\); \}/.test(helper)
+      && /minimizeGame\(fgY, fpY\); Out\("KBD"\)/.test(helper) && /minimizeGame\(fgW, fgP\); Out\("TEXTCLICK"\)/.test(helper)
+      && !/frontTries >= 5/.test(helper) && /Out\("GAMEMIN\|"/.test(helper) && /minimizado\.txt/.test(helper)],
   ['Menu do botão do meio: voltar restaura a MESMA janela minimizada (resume e gamerestore); jogo fechado minimizado não trava',
     () => /cmd == "gamerestore"/.test(helper) && (helper.match(/ShowWindowAsync\((alvoR|minGame), 9\)/g) || []).length >= 2
       && /Out\("GAMERESTORE"\)/.test(helper) && /fechou enquanto estava minimizado: não trava/.test(helper)
       && /gameMinimized = false/.test(main)],
-  ['Menu do botão do meio: sem aviso de problema repetido quando minimizar resolve; aviso deixa claro que é do StarkOS',
-    () => /if \(frontTries == 12\) Out\("FGFAIL\|"/.test(helper) && !/frontTries == 6/.test(helper)
-      && /Aviso do StarkOS: o menu não conseguiu ficar na frente/.test(main) && /não é punição nem proibição do jogo/.test(main)
-      && /line\.startsWith\('GAMEMIN\|'\)/.test(main) && /minNoticeShown/.test(main)],
+  ['Menu/teclado/minimizar: nenhuma mensagem de problema nem relatório em abertura normal (FGFAIL e GAMEMIN só no log)',
+    () => /if \(frontTries == 12\) Out\("FGFAIL\|"/.test(helper)
+      && /line\.startsWith\('FGFAIL\|'\)\) \{ log\(/.test(main) && !/problem\('Aviso do StarkOS: o menu/.test(main)
+      && /line\.startsWith\('GAMEMIN\|'\)/.test(main) && !/minNoticeShown/.test(main)],
   ['Teclado virtual: em jogo coleta com o jogo parado (pausado sem anti-cheat/minimizado/sem foco) e ao enviar despausa, foca o chat e digita + Enter',
     () => { const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
       return /kbdCollect = !!\(!g\.web && g\.game && \(gameMinimized \|\| g\.nativeGame/.test(b) && /collect: kbdCollect/.test(b)
         && /kbdWin\.setFocusable\(true\); kbdWin\.show\(\); kbdWin\.focus\(\)/.test(b) && /sendCmd\('freeze\|on'\)/.test(b)
         && /gamerestore-type\|/.test(h) && /cmd\.StartsWith\("gamerestore-type\|"\)/.test(helper)
         && /bool robloxR = pnR\.Contains\("roblox"\)/.test(helper) && /mineR = pnR\.Contains\("minecraft"\)/.test(helper)
-        && /TypeText\(textoR\)/.test(helper) && /WaitType\(\); TypeText\(textoR\)/.test(helper)
+        && /TypeTextSlow\(textoR\)/.test(helper) && /WaitType\(\); TypeTextSlow\(textoR\)/.test(helper)
         && /Jogo parado · escreva aqui · Start volta pro jogo e digita no chat/.test(kbd)
         && /showKbd\(\{ fromGame: overlayFromGame \}\)/.test(main); }],
   ['Teclado virtual: jogo pausado despausa em todo fechamento (B, enviar, botão do meio, jogo fechou, ajudante reiniciou)',
@@ -102,7 +105,7 @@ const regras = [
   ['Teclado virtual: o aviso de controle em uso se repete (senão o teclado não abria sozinho no campo de texto)',
     () => /nowT - lastPadOut > 5000000/.test(helper) && /Out\("PADUSE"\)/.test(helper) && /line === 'PADUSE'\) lastPadTime = Date\.now\(\)/.test(main)],
   ['Teclado virtual: clicar no chat do Roblox com o A abre o teclado na hora',
-    () => /Out\("TEXTCLICK"\)/.test(helper) && /PName\(gamePid\)\.Contains\("roblox"\)/.test(helper) && /line === 'TEXTCLICK'/.test(main) && /showKbd\(\{ fromField: true, fromGame: true \}\)/.test(main)],
+    () => /Out\("TEXTCLICK"\)/.test(helper) && /PName\(fgP\)\.Contains\("roblox"\)/.test(helper) && /line === 'TEXTCLICK'/.test(main) && /showKbd\(\{ fromField: true, fromGame: true \}\)/.test(main)],
   ['Teclado virtual: abrindo pelo menu do meio, o foco volta pro jogo/app com o teclado aberto (não digita no nada)',
     () => /cmd == "kbdprev"\) \{[\s\S]*?else if \(game != IntPtr\.Zero && IsWindow\(game\)\) kbdPrev = game/.test(helper) && /cmd == "kbdfocus"\)/.test(helper) && /cmd == "kbdback"\) \{ IntPtr alvo =/.test(helper)],
   ['Teclado virtual: abrir o chat do Roblox digita a barra pelo layout (ABNT2), sem tecla física fixa',
@@ -114,15 +117,17 @@ const regras = [
       && /if \(selected\) \{ S\.kbdKey\('all'\); typed = t;/.test(kbd)],
   ['Teclado virtual: ao enviar em jogo o chat foca ANTES de digitar (Roblox barra/clique na barra, Minecraft T, letra espera)',
     () => /cmd\.StartsWith\("gamerestore-type\|"\)/.test(helper) && /Front\(alvoR\)/.test(helper)
-        && /TypeChar\('\/'\)/.test(helper) && /relYR >= gwHR \* 28 \/ 100 && relYR < gwHR \* 45 \/ 100/.test(helper)
-        && /pnR\.Contains\("minecraft"\)/.test(helper) && /SendScan\(0x14/.test(helper)
-        && /Interlocked\.Exchange\(ref typeWaitUntil, DateTime\.UtcNow\.Ticks \+ 30000000\)/.test(helper) && /static void WaitType\(\)/.test(helper)],
+        && /SetCursorPos\(grR\.l \+ \(grR\.r - grR\.l\) \* 42 \/ 100, grR\.t \+ \(grR\.b - grR\.t\) \* 37 \/ 100\)/.test(helper)
+        && /TypeChar\('\/'\)/.test(helper) && /pnR\.Contains\("minecraft"\)/.test(helper) && /SendScan\(0x14/.test(helper)
+        && /Thread\.Sleep\(1400\)/.test(helper) && /TypeTextSlow\(textoR\)/.test(helper)
+        && /Interlocked\.Exchange\(ref typeWaitUntil, DateTime\.UtcNow\.Ticks \+ 45000000\)/.test(helper) && /static void WaitType\(\)/.test(helper)],
   ['Teclado virtual: B fecha sem apagar nem enviar (Enter só no enviar/Start)',
     () => /else if \(k === 'b'\) S\.kbdClose\(\);/.test(kbd) && /ipcMain\.handle\('kbd:close', \(\) => hideKbd\(\)\)/.test(main) && /ipcMain\.handle\('kbd:send', \(\) => hideKbd\(true\)\)/.test(main)],
-  ['Teclado virtual: chat do Roblox em duas zonas (botão no topo-esquerdo e barra larga no meio-esquerda)',
-    () => /bool zonaBotao = relX >= 0 && relX < gwW \* 20 \/ 100 && relY >= 0 && relY < gwH \* 15 \/ 100;/.test(helper)
-        && /bool zonaBarra = relX >= gwW \* 5 \/ 100 && relX < gwW \* 70 \/ 100 && relY >= gwH \* 28 \/ 100 && relY < gwH \* 45 \/ 100;/.test(helper)
-        && /if \(zonaBotao \|\| zonaBarra\) Out\("TEXTCLICK"\);/.test(helper)],
+  ['Teclado virtual: chat do Roblox em duas zonas (botão topo-esquerdo x<25% y<18%; barra larga x 15-75% y 30-45%) com diagnóstico de clique no log',
+    () => /bool zonaBotao = relXC >= 0 && relXC < 25 && relYC >= 0 && relYC < 18;/.test(helper)
+        && /bool zonaBarra = relXC >= 15 && relXC < 75 && relYC >= 30 && relYC < 45;/.test(helper)
+        && /Out\("CLICKLOG\|" \+ PName\(fgP\)/.test(helper) && /clique no jogo: \$\{pn\} em x=\$\{rx\}% y=\$\{ry\}% zona=\$\{zona\}/.test(main)
+        && /minimizeGame\(fgW, fgP\); Out\("TEXTCLICK"\);/.test(helper)],
   ['Teclado virtual: clicar num campo de texto com o A abre o teclado pelo clique (campo já selecionado também)',
     () => /clique\.txt/.test(helper) && /FromPoint/.test(main) && /ControlType\]::Edit/.test(main) && /m\[1\] === 'TEXTCLICK'/.test(main) && /kbdClosedAt > 600/.test(main)],
   ['Teclado virtual: foco voltando depois de enviar não reabre sozinho, mas sem travar 5 s',
@@ -139,6 +144,10 @@ const regras = [
     () => (helper.match(/PName\(fp\) != "consent"/g) || []).length >= 2 && /bool emu = gameMouse && !overlayMode && !guide;/.test(helper)],
   ['Segurança: nenhuma chave do GitHub dentro do app',
     () => ![main, app, pre].some(s => /github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}/.test(s))],
+  ['Teclado em jogo: enviar vazio só restaura (sem Enter no nada); restaurar limpa o estado antes (uma vez só)',
+    () => { const h = fnBody(main, 'function hideKbd');
+      return /if \(String\(texto\)\.trim\(\)\) sendCmd\('gamerestore-type\|'/.test(h) && /else sendCmd\('gamerestore'\)/.test(h)
+        && /minGame = IntPtr\.Zero; minGamePid = 0; try \{ File\.Delete\(minF\); \} catch \{\}\n              homeWantUntil/.test(helper); }],
   ['C# do ajudante: sem barra invertida (quebrava o ajudante)',
     () => { const m = helper.match(/@'([\s\S]*?)'@/); return m && !m[1].includes('\\'); }],
   ['C# do ajudante: nada de volatile long/double (não compila no Windows, quebrou a 1.35.5/1.35.6)',
