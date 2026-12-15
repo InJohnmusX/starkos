@@ -1,7 +1,7 @@
 // ===================== Stark Store =====================
 const SB = () => $('storeBody');
 let sAppTab = 'pad';
-let sPage = 'home', sHist = [], sData = {}, sGame = null, sHeroT = null, sMode = 'jogos', sQuery = '';
+let sPage = 'home', sArg = null, sHist = [], sData = {}, sGame = null, sHeroT = null, sMode = 'jogos', sQuery = '';
 
 const installedSteam = id => lib && lib.games.some(g => g.id === 'steam:' + id);
 const dlOf = id => dls.find(d => d.id === id && d.state !== 'concluido');
@@ -31,20 +31,38 @@ function go(page, arg) {
   sHist.push({ page: sPage, arg: sPage === 'game' ? sGame && sGame.id : null, focus: focused && focused.dataset.key });
   showStore(page, arg);
 }
-function loading(t) { SB().innerHTML = `<p class="muted sload">${t || 'Carregando...'}</p>`; }
-function offline() { SB().innerHTML = '<p class="muted sload">Não deu pra abrir a loja. Confira a internet e tente de novo.</p>'; }
+function loading(t) {
+  SB().innerHTML = `<p class="muted sload">${t || 'Carregando a Stark Store...'}</p>
+    <div class="skelhero" aria-hidden="true"><i></i><span></span><span class="curto"></span></div>
+    <div class="skelgrid loja" aria-hidden="true">${'<div class="skelcard larga"><i></i><span></span></div>'.repeat(8)}</div>`;
+}
+function offline() {
+  SB().innerHTML = emptyHtml(ICON.store, 'Não deu pra abrir a loja', 'Confira a internet e tente de novo. Seus jogos instalados continuam na tela inicial e na Biblioteca.',
+    '<button class="pill nav" id="storeRetry">Tentar de novo</button>');
+  const b = $('storeRetry');
+  b.onclick = () => { sndOk(); sData = {}; showStore(sPage, sArg, true); };
+  setFocus(b, true);
+}
+function lojaVazia(titulo, texto) {
+  SB().innerHTML = emptyHtml(ICON.store, titulo, texto, '<button class="pill nav" id="storeRetry">Tentar de novo</button>');
+  const b = $('storeRetry');
+  b.onclick = () => { sndOk(); sData = {}; showStore(sPage, sArg, true); };
+  setFocus(b, true);
+}
 
 async function showStore(page, arg, fromTab, focusKey) {
   clearInterval(sHeroT);
-  sPage = page; storeTabs();
+  sPage = page; sArg = arg; storeTabs();
   SB().scrollTop = 0;
-  if (page === 'home') await pageHome();
-  else if (page === 'all') await pageBrowse({}, 'Todos os jogos da Steam');
-  else if (page === 'free') await pageBrowse({ free: 1 }, 'Grátis para jogar');
-  else if (page === 'deals') await pageBrowse({ deals: 1 }, 'Ofertas');
-  else if (page === 'apps') await pageApps();
-  else if (page === 'search') pageSearch();
-  else if (page === 'game') await pageGame(arg);
+  try {
+    if (page === 'home') await pageHome();
+    else if (page === 'all') await pageBrowse({}, 'Todos os jogos da Steam');
+    else if (page === 'free') await pageBrowse({ free: 1 }, 'Grátis para jogar');
+    else if (page === 'deals') await pageBrowse({ deals: 1 }, 'Ofertas');
+    else if (page === 'apps') await pageApps();
+    else if (page === 'search') pageSearch();
+    else if (page === 'game') await pageGame(arg);
+  } catch (e) { return offline(); }
   const f = focusKey && SB().querySelector(`[data-key="${focusKey}"]`);
   if (f) setFocus(f, true);
   else if (page === 'game' || page === 'search') setFocus(SB().querySelector('.nav'), true);
@@ -91,6 +109,7 @@ async function pageHome() {
   if (!sData.free) sData.free = await ST.get('free');
   const f = sData.featured;
   if (!f) return offline();
+  if (!(f.top || []).length && !(f.deals || []).length && !(sData.free || []).length) return lojaVazia('A loja está vazia agora', 'Não chegou nenhum jogo da Steam. Confira a internet e tente de novo.');
   const heroes = (f.top || []).slice(0, 6);
   SB().innerHTML = `
     <div class="shero" id="sHero"></div>
@@ -120,6 +139,7 @@ async function pageBrowse(opts, title) {
   sBrowse = { opts, start: 0, items: [], total: 0, title };
   const r = await ST.get('browse', Object.assign({ start: 0 }, opts));
   if (!r) return offline();
+  if (!r.items || !r.items.length) return lojaVazia('Nada por aqui agora', 'Não achei jogos nessa lista. Tente de novo daqui a pouco.');
   sBrowse.items = r.items; sBrowse.total = r.total; sBrowse.start = r.items.length;
   SB().innerHTML = `<h3 class="srowt">${esc(title)} <small class="muted">${r.total.toLocaleString('pt-BR')} jogos</small></h3><div class="sgrid" id="sAll">${r.items.map(card).join('')}</div><div class="smore"><button class="pill nav" id="sMore" data-key="more">Carregar mais</button></div>`;
   bindCards(SB());
@@ -201,6 +221,7 @@ async function pageApps(list, title) {
   loading();
   const all = list || (sData.apps = sData.apps || await ST.get('apps'));
   if (!all) return offline();
+  if (!all.length) return lojaVazia('Nenhum aplicativo agora', 'A lista de aplicativos não chegou. Confira a internet e tente de novo.');
   const apps = all.filter(a => sAppTab === 'pad' ? a.pad : !a.pad);
   SB().innerHTML = `<div class="gridhead"><h3 class="srowt">${esc(title || 'Aplicativos')}</h3>
     <button class="stab nav ${sAppTab === 'pad' ? 'on' : ''}" data-apptab="pad" data-key="tpad">Funcionam com controle</button>
@@ -266,17 +287,17 @@ async function doSearch(silent) {
   const term = sQuery.trim(); if (!term) return;
   if (!silent) sndOk();
   const box = $('sRes'); if (!box) return;
-  box.innerHTML = '<p class="muted">Buscando...</p>';
+  box.innerHTML = '<p class="muted">Buscando...</p>' + skelGrid(6);
   if (sMode === 'apps') {
     const r = await ST.get('appsearch', term);
-    if (!r || !r.length) { box.innerHTML = '<p class="muted">Nada encontrado.</p>'; return; }
+    if (!r || !r.length) { box.innerHTML = emptyHtml(ICON.store, 'Nada encontrado', 'Nenhum aplicativo com esse nome. Confira a escrita ou tente um nome mais curto.'); return; }
     box.innerHTML = `<div class="sapps small">${r.map(a => `<button class="sapp nav" data-appid="${esc(a.id)}" data-key="a${esc(a.id)}"><div class="saico"><span>${esc(a.name[0])}</span></div><div class="saname">${esc(a.name)}</div><div class="sastate"></div></button>`).join('')}</div>`;
     box.querySelectorAll('.sapp').forEach(b => { const a = r.find(x => x.id === b.dataset.appid); b.onclick = () => appClick(a); });
     appStates();
   } else {
     const res = await ST.get('search', { term, start: 0 });
     const r = res && res.items;
-    if (!r || !r.length) { box.innerHTML = `<p class="muted">Nada encontrado na Steam.${/minecraft/i.test(term) ? ' O Minecraft normal não é vendido na Steam: instale o "Minecraft Launcher" em Apps.' : ''}</p>`; return; }
+    if (!r || !r.length) { box.innerHTML = emptyHtml(ICON.store, 'Nada encontrado na Steam', /minecraft/i.test(term) ? 'O Minecraft normal não é vendido na Steam: instale o "Minecraft Launcher" em Apps.' : 'Confira a escrita ou tente um nome mais curto.'); return; }
     box.innerHTML = `${/minecraft/i.test(term) ? '<p class="muted">O Minecraft normal não é vendido na Steam: instale o "Minecraft Launcher" na aba Apps.</p>' : ''}<div class="sgrid two">${r.map(card).join('')}</div>`;
     bindCards(box);
   }

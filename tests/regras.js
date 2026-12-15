@@ -122,6 +122,22 @@ const regras = [
     () => { const m = helper.match(/@'([\s\S]*?)'@/); return m && !m[1].includes('\\'); }],
   ['C# do ajudante: nada de volatile long/double (não compila no Windows, quebrou a 1.35.5/1.35.6)',
     () => !/volatile\s+(long|double|decimal)\b/.test(helper)],
+  ['Quick Resume: no máximo 2 jogos abertos; abrir o 3º fecha o mais antigo com aviso',
+    () => /QR_MAX = 2/.test(main) && /Quick Resume: abrindo/.test(main) && /foi fechado pra abrir espaço/.test(main) && /ipcMain\.handle\('games:open'/.test(main)],
+  ['Quick Resume: jogo já aberto só volta pra frente (não relança) e apps não contam',
+    () => /ja estava aberto, trazendo pra frente/.test(main) && /Apps nao contam/.test(main)],
+  ['Quick Resume: nunca mata Steam/launcher/StarkOS/Explorer; sem identidade segura não fecha',
+    () => /nao identifiquei o processo com seguranca/.test(main)],
+  ['Home: cards de atividade com imagem de fundo (jogo, constelação, captura, resumo)',
+    () => /Continuar jogando/.test(app) && /constelacaoFundo/.test(app) && /Capturas recentes/.test(app) && /Resumo da semana/.test(app) && /actbg/.test(app)],
+  ['Home: fundo com arte do jogo borrada e crossfade, sem círculo chapado gigante',
+    () => /bgart/.test(app) && /bgart-layer/.test(app)],
+  ['Abertura: cache primeiro (biblioteca salva aparece, procura atualiza atrás e avisa)',
+    () => /biblioteca-cache\.json/.test(main) && /scan:done/.test(main)],
+  ['Fundo ao vivo mantido: jogo/app em tempo real no fundo da Tela inicial continua',
+    () => /startLive/.test(app) && /live:snap/.test(main) && /live-snap/.test(main)],
+  ['Diagnóstico e novidades: IPCs expostos no preload e tratados no main',
+    () => /diag:info/.test(main) && /diag:copy/.test(main) && /update:notes/.test(main) && /diagInfo/.test(pre) && /gamesOpen/.test(pre)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

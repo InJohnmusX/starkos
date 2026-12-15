@@ -22,7 +22,8 @@
 </div>
 <div id="wall"></div>
 <video id="live" muted autoplay playsinline hidden></video><img id="liveImg" alt="" hidden>
-<div id="bgcircle"></div>
+<div id="bgart" aria-hidden="true"><div class="bgart-layer on"></div><div class="bgart-layer"></div><div class="bgart-shade"></div></div>
+<div id="bgcircle" hidden></div>
 <div id="shade"></div>
 <main id="main">
   <header>
@@ -65,10 +66,19 @@
       <p id="heroCtrl" hidden></p>
       <div class="herobtns">
         <button class="pill nav" id="btnJogar">Jogar</button>
-        <button class="round nav" id="btnMais" aria-label="Mais opções">···</button>
+        <button class="round nav" id="btnMais" aria-label="Página do jogo e opções">···</button>
       </div>
     </div>
+    <div id="activity" aria-label="Atividades"></div>
     <div id="stats" hidden></div>
+  </section>
+
+  <section id="viewGame" hidden>
+    <div id="gameBody"></div>
+  </section>
+
+  <section id="viewWeek" hidden>
+    <div id="weekBody"></div>
   </section>
 
   <section id="viewGrid" hidden>

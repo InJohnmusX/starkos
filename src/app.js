@@ -38,6 +38,53 @@ let playtime = {};
 const fmtT = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 
 const save = () => S.setConfig(cfg);
+// IPCs novos (diagnóstico/atualização/jogos abertos) chegam pelo preload quando existirem;
+// sem eles a tela usa o que já tem e não quebra. Nomes: diag:info, diag:copy, update:notes, games:open.
+async function callOpt(names, channel, ...args) {
+  for (const n of names) { try { if (typeof S[n] === 'function') return await S[n](...args); } catch (e) { return null; } }
+  try { if (typeof S.invoke === 'function') return await S.invoke(channel, ...args); } catch (e) {}
+  try { if (typeof S.call === 'function') return await S.call(channel, ...args); } catch (e) {}
+  return null;
+}
+const shade = (hex, f) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); if (!m) return hex || '#16306b'; const n = parseInt(m[1], 16); const c = v => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c(n >> 8 & 255)},${c(n & 255)})`; };
+const gradOf = cor => `radial-gradient(120% 140% at 85% 0%, ${shade(cor, 1.25)} 0%, transparent 55%), linear-gradient(135deg, ${shade(cor, 0.85)}, ${shade(cor, 0.32)} 72%)`;
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z"/></svg>',
+  shot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M6.5 10L12 15.5 17.5 10"/><path d="M4 20h16"/></svg>',
+  people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17.5" cy="9" r="2.6"/><path d="M16 15.2c2.6.2 4.4 1.7 5 4.3"/></svg>',
+  store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l1.2-3h13.6L20 7c0 2-1.6 3.5-3.5 3.5-1.4 0-2.6-.8-3.2-2-.6 1.2-1.8 2-3.3 2S7.2 9.7 6.6 8.5c-.6 1.2-1.8 2-3.1 2C5.6 10.5 4 9 4 7z"/><path d="M5.5 12.5V21h13v-8.5"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 4L2.8 20h18.4z" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.4v.1"/></svg>',
+  pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 7h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5 2l-2-2H9l-2 2a3 3 0 0 1-5-2v-3a4 4 0 0 1 4-4z"/><path d="M7.5 10.5v3M6 12h3" stroke-linecap="round"/><circle cx="16" cy="10.8" r=".6" fill="currentColor"/><circle cx="18" cy="13" r=".6" fill="currentColor"/></svg>',
+  kb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M6 14h.1M18 14h.1M9 14h6" stroke-linecap="round"/></svg>'
+};
+const emptyHtml = (ico, titulo, texto, btn) => `<div class="empty"><div class="emptyico">${ico}</div><h3>${esc(titulo)}</h3><p>${esc(texto)}</p>${btn || ''}</div>`;
+const skelGrid = n => `<div class="skelgrid" aria-hidden="true">${'<div class="skelcard"><i></i><span></span></div>'.repeat(n || 8)}</div>`;
+const skelRows = n => `<div class="skelrows" aria-hidden="true">${'<div class="skelrow"><i></i><div><span></span><span class="curto"></span></div></div>'.repeat(n || 4)}</div>`;
+// jogos abertos (Quick Resume): evento/IPC 'games:open' quando existir; sem ele, vale o jogo atual (running)
+let openIds = new Set(), openNames = new Set();
+const normName = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+function isOpen(it) { return !!it && ((running.game && running.id === it.id) || openIds.has(it.id) || openNames.has(normName(it.name))); }
+function setOpenGames(payload) {
+  const list = Array.isArray(payload) ? payload : payload && (payload.games || payload.open || payload.ids || payload.list) || [];
+  openIds = new Set(); openNames = new Set();
+  for (const g of list) {
+    if (!g) continue;
+    if (typeof g === 'string') { openIds.add(g); openNames.add(normName(g)); }
+    else { if (g.id) openIds.add(g.id); const n = g.name || g.title; if (n) openNames.add(normName(n)); }
+  }
+  tilesSig = '';
+  renderTiles(); renderActivity(true);
+  if (view === 'apps' || view === 'biblioteca') renderGrid();
+  else if (view === 'jogo' && gamePageIt) renderGamePage(gamePageIt, true);
+}
+try { if (typeof S.onGamesOpen === 'function') S.onGamesOpen(setOpenGames); } catch (e) {}
+try { if (typeof S.onOpenGames === 'function') S.onOpenGames(setOpenGames); } catch (e) {}
+try { if (typeof S.on === 'function') S.on('games:open', setOpenGames); } catch (e) {}
+
 
 // ===================== Sons =====================
 let ac = null;
@@ -119,9 +166,10 @@ function stopLive() {
   if (!snapMode) document.body.classList.remove('islive');
 }
 // se a imagem do jogo cair ou ficar toda preta (o jogo recarregou, trocou de janela...), volta sozinha
-let liveHwnd = null, liveBlack = 0;
+let liveHwnd = null, liveBlack = 0, liveTickN = 0;
 setInterval(() => {
   if (running.game && !liveStream && !snapMode) return startLive();
+  if (++liveTickN % 3) return; // análise de brilho a cada ~9 s (antes 3 s): menos CPU, mesmo comportamento
   const v = $('live');
   if (!liveStream || !document.hasFocus() || !v.videoWidth) { liveBlack = 0; return; }
   try {
@@ -152,9 +200,10 @@ function prepIcon(src) {
     const img = new Image();
     img.onload = () => {
       try {
-        const W = img.naturalWidth, H = img.naturalHeight;
+        const esc256 = Math.min(1, 256 / Math.max(img.naturalWidth, img.naturalHeight));
+        const W = Math.max(1, Math.round(img.naturalWidth * esc256)), H = Math.max(1, Math.round(img.naturalHeight * esc256));
         const c = document.createElement('canvas'); c.width = W; c.height = H;
-        const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        const x = c.getContext('2d'); x.drawImage(img, 0, 0, W, H);
         const d = x.getImageData(0, 0, W, H).data;
         let l = W, t = H, r = -1, b = -1, R = 0, G = 0, B = 0, n = 0;
         for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) {
@@ -179,20 +228,59 @@ function prepIcon(src) {
   return iconCache[src];
 }
 function picHtml(it) {
-  if (it.art) return `<img class="art" src="${esc(it.art)}"${it.art2 ? ` data-alt="${esc(it.art2)}"` : ''} alt="">`;
-  if (it.icon) return `<img class="ico" src="${it.icon}" alt="">`;
-  return `<span class="letter">${esc((it.name || '?')[0])}</span>`;
+  const letra = `<span class="letter">${esc((it.name || '?')[0])}</span>`;
+  if (it.art) return letra + `<img class="art" src="${esc(it.art)}"${it.art2 ? ` data-alt="${esc(it.art2)}"` : ''} alt="" decoding="async" onerror="this.remove()">`;
+  if (it.icon) return letra + `<img class="ico" src="${it.icon}" alt="" decoding="async" onerror="this.remove()">`;
+  return letra;
 }
 document.addEventListener('error', e => { const im = e.target; if (im && im.tagName === 'IMG' && im.dataset && im.dataset.alt) { const a = im.dataset.alt; delete im.dataset.alt; im.src = a; } }, true);
 function paintBg(el, it) {
-  if (it.art) return;
-  if (!it.icon) { el.style.background = colorOf(it.name); return; }
+  if (it.art) { el.style.background = gradOf(colorOf(it.name)); return; }
+  if (!it.icon) { el.style.background = gradOf(colorOf(it.name)); return; }
+  el.style.background = gradOf(bgCache[it.icon] || colorOf(it.name));
   prepIcon(it.icon).then(p => {
     const im = el.querySelector('img.ico');
     if (im) { im.src = p.url; im.classList.toggle('full', p.full); }
-    if (p.bg) { el.style.background = p.bg; bgCache[it.icon] = p.bg; }
-    const c = cur(); if (c && c.it === it) $('bgcircle').style.background = p.bg || colorOf(it.name);
+    if (p.bg) { el.style.background = gradOf(p.bg); bgCache[it.icon] = p.bg; }
+    const c = cur(); if (c && c.it === it && !it.art) paintHomeBg();
   });
+}
+// fundo da home: arte do jogo borrada com crossfade; sem arte, gradiente elegante da cor do jogo.
+// Papel de parede e fundo ao vivo continuam mandando (o CSS esconde esta camada nesses casos).
+let bgKey = '', bgArtCache = {};
+function artOf(it) {
+  if (!it) return '';
+  if (it.art2) return it.art2;
+  const sid = (String(it.id).match(/^steam:(\d+)/) || [])[1];
+  if (sid) return 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + sid + '/library_hero.jpg';
+  return it.art || bgArtCache[it.id] || '';
+}
+function paintHomeBg() {
+  const box = $('bgart'); if (!box) return;
+  const x = cur();
+  let src = '', cor = '#16306b', key = 'lib';
+  if (x && x.type === 'store') { cor = '#1d55d6'; key = 'store'; src = 'store-icon.png'; }
+  else if (x && x.type === 'item') {
+    const it = x.it; cor = bgCache[it.icon] || colorOf(it.name); src = artOf(it); key = it.id + '|' + src + '|' + cor;
+    if (!src && it.kind === 'game' && !(it.id in bgArtCache)) {
+      bgArtCache[it.id] = '';
+      S.artByName(it.name).then(u => { if (u) { bgArtCache[it.id] = u; const c = cur(); if (c && c.it && c.it.id === it.id) paintHomeBg(); } }).catch(() => {});
+    }
+  }
+  if (key === bgKey) return;
+  const layers = box.querySelectorAll('.bgart-layer');
+  const atual = box.querySelector('.bgart-layer.on') || layers[0];
+  const prox = atual === layers[0] ? layers[1] : layers[0];
+  const aplica = () => {
+    if (bgKey !== key && prox.dataset.k !== key) return;
+    prox.style.background = src
+      ? `linear-gradient(90deg, rgba(4,9,26,.88), rgba(4,9,26,.45) 55%, rgba(4,9,26,.25)), url("${String(src).replace(/"/g, '%22')}") center/cover no-repeat, ${gradOf(cor)}`
+      : `radial-gradient(90% 120% at 88% -10%, ${shade(cor, 1.3)} 0%, transparent 55%), radial-gradient(70% 90% at 8% 110%, ${shade(cor, 0.7)} 0%, transparent 60%), linear-gradient(140deg, ${shade(cor, 0.75)}, #050a1e 78%)`;
+    prox.classList.add('on'); atual.classList.remove('on');
+  };
+  bgKey = key; prox.dataset.k = key;
+  if (src && !/^(data:|store-icon)/.test(src)) { const im = new Image(); im.onload = aplica; im.onerror = () => { src = ''; aplica(); }; im.src = src; }
+  else aplica();
 }
 // ícone de sites (YouTube, apps da loja): baixa uma vez e guarda
 async function ensureIcon(it) {
@@ -211,7 +299,7 @@ function renderTiles() {
   const list = tiles(), t = $('tiles');
   if (sel >= list.length) sel = list.length - 1;
   // se nada mudou nos blocos, não redesenha (antes a fileira "recarregava" sozinha a cada conferência)
-  const sig = list.map(x => x.type === 'item' ? x.it.id + '|' + (x.it.art || '') + '|' + (x.it.icon || '').length + '|' + (running.game && running.id === x.it.id ? 'r' : '') + (x.it.fixo ? 'f' : '') : x.type).join('§');
+  const sig = list.map(x => x.type === 'item' ? x.it.id + '|' + (x.it.art || '') + '|' + (x.it.icon || '').length + '|' + (isOpen(x.it) ? 'r' : '') + (x.it.fixo ? 'f' : '') : x.type).join('§');
   if (sig === tilesSig && t.children.length === list.length) {
     t.querySelectorAll('.tile').forEach(b => b.classList.toggle('sel', +b.dataset.i === sel));
     renderHero();
@@ -226,8 +314,8 @@ function renderTiles() {
     const c = 'tile nav' + (i === sel ? ' sel' : '');
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
     if (x.type === 'lib') return `<button class="${c} lib" data-i="${i}" aria-label="Biblioteca">${LIB_SVG}</button>`;
-    const isRun = running.game && running.id === x.it.id;
-    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" data-id="${esc(x.it.id)}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}">${picHtml(x.it)}</button>`;
+    const isRun = isOpen(x.it);
+    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" data-id="${esc(x.it.id)}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}${isRun ? ' (aberto)' : ''}">${picHtml(x.it)}${isRun ? '<span class="openbadge"><i></i>Aberto</span>' : ''}<span class="tilename">${esc(x.it.name)}</span></button>`;
   }).join('');
   if (!first) t.querySelectorAll('.tile[data-id]').forEach(b => {
     const was = oldPos[b.dataset.id]; if (was == null) { b.classList.add('chega'); return; }
@@ -273,7 +361,7 @@ function renderHero() {
     $('heroSub').textContent = store ? 'Jogos, ofertas e aplicativos' : 'Todos os jogos instalados no seu PC';
     $('btnJogar').textContent = 'Abrir';
     $('btnMais').hidden = true; heroCtrl(null);
-    $('bgcircle').style.background = store ? '#1d55d6' : '#16306b';
+    paintHomeBg();
     return;
   }
   const it = x.it;
@@ -282,12 +370,12 @@ function renderHero() {
   updateMusic();
   $('heroName').textContent = it.name;
   const last = cfg.lastPlayed[it.id];
-  const isRun = running.game && running.id === it.id;
+  const isRun = isOpen(it);
   const pt = playtime[it.id] ? ' · Tempo jogado: ' + fmtT(playtime[it.id]) : '';
   $('heroSub').textContent = (isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir')) + (it.kind === 'game' ? pt : '');
   $('btnJogar').textContent = isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir';
   heroCtrl(it);
-  $('bgcircle').style.background = bgCache[it.icon] || colorOf(it.name);
+  paintHomeBg();
 }
 // etiqueta "funciona com controle?" do jogo selecionado, com uma dica quando não funciona direito
 let ctrlFor = null;
@@ -300,12 +388,12 @@ async function heroCtrl(it) {
   const steam = String(it.id).startsWith('steam:');
   const tip = c === 'parcial' ? (steam ? 'Dica: na Steam, ative o "Steam Input" nas propriedades do jogo' : 'Dica: o controle do Xbox costuma funcionar melhor') : c === 'nao' ? (steam ? 'Dica: na Steam, ative o "Steam Input" pra usar o controle' : 'Dica: use teclado e mouse, ou abra o jogo pela Steam se ele estiver lá') : '';
   el.className = c === 'sim' ? 'ok' : c === 'parcial' ? 'meio' : 'nao';
-  el.innerHTML = (c === 'sim' ? '🎮 Funciona com controle' : c === 'parcial' ? '🎮 Funciona com controle em parte' : '⌨ Feito pra mouse e teclado') + (tip ? ` <small>· ${esc(tip)}</small>` : '');
+  el.innerHTML = (c === 'sim' ? ICON.pad + ' Funciona com controle' : c === 'parcial' ? ICON.pad + ' Funciona com controle em parte' : ICON.kb + ' Feito pra mouse e teclado') + (tip ? ` <small>· ${esc(tip)}</small>` : '');
   el.hidden = false;
 }
 let statsT = null, statsFor = null, statsIt = null, statsHtml = '';
 // estatísticas ao vivo: se atualizam sozinhas a cada 3 segundos enquanto o jogo está na tela
-setInterval(() => { if (statsIt && $('stats').offsetParent && !document.hidden) loadStats(statsIt, true); }, 3000);
+setInterval(() => { if (view === 'jogos' && statsIt && $('stats').offsetParent && !document.hidden) loadStats(statsIt, true); }, 3000); // pausado fora da home
 function loadStats(it, live) {
   const box = $('stats');
   if (!it) { box.hidden = true; statsFor = null; statsIt = null; return; }
@@ -381,7 +469,7 @@ function pinFront(it) {
   cfg.pinned = [...fixed, ...[Object.assign({}, it, { fixo: false }), ...rest].slice(0, Math.max(0, MAX_TILES - fixed.length))];
   sel = fixed.length + 1;
 }
-function toggleFix(it) {
+function toggleFix(it, manterFoco) {
   const p = cfg.pinned.find(x => x.id === it.id);
   if (p && p.fixo) { p.fixo = false; toast(it.name + ' não está mais fixado'); }
   else {
@@ -395,7 +483,292 @@ function toggleFix(it) {
   const order = [...cfg.pinned.filter(x => x.fixo), ...cfg.pinned.filter(x => !x.fixo)];
   cfg.pinned = order;
   sel = Math.max(1, cfg.pinned.findIndex(x => x.id === it.id) + 1);
-  save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+  save(); renderTiles(); if (!manterFoco) setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+}
+
+
+// ===================== Cards de atividade, resumo da semana e página do jogo =====================
+// Dados que já existiam: lastPlayed (cfg), tempo total por jogo (playtime), estrelas (ach:get/ach:game)
+// e capturas (shots:list). Não havia histórico semanal nem duração da última sessão: isso passa a ser
+// contado aqui (cfg.atividade), a partir de agora, sem inventar o passado.
+let actData = { ach: null, shots: null, at: 0 }, actSig = '', actBusy = false;
+let gamePageIt = null, gameReturn = 'jogos', gamePageSeq = 0;
+const diaKey = (d) => { const x = d || new Date(); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+function segundaFeira() { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }
+function atividade() {
+  const sem = diaKey(segundaFeira());
+  if (!cfg.atividade || typeof cfg.atividade !== 'object') cfg.atividade = { semana: sem, base: Object.assign({}, playtime), baseEstrelas: null, desde: Date.now(), dias: {}, sessoes: {}, ultimoPt: Object.assign({}, playtime) };
+  const a = cfg.atividade;
+  a.dias = a.dias || {}; a.sessoes = a.sessoes || {}; a.base = a.base || {}; a.ultimoPt = a.ultimoPt || {};
+  if (a.semana !== sem) { a.semana = sem; a.base = Object.assign({}, a.ultimoPt); a.baseEstrelas = null; }
+  return a;
+}
+let ativSaveT = 0;
+function ativSave(agora) { if (agora || Date.now() - ativSaveT > 60000) { ativSaveT = Date.now(); save(); } }
+function trackPlaytime(novo) {
+  if (!novo || typeof novo !== 'object') return;
+  const a = atividade(); let mudou = false;
+  for (const id in novo) {
+    const dif = (novo[id] || 0) - (a.ultimoPt[id] || 0);
+    if (dif > 0 && dif < 86400) { const k = diaKey(); a.dias[k] = (a.dias[k] || 0) + dif; mudou = true; }
+    if (a.ultimoPt[id] !== novo[id]) { a.ultimoPt[id] = novo[id]; mudou = true; }
+  }
+  const limite = diaKey(new Date(Date.now() - 21 * 864e5));
+  for (const k in a.dias) if (k < limite) delete a.dias[k];
+  if (mudou) ativSave(false);
+}
+function totalEstrelas(ach) {
+  if (!ach || !ach.games) return null;
+  let u = (ach.os || []).filter(x => x.unlocked).length, t = (ach.os || []).length;
+  for (const id in ach.games) { u += ach.games[id].unlocked || 0; t += ach.games[id].total || 0; }
+  return { u, t };
+}
+function itemById(id) {
+  const all = [...cfg.pinned, ...(lib ? [...lib.games, ...lib.apps] : [])];
+  return all.find(x => x.id === id) || { id, name: (actData.ach && actData.ach.games && actData.ach.games[id] && actData.ach.games[id].name) || id, kind: 'game' };
+}
+function resumoCalc() {
+  const a = atividade();
+  const semanaPorJogo = Object.keys(playtime).map(id => [id, Math.max(0, (playtime[id] || 0) - (a.base[id] || 0))]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+  const totalPorJogo = Object.entries(playtime).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+  const est = totalEstrelas(actData.ach);
+  const bars = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); bars.push({ d, s: a.dias[diaKey(d)] || 0 }); }
+  return {
+    a, semanaPorJogo, totalPorJogo,
+    semanaS: semanaPorJogo.reduce((t, x) => t + x[1], 0),
+    topSemana: semanaPorJogo[0] ? itemById(semanaPorJogo[0][0]) : null,
+    topSemanaS: semanaPorJogo[0] ? semanaPorJogo[0][1] : 0,
+    topGeral: totalPorJogo[0] ? itemById(totalPorJogo[0][0]) : null,
+    topGeralS: totalPorJogo[0] ? totalPorJogo[0][1] : 0,
+    estrelas: est,
+    estrelasSemana: est && a.baseEstrelas != null ? Math.max(0, est.u - a.baseEstrelas) : null,
+    abertos7d: Object.values(cfg.lastPlayed || {}).filter(ts => Date.now() - ts < 7 * 864e5).length,
+    bars
+  };
+}
+function ultimoJogo() {
+  const all = [...cfg.pinned, ...(lib ? lib.games : [])];
+  const vistos = new Set(), jogos = all.filter(x => x && x.kind === 'game' && !vistos.has(x.id) && vistos.add(x.id));
+  const comData = jogos.filter(x => cfg.lastPlayed[x.id]).sort((x, y) => cfg.lastPlayed[y.id] - cfg.lastPlayed[x.id]);
+  if (comData[0]) return comData[0];
+  const top = Object.entries(playtime).sort((x, y) => y[1] - x[1]).map(x => jogos.find(g => g.id === x[0])).find(Boolean);
+  return top || jogos[0] || null;
+}
+function sessaoTxt(it) {
+  if (!it) return '';
+  if (isOpen(it)) return 'Aberto agora — continue de onde parou';
+  const s = atividade().sessoes[it.id];
+  if (s && s.dur) return 'Última sessão: ' + fmtT(s.dur) + (cfg.lastPlayed[it.id] ? ' · ' + quando(cfg.lastPlayed[it.id]) : '');
+  if (cfg.lastPlayed[it.id]) return 'Última vez: ' + quando(cfg.lastPlayed[it.id]) + (playtime[it.id] ? ' · total ' + fmtT(playtime[it.id]) : '');
+  return playtime[it.id] ? 'Tempo total: ' + fmtT(playtime[it.id]) : 'Pronto pra começar';
+}
+function constelacaoFundo() {
+  let seed = 987654321; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pts = Array.from({ length: 26 }, () => [rnd() * 400, rnd() * 160]);
+  const lig = [[2, 7], [7, 11], [11, 15], [15, 20], [5, 9], [9, 14], [14, 18], [18, 23]];
+  return `<svg class="actbg-svg" viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    ${lig.map(([i, j]) => `<line x1="${pts[i][0]}" y1="${pts[i][1]}" x2="${pts[j][0]}" y2="${pts[j][1]}" stroke="rgba(150,190,255,.5)" stroke-width="1.4"/>`).join('')}
+    ${pts.map((p, i) => i % 5 === 0 ? `<path d="${starPath(p[0], p[1], 7)}" fill="#cfe4ff"/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="${1.4 + (i % 3)}" fill="rgba(220,235,255,.85)"/>`).join('')}
+  </svg>`;
+}
+const miniBarras = bars => { const max = Math.max(60, ...bars.map(b => b.s)); return `<span class="minibars" aria-hidden="true">${bars.map(b => `<i style="height:${Math.max(8, Math.round(b.s / max * 100))}%"></i>`).join('')}</span>`; };
+function actCard(kind, ico, kicker, titulo, sub, fundo, extra) {
+  return `<button class="actcard nav" data-act="${kind}" aria-label="${esc(kicker)}: ${esc(titulo)}">
+    ${fundo}<span class="actshade"></span>
+    <span class="actico">${ico}</span>
+    <span class="acttxt"><small>${esc(kicker)}</small><b>${esc(titulo)}</b><em>${esc(sub)}</em></span>
+    ${extra || ''}</button>`;
+}
+function renderActivity(force) {
+  const box = $('activity'); if (!box) return;
+  const last = ultimoJogo(), r = resumoCalc(), est = r.estrelas;
+  const shotList = actData.shots || [];
+  const shotImg = shotList.find(u => !/\.(webm|mp4)$/i.test(u));
+  const sig = [last && last.id, last && isOpen(last) ? 1 : 0, last && atividade().sessoes[last.id] && atividade().sessoes[last.id].dur,
+    est && est.u, shotImg || shotList.length, Math.round(r.semanaS / 60), r.topSemana && r.topSemana.id, r.topGeral && r.topGeral.id, actData.ach ? 1 : 0].join('|');
+  if (!force && sig === actSig && box.children.length) return;
+  actSig = sig;
+  const focoKind = focused && focused.classList && focused.classList.contains('actcard') ? focused.dataset.act : null;
+  const fundoJogo = it => {
+    const art = it && artOf(it);
+    return art ? `<img class="actbg" src="${esc(art)}" alt="" decoding="async" onerror="this.remove()">`
+      : `<span class="actbg grad" style="background:${gradOf(it ? bgCache[it.icon] || colorOf(it.name) : '#24345e')}"></span>`;
+  };
+  const lvl = actData.ach && actData.ach.level;
+  box.innerHTML =
+    actCard('continuar', ICON.play, 'Continuar jogando', last ? last.name : 'Nenhum jogo ainda',
+      last ? sessaoTxt(last) : 'Abra a Biblioteca pra escolher um jogo', fundoJogo(last),
+      last && isOpen(last) ? '<span class="openbadge"><i></i>Aberto</span>' : '') +
+    actCard('estrelas', ICON.star, 'Estrelas',
+      est ? est.u + ' de ' + est.t + ' acesas' : 'Suas constelações',
+      r.estrelasSemana != null && r.estrelasSemana > 0 ? r.estrelasSemana + ' nova(s) nesta semana' : lvl ? 'Nível ' + lvl.level + ' · ' + lvl.name + ' · ' + lvl.points + ' pontos' : 'Veja as conquistas dos seus jogos',
+      `<span class="actbg grad constbg"></span>` + constelacaoFundo()) +
+    actCard('capturas', ICON.shot, 'Capturas recentes',
+      shotList.length ? shotList.length + (shotList.length === 1 ? ' captura' : ' capturas') + ' na Galeria' : 'Nenhuma captura ainda',
+      shotList.length ? 'Veja na Galeria' : 'Use o botão do meio do controle pra capturar',
+      shotImg ? `<img class="actbg" src="${esc(shotImg)}" alt="" decoding="async" onerror="this.remove()">` : `<span class="actbg grad" style="background:${gradOf('#0b8f9a')}"></span>`) +
+    actCard('resumo', ICON.clock, 'Resumo da semana',
+      r.semanaS >= 60 ? fmtT(r.semanaS) + ' jogadas' : r.abertos7d ? r.abertos7d + (r.abertos7d === 1 ? ' jogo aberto' : ' jogos abertos') + ' em 7 dias' : 'Sua semana de jogo',
+      r.topSemana ? 'Mais jogado: ' + r.topSemana.name : r.topGeral ? 'Mais jogado no total: ' + r.topGeral.name : 'Toque pra ver o resumo',
+      fundoJogo(r.topSemana || r.topGeral) + miniBarras(r.bars));
+  box.querySelectorAll('.actcard').forEach(b => b.onclick = () => {
+    const k = b.dataset.act;
+    if (k === 'continuar') { if (last) launch(last); else { sndOk(); openView('biblioteca'); } }
+    else if (k === 'estrelas') { sndOk(); starsGame = null; openView('estrelas'); }
+    else if (k === 'capturas') { sndOk(); openView('capturas'); }
+    else { sndOk(); openView('resumo'); }
+  });
+  if (focoKind && view === 'jogos' && !modalOpen) { const n = box.querySelector(`[data-act="${focoKind}"]`); if (n && focused && !focused.isConnected) setFocus(n, true); }
+}
+async function refreshActivity() {
+  if (actBusy || Date.now() - actData.at < 20000) return;
+  actBusy = true;
+  try {
+    const [ach, sh] = await Promise.all([
+      S.achGet().catch(() => null),
+      S.shots().catch(() => null)
+    ]);
+    if (ach && ach.games && ach.level) {
+      actData.ach = ach;
+      const a = atividade(), est = totalEstrelas(ach);
+      if (a.baseEstrelas == null && est) { a.baseEstrelas = est.u; ativSave(true); }
+    }
+    if (Array.isArray(sh)) actData.shots = sh;
+    actData.at = Date.now();
+  } catch (e) {}
+  actBusy = false;
+  renderActivity(true);
+  if (view === 'resumo') renderWeek();
+}
+setInterval(() => { if (view === 'jogos' && !document.hidden) refreshActivity(); }, 30000); // pausado fora da home
+
+// ---------- resumo da semana ----------
+function renderWeek() {
+  const box = $('weekBody'); if (!box) return;
+  const r = resumoCalc(), a = r.a;
+  const seg = segundaFeira(), dom = new Date(seg); dom.setDate(dom.getDate() + 6);
+  const fmtD = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+  const maxBar = Math.max(60, ...r.bars.map(b => b.s));
+  const diasNomes = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const topLista = (r.semanaPorJogo.length ? r.semanaPorJogo : r.totalPorJogo).slice(0, 5);
+  const contandoDesde = a.desde && a.desde > seg.getTime();
+  box.innerHTML = `
+    <div class="gridhead"><h2>Resumo da semana</h2><span class="muted">${fmtD(seg)} a ${fmtD(dom)}</span></div>
+    <div class="weekgrid">
+      <div class="weekcard big"><small>Tempo jogado na semana</small><b>${r.semanaS >= 60 ? fmtT(r.semanaS) : '—'}</b>
+        <div class="weekbars">${r.bars.map(b => `<div class="wbar"><i style="height:${Math.max(4, Math.round(b.s / maxBar * 100))}%"></i><span>${diasNomes[b.d.getDay()]}</span><em>${b.s >= 60 ? fmtT(b.s) : ''}</em></div>`).join('')}</div>
+      </div>
+      <div class="weekcard"><small>Jogo mais jogado</small><b>${esc(r.topSemana ? r.topSemana.name : r.topGeral ? r.topGeral.name : '—')}</b>
+        <span>${r.topSemana ? fmtT(r.topSemanaS) + ' nesta semana' : r.topGeral ? fmtT(r.topGeralS) + ' no total (semana ainda sem registro)' : 'Jogue um pouco e volte aqui'}</span></div>
+      <div class="weekcard"><small>Estrelas</small><b>${r.estrelasSemana != null ? r.estrelasSemana + ' nova(s)' : r.estrelas ? r.estrelas.u + ' acesas' : '—'}</b>
+        <span>${r.estrelas ? r.estrelas.u + ' de ' + r.estrelas.t + ' no total' : 'Abra Estrelas pra ver suas constelações'}</span></div>
+      <div class="weekcard"><small>Jogos abertos em 7 dias</small><b>${r.abertos7d}</b>
+        <span>${r.totalPorJogo.length ? 'Tempo total registrado: ' + fmtT(r.totalPorJogo.reduce((t, x) => t + x[1], 0)) : 'Ainda sem tempo registrado'}</span></div>
+    </div>
+    ${topLista.length ? `<h3 class="frh">${r.semanaPorJogo.length ? 'Mais jogados da semana' : 'Mais jogados no total'}</h3>
+    <div class="weeklist">${topLista.map(([id, s]) => { const it = itemById(id); return `<button class="weekrow nav" data-wid="${esc(id)}"><span class="weekpic" style="background:${gradOf(colorOf(it.name))}">${picHtml(it)}</span><b>${esc(it.name)}</b><em>${fmtT(s)}</em>${isOpen(it) ? '<span class="openbadge static"><i></i>Aberto</span>' : ''}</button>`; }).join('')}</div>` : ''}
+    ${contandoDesde ? `<p class="muted weeknote">A contagem da semana começou em ${new Date(a.desde).toLocaleDateString('pt-BR')} (antes disso o StarkOS só guardava o total de cada jogo). Daqui pra frente o resumo fica completo.</p>` : ''}
+    <div class="weekbtns">
+      <button class="pill nav" id="weekStars">Ver estrelas</button>
+      <button class="round wide nav" id="weekShots">Abrir a Galeria</button>
+      <button class="round wide nav" id="weekBack">Voltar</button>
+    </div>`;
+  box.querySelectorAll('.weekrow').forEach(b => { const it = itemById(b.dataset.wid); paintBg(b.querySelector('.weekpic'), it); b.onclick = () => openGamePage(it, 'resumo'); });
+  $('weekStars').onclick = () => { sndOk(); starsGame = null; openView('estrelas'); };
+  $('weekShots').onclick = () => { sndOk(); openView('capturas'); };
+  $('weekBack').onclick = () => { sndBack(); openView('jogos'); };
+  if (!focused || !focused.isConnected || !box.contains(focused)) setFocus(box.querySelector('.weekrow') || $('weekStars'), true);
+  if (!actData.ach) refreshActivity();
+}
+
+// ---------- página do jogo ----------
+function openGamePage(it, from) {
+  if (!it) return;
+  gamePageIt = it; gameReturn = from || view;
+  sndOk();
+  openView('jogo');
+  renderGamePage(it);
+}
+async function renderGamePage(it, keepFocusKind) {
+  const box = $('gameBody'); if (!box || !it) return;
+  const seq = ++gamePageSeq;
+  if (!keepFocusKind) box.innerHTML = `<div class="gridhead"><h2>${esc(it.name)}</h2></div>` + skelRows(3);
+  let d = null, pageShots = actData.shots || [], erro = false;
+  try {
+    const [dd, sh] = await Promise.all([S.achGame(it.id, it.name).catch(() => null), S.shots().catch(() => null)]);
+    d = dd && Array.isArray(dd.list) ? dd : null; erro = !d;
+    if (Array.isArray(sh)) { pageShots = sh; actData.shots = sh; }
+  } catch (e) { erro = true; }
+  if (seq !== gamePageSeq || view !== 'jogo' || !gamePageIt || gamePageIt.id !== it.id) return;
+  const aberto = isOpen(it), atual = running.game && running.id === it.id;
+  const fixado = (cfg.pinned.find(p => p.id === it.id) || {}).fixo;
+  const naHome = cfg.pinned.some(p => p.id === it.id);
+  const art = artOf(it);
+  const recentes = d ? d.list.filter(x => x.unlocked).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 4) : [];
+  const sess = atividade().sessoes[it.id];
+  const stat = (rot, val) => `<div class="gpstat"><small>${rot}</small><b>${esc(val)}</b></div>`;
+  box.innerHTML = `
+    <div class="gp">
+      ${art ? `<img class="gpbg" src="${esc(art)}" alt="" decoding="async" onerror="this.remove()">` : ''}
+      <span class="gpshade"></span>
+      <div class="gphead">
+        <div class="gpcover" style="background:${gradOf(bgCache[it.icon] || colorOf(it.name))}">${picHtml(it)}</div>
+        <div class="gptitle">
+          <h2>${esc(it.name)} ${aberto ? '<span class="openbadge static"><i></i>Aberto</span>' : ''}</h2>
+          <p>${aberto ? 'Aberto agora — continue de onde parou' : cfg.lastPlayed[it.id] ? 'Última vez: ' + quando(cfg.lastPlayed[it.id]) : it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir'}</p>
+          <div class="gpbtns">
+            <button class="pill nav" data-gp="jogar">${aberto ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir'}</button>
+            <button class="round wide nav" data-gp="fixar">${fixado ? 'Desafixar' : 'Fixar na tela inicial'}</button>
+            ${it.kind === 'game' ? '<button class="round wide nav" data-gp="estrelas">Estrelas</button>' : ''}
+            <button class="round wide nav" data-gp="voltar">Voltar</button>
+          </div>
+        </div>
+      </div>
+      <div class="gpstats">
+        ${stat(it.kind === 'game' ? 'Tempo total' : 'Tempo de uso', (d && d.time) || playtime[it.id] ? fmtT((d && d.time) || playtime[it.id]) : '—')}
+        ${stat('Última vez', cfg.lastPlayed[it.id] ? quando(cfg.lastPlayed[it.id]) : '—')}
+        ${stat('Última sessão', sess && sess.dur ? fmtT(sess.dur) : '—')}
+        ${stat('Maior sessão', d && d.best ? fmtT(d.best) : '—')}
+        ${stat(it.kind === 'game' ? 'Dias jogados' : 'Dias usados', d ? String(d.days || 0) : '—')}
+        ${stat('Vezes que abriu', d ? String(d.launches || 0) : '—')}
+      </div>
+      ${erro ? `<div class="gperro">${ICON.alert}<span>Não deu pra carregar as estatísticas agora.</span><button class="round wide nav" data-gp="retry">Tentar de novo</button></div>` : ''}
+      ${it.kind === 'game' && d ? `<div class="gpstars">
+        <h3>Estrelas · ${d.unlocked} de ${d.list.length}${d.complete ? ' · constelação completa' : ''}</h3>
+        ${constelacao(it.id, d.list, 640, 110)}
+        ${recentes.length ? `<div class="gprecent">${recentes.map(x => `<span>${starSvg(x.tier, 18)} ${esc(x.name)}</span>`).join('')}</div>` : '<p class="muted">Nenhuma estrela acesa ainda neste jogo.</p>'}
+      </div>` : ''}
+      <div class="gpshots">
+        <h3>Capturas recentes</h3>
+        ${pageShots.length ? `<div class="gpshotgrid">${pageShots.slice(0, 6).map((u, i) => `<button class="gpshot nav" data-shot="${i}">${/\.(webm|mp4)$/i.test(u) ? `<video src="${esc(u)}" muted preload="metadata"></video><span class="play">▶</span>` : `<img src="${esc(u)}" alt="" decoding="async">`}</button>`).join('')}</div>
+        <p class="muted gpshotnote">As capturas não guardam de qual jogo são, então aqui vão as mais recentes da Galeria.</p>`
+        : '<p class="muted">Nenhuma captura ainda. Use o botão do meio do controle durante o jogo.</p>'}
+      </div>
+      <div class="gpbtns gpmais">
+        ${aberto ? `<button class="round wide nav danger" data-gp="fechar">${it.kind === 'game' ? 'Fechar o jogo' : 'Fechar o app'}</button>` : ''}
+        ${String(it.id).startsWith('epic:') ? '<button class="round wide nav" data-gp="epic">Ver conquistas na Epic</button>' : ''}
+        ${naHome ? '<button class="round wide nav" data-gp="remover">Remover da tela inicial</button>' : '<button class="round wide nav" data-gp="home">Colocar na tela inicial</button>'}
+        ${FIXED.includes(it.id) ? '' : '<button class="round wide nav danger" data-gp="desinstalar">Desinstalar</button>'}
+      </div>
+    </div>`;
+  paintBg(box.querySelector('.gpcover'), it);
+  box.querySelectorAll('[data-shot]').forEach(b => b.onclick = () => { shots = pageShots; openShot(+b.dataset.shot); });
+  box.querySelectorAll('[data-gp]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.gp;
+    if (k === 'jogar') launch(it);
+    else if (k === 'voltar') { sndBack(); openView(gameReturn === 'jogo' ? 'jogos' : gameReturn); }
+    else if (k === 'retry') renderGamePage(it);
+    else if (k === 'fixar') { toggleFix(it, true); renderGamePage(it, 'fixar'); }
+    else if (k === 'estrelas') { sndOk(); starsGame = it.id; openView('estrelas'); }
+    else if (k === 'epic') { S.achEpic(); toast('Abra o jogo na biblioteca da Epic pra ver as conquistas'); }
+    else if (k === 'home') { pinFront(it); save(); renderTiles(); toast(it.name + ' foi pra tela inicial'); renderGamePage(it, 'remover'); }
+    else if (k === 'remover') { cfg.pinned = cfg.pinned.filter(p => p.id !== it.id); save(); renderTiles(); toast(it.name + ' saiu da tela inicial'); renderGamePage(it, 'home'); }
+    else if (k === 'fechar') confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', async () => { await fecharJogo(it); renderGamePage(it, 'jogar'); });
+    else if (k === 'desinstalar') desinstalar(it);
+  });
+  const alvo = (keepFocusKind && box.querySelector(`[data-gp="${keepFocusKind}"]`)) || box.querySelector('[data-gp="jogar"]');
+  setFocus(alvo, true);
 }
 
 // ===================== Biblioteca e Apps =====================
@@ -404,12 +777,28 @@ function gridItems() {
   const h = cfg.hidden || [];
   return (view === 'apps' ? lib.apps : lib.games).filter(x => !h.includes(x.id));
 }
+let libErro = false;
 function renderGrid() {
   const g = $('grid'), items = gridItems();
   $('gridTitle').textContent = view === 'apps' ? 'Aplicativos' : 'Biblioteca de jogos';
-  if (!items) { g.innerHTML = '<p class="muted">Procurando no seu PC...</p>'; return; }
-  if (!items.length) { g.innerHTML = `<p class="muted">${view === 'apps' ? 'Nenhum aplicativo encontrado.' : 'Nenhum jogo encontrado.'}</p>`; return; }
-  g.innerHTML = items.map((a, i) => `<button class="card nav" data-g="${i}"><div class="pic">${picHtml(a)}</div><span>${esc(a.name)}</span></button>`).join('');
+  if (libErro) {
+    g.innerHTML = emptyHtml(ICON.alert, 'Não deu pra procurar no PC', 'Algo travou a procura de jogos e aplicativos. Tente de novo.', '<button class="pill nav" id="gridRetry">Tentar de novo</button>');
+    $('gridRetry').onclick = () => { libErro = false; renderGrid(); scan(true); };
+    if (document.body.classList.contains('pad')) setFocus($('gridRetry'), true);
+    return;
+  }
+  if (!items) { g.innerHTML = '<p class="muted">Procurando no seu PC...</p>' + skelGrid(10); return; }
+  if (!items.length) {
+    g.innerHTML = emptyHtml(view === 'apps' ? ICON.grid : ICON.pad,
+      view === 'apps' ? 'Nenhum aplicativo por aqui' : 'Nenhum jogo por aqui ainda',
+      view === 'apps' ? 'Atualize a lista pra procurar aplicativos instalados no PC.' : 'Atualize a lista pra procurar no PC, ou baixe um jogo na Stark Store.',
+      `<button class="pill nav" id="gridRetry">Atualizar lista</button>${view === 'apps' ? '' : '<button class="round wide nav" id="gridStore">Abrir a Stark Store</button>'}`);
+    $('gridRetry').onclick = () => scan(true);
+    const gs = $('gridStore'); if (gs) gs.onclick = () => { sndOk(); openView('store'); };
+    if (document.body.classList.contains('pad')) setFocus($('gridRetry'), true);
+    return;
+  }
+  g.innerHTML = items.map((a, i) => `<button class="card nav" data-g="${i}" aria-label="${esc(a.name)}${isOpen(a) ? ' (aberto)' : ''}"><div class="pic">${picHtml(a)}${isOpen(a) ? '<span class="openbadge"><i></i>Aberto</span>' : ''}</div><span>${esc(a.name)}</span></button>`).join('');
   g.querySelectorAll('.card').forEach(b => {
     const it = items[+b.dataset.g];
     paintBg(b.querySelector('.pic'), it);
@@ -427,17 +816,21 @@ function openView(v) {
   $('tabFriends').classList.toggle('on', v === 'amigos');
   $('viewFriends').hidden = v !== 'amigos';
   $('viewJogos').hidden = v !== 'jogos';
+  $('viewGame').hidden = v !== 'jogo';
+  $('viewWeek').hidden = v !== 'resumo';
   $('viewGrid').hidden = !(v === 'apps' || v === 'biblioteca');
   $('viewDownloads').hidden = v !== 'downloads';
   $('viewShots').hidden = v !== 'capturas';
   $('viewSearch').hidden = v !== 'busca';
   $('viewStars').hidden = v !== 'estrelas';
   $('viewSettings').hidden = v !== 'ajustes';
-  const shown = { ajustes: 'viewSettings', busca: 'viewSearch', amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
+  const shown = { ajustes: 'viewSettings', busca: 'viewSearch', amigos: 'viewFriends', estrelas: 'viewStars', jogos: 'viewJogos', jogo: 'viewGame', resumo: 'viewWeek', apps: 'viewGrid', biblioteca: 'viewGrid', downloads: 'viewDownloads', store: 'viewStore', capturas: 'viewShots' }[v];
   if (shown) { const el = $(shown); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
   $('viewStore').hidden = v !== 'store';
   document.body.classList.toggle('instore', v === 'store');
-  if (v === 'jogos') setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+  if (v === 'jogos') { renderActivity(); refreshActivity(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); }
+  else if (v === 'jogo') { /* a página do jogo foca o botão Jogar ao desenhar */ }
+  else if (v === 'resumo') renderWeek();
   else if (v === 'downloads') { renderDownloads(); setFocus($('dlList').querySelector('.nav') || $('btnDlClear'), true); }
   else if (v === 'store') { if (window.storeEnter) storeEnter(); }
   else if (v === 'capturas') renderShots();
@@ -445,13 +838,16 @@ function openView(v) {
   else if (v === 'ajustes') renderSettings();
   else if (v === 'busca') renderSearchView();
   else if (v === 'amigos') { friendId = null; $('frBody').innerHTML = ''; renderFriends(); }
-  else { renderGrid(); setFocus($('grid').querySelector('.card') || $('btnRescan'), true); }
+  else { renderGrid(); setFocus($('grid').querySelector('.card') || $('grid').querySelector('.nav') || $('btnRescan'), true); }
   renderHints();
 }
 
 async function scan(showToast) {
   if (showToast) toast('Procurando jogos e apps...');
-  const r = await S.scan();
+  let r;
+  try { r = await S.scan(); } catch (e) { libErro = true; if (view === 'apps' || view === 'biblioteca') renderGrid(); if (showToast) toast('Não deu pra procurar agora'); return; }
+  if (!r || !Array.isArray(r.games)) { libErro = true; if (view === 'apps' || view === 'biblioteca') renderGrid(); return; }
+  libErro = false;
   for (const t of TVAPPS) if (!t.icon) { const d = await ST.icon(t.iconUrl); if (d) t.icon = d; }
   r.apps = [GALERIA, YOUTUBE, ...TVAPPS, ...r.apps.filter(a => a.id !== YOUTUBE.id && a.id !== GALERIA.id && !TVAPPS.some(t => t.id === a.id))];
   lib = r;
@@ -479,21 +875,33 @@ async function scan(showToast) {
   if (!yt.icon) { await ensureIcon(yt); YOUTUBE.icon = yt.icon; }
   else YOUTUBE.icon = yt.icon;
   save();
-  renderTiles();
+  renderTiles(); renderActivity(true);
   if (view === 'apps' || view === 'biblioteca') renderGrid();
   if (showToast) toast('Lista atualizada');
 }
 
 // ===================== Abrir jogos e apps =====================
+async function fecharJogo(it) {
+  const atual = running.game && running.id === it.id;
+  const ok = atual ? await S.closeGame().then(() => true).catch(() => false)
+    : await callOpt(['gamesClose'], 'games:close', it.id);
+  if (atual) setRunning({ game: false });
+  toast(ok ? it.name + ' foi fechado' : 'Não deu pra fechar ' + it.name);
+  return ok;
+}
 async function launch(it) {
   if (!it) return;
   sndOk();
   if (running.game && running.id === it.id) { await S.resumeGame(); return; }
+  if (isOpen(it)) { // Quick Resume: só traz a janela do jogo aberto pra frente, sem abrir de novo
+    const ok = await callOpt(['gamesResume'], 'games:resume', it.id);
+    if (ok) { cfg.lastPlayed[it.id] = Date.now(); pinFront(it); save(); renderTiles(); renderActivity(true); return; }
+  }
   if (lastGameEnd.id === it.id && Date.now() - lastGameEnd.t < 2500) return; // apertou A junto com o fechar: não abre de novo
   if (it.launch && it.launch.type === 'internal') { cfg.lastPlayed[it.id] = Date.now(); pinFront(it); save(); renderTiles(); openView('capturas'); return; }
   // pede pro Windows abrir na hora; a tela se arruma enquanto o jogo carrega
   const go = S.launch(it);
-  showLoading(it);
+  if (!isOpen(it)) showLoading(it);
   cfg.lastPlayed[it.id] = Date.now();
   pinFront(it);
   requestAnimationFrame(() => { renderTiles(); save(); });
@@ -567,6 +975,8 @@ function closeModal(silent) {
 function restoreFocus() {
   if (returnFocus && returnFocus.isConnected && returnFocus.offsetParent) return setFocus(returnFocus, true);
   if (view === 'jogos') setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true);
+  else if (view === 'jogo') setFocus($('gameBody').querySelector('[data-gp="jogar"]') || $('gameBody').querySelector('.nav'), true);
+  else if (view === 'resumo') setFocus($('weekBody').querySelector('.nav'), true);
   else if (view === 'store') setFocus(document.querySelector('#viewStore .nav'), true);
   else if (view === 'downloads') setFocus($('dlList').querySelector('.nav') || $('btnDlClear'), true);
   else setFocus($('grid').querySelector('.card') || $('btnRescan'), true);
@@ -587,10 +997,11 @@ const FIXED = ['edge', 'explorer', YOUTUBE.id, GALERIA.id, ...TVAPPS.map(t => t.
 function menuTile(i) {
   const x = tiles()[i];
   if (!x || x.type !== 'item') return false; // Stark Store e Biblioteca não saem do lugar
-  const it = x.it, p = i - 1, isRun = running.game && running.id === it.id;
+  const it = x.it, p = i - 1, isRun = isOpen(it), isAtual = running.game && running.id === it.id;
   modal(it.name, '', [
+    { label: 'Página do jogo', fn: () => openGamePage(it, 'jogos') },
     { label: isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
-    ...(isRun ? [{ label: running.web || it.kind !== 'game' ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', async () => { await S.closeGame(); setRunning({ game: false }); toast(it.name + ' foi fechado'); }) }] : []),
+    ...(isRun ? [{ label: running.web && isAtual || it.kind !== 'game' ? 'Fechar o app' : 'Fechar o jogo', danger: true, fn: () => confirmar(it.kind === 'game' ? 'Fechar o jogo?' : 'Fechar o app?', () => fecharJogo(it)) }] : []),
     ...(it.kind === 'game' ? [{ label: 'Ver estrelas do jogo', fn: () => { starsGame = it.id; openView('estrelas'); } }] : []),
     ...(it.id.startsWith('epic:') ? [{ label: 'Ver conquistas na Epic', fn: () => { S.achEpic(); toast('Abra o jogo na biblioteca da Epic pra ver as conquistas'); } }] : []),
     { label: it.fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
@@ -603,7 +1014,8 @@ function menuTile(i) {
 function menuGrid(it) {
   const ja = cfg.pinned.some(p => p.id === it.id);
   modal(it.name, '', [
-    { label: it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
+    { label: 'Página do jogo', fn: () => openGamePage(it, view) },
+    { label: isOpen(it) ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir', fn: () => launch(it) },
     ja ? { label: 'Já está na tela inicial' } : { label: 'Colocar na tela inicial', fn: () => { pinFront(it); save(); renderTiles(); toast(it.name + ' foi pra tela inicial'); } },
     { label: (cfg.pinned.find(p => p.id === it.id) || {}).fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     ...(FIXED.includes(it.id) ? [] : [
@@ -729,15 +1141,39 @@ async function runLimpeza(recycle) {
 }
 // ===================== Ajustes (tela própria, estilo Xbox: categorias à esquerda, opções à direita) =====================
 function applyBorda() { document.documentElement.classList.toggle('borda1', cfg.borda === 1); document.documentElement.classList.toggle('borda2', cfg.borda === 2); }
+const SET_ICO = pth => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pth}</svg>`;
 const SET_CATS = [
-  { id: 'geral', name: 'Geral', ico: '⚙' },
-  { id: 'visual', name: 'Aparência', ico: '🖼' },
-  { id: 'som', name: 'Som', ico: '🔊' },
-  { id: 'internet', name: 'Internet', ico: '📶' },
-  { id: 'bluetooth', name: 'Bluetooth', ico: '🎧' },
-  { id: 'sistema', name: 'Sistema e permissões', ico: '🛡' },
-  { id: 'sobre', name: 'Atualizações e sobre', ico: 'ℹ' }
+  { id: 'geral', name: 'Geral', ico: SET_ICO('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>') },
+  { id: 'visual', name: 'Aparência', ico: SET_ICO('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M4 18l5.5-5 3.5 3.5L17 12l3 3.5"/>') },
+  { id: 'som', name: 'Som', ico: SET_ICO('<path d="M4 9.5v5h3.5L13 19V5L7.5 9.5z"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>') },
+  { id: 'internet', name: 'Internet', ico: SET_ICO('<path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.8a10.5 10.5 0 0 1 13 0M8.6 16.4a5.5 5.5 0 0 1 6.8 0"/><circle cx="12" cy="19.6" r="1" fill="currentColor" stroke="none"/>') },
+  { id: 'bluetooth', name: 'Bluetooth', ico: SET_ICO('<path d="M7 8l10 8-5 4V4l5 4L7 16"/>') },
+  { id: 'sistema', name: 'Sistema e permissões', ico: SET_ICO('<path d="M12 3l7 2.5V11c0 4.8-3 8.2-7 10-4-1.8-7-5.2-7-10V5.5z"/><path d="M9 11.8l2.2 2.2L15.5 9.7"/>') },
+  { id: 'diag', name: 'Diagnóstico', ico: SET_ICO('<path d="M3 12h4l2.5-6 4 12L16 12h5"/>') },
+  { id: 'sobre', name: 'Atualizações e sobre', ico: SET_ICO('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>') }
 ];
+async function loadDiag() {
+  if (setCache.diagBusy) return; setCache.diagBusy = true;
+  const d = await callOpt(['diagInfo', 'getDiag', 'diagnostico'], 'diag:info');
+  setCache.diag = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  setCache.diagBusy = false;
+  if (view === 'ajustes' && setCat === 'diag') renderSetPanel(true);
+}
+async function copiarRelatorio() {
+  toast('Preparando o relatório...');
+  const r = await callOpt(['diagCopy', 'copyDiag', 'copiarRelatorio'], 'diag:copy');
+  if (r && r.ok) return toast('Relatório copiado! É só colar na conversa');
+  const texto = typeof r === 'string' ? r : r && (r.text || r.texto || r.report || r.relatorio);
+  if (texto) {
+    try { await navigator.clipboard.writeText(texto); return toast('Relatório copiado! É só colar na conversa'); } catch (e) {}
+    return toast('Relatório pronto pra colar');
+  }
+  if (r === true || (r && r.ok)) return toast('Relatório copiado! É só colar na conversa');
+  // sem o IPC novo: usa o relatório que já existia (arquivo na pasta Downloads)
+  const f = await S.report().catch(() => null);
+  if (f) modal('Relatório salvo', 'O arquivo "' + f.name + '" foi salvo na pasta Downloads do PC. Pra me mandar: na conversa comigo, aperte o clipe (anexar) e escolha esse arquivo.', [{ label: 'Abrir a pasta Downloads', fn: () => S.openDownloads() }, { label: 'OK' }]);
+  else toast('Não deu pra preparar o relatório agora');
+}
 let setCat = 'geral', setInfo = {}, setCache = {};
 async function loadNet() { if (setCache.netBusy) return; setCache.netBusy = true; try { setCache.net = await S.netInfo(); } catch (e) { setCache.net = { adapters: [], nets: [] }; } setCache.netBusy = false; if (view === 'ajustes' && setCat === 'internet') renderSetPanel(true); }
 async function loadBt() { if (setCache.btBusy) return; setCache.btBusy = true; try { const [l, h] = await Promise.all([S.btList(), S.btHas()]); setCache.bt = l; setCache.btHas = h; } catch (e) { setCache.bt = []; } setCache.btBusy = false; if (view === 'ajustes' && setCat === 'bluetooth') renderSetPanel(true); }
@@ -819,8 +1255,26 @@ function setRows(cat) {
     { t: 'Pedidos de permissão do Windows', d: 'O aviso "Deseja permitir..." só aceita mouse de verdade', v: I.uacFree ? 'Liberar sozinho' : 'Perguntar', fn: () => menuUac(I.uacFree) },
     { t: 'Fechar todos os apps abertos', d: 'Fecha tudo que está aberto no PC', v: '', danger: true, fn: () => confirmar('Fechar todos os apps abertos?', () => { S.closeAll(); toast('Fechando tudo...'); }, 'Coisas que não foram salvas podem ser perdidas.') }
   ];
+  if (cat === 'diag') {
+    const D = setCache.diag;
+    if (!D) { loadDiag(); return [{ t: 'Lendo o diagnóstico...', d: 'Só um instante', v: '', fn: null }]; }
+    const ultimoErro = D.lastError || D.ultimoErro || D.erro || D.error || '';
+    return [
+      { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: String(D.version || D.versao || I.ver || ''), fn: null },
+      { t: 'Último erro', d: ultimoErro ? ((D.lastErrorWhen ? D.lastErrorWhen + ' · ' : '') + String(ultimoErro).replace(/\s+/g, ' ')).slice(0, 140) : 'Nenhum erro registrado', v: '', fn: ultimoErro ? () => modal('Último erro', String(ultimoErro), [{ label: 'OK' }]) : null },
+      ...(D.sistema || D.system ? [{ t: 'Este PC', d: String(D.sistema || D.system).slice(0, 140), v: '', fn: null }] : []),
+      { t: 'Copiar relatório', d: 'Copia um resumo do que aconteceu pra você colar na conversa quando algo der errado', v: '', fn: () => copiarRelatorio() },
+      { t: 'Salvar relatório em arquivo', d: 'Salva na pasta Downloads do PC', v: '', fn: async () => { const f = await S.report().catch(() => null); toast(f ? 'Relatório salvo na pasta Downloads' : 'Não deu pra salvar agora'); } },
+      { t: 'Atualizar diagnóstico', d: 'Lê de novo a versão e o último erro', v: '', fn: () => { setCache.diag = null; renderSetPanel(true); } }
+    ];
+  }
   return [
     { t: 'Verificar atualizações', d: 'Procura uma versão nova do StarkOS', v: '', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } },
+    { t: 'Novidades da atualização', d: 'O que muda na versão nova, em linguagem simples', v: '', fn: async () => {
+      toast('Procurando as novidades...');
+      const notas = await notasAtualizacao();
+      modal('Novidades da atualização', notas || 'Nenhuma novidade pra mostrar agora. Quando sair uma versão nova, o que muda aparece aqui e antes de instalar.', [{ label: 'OK' }]);
+    } },
     { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: I.ver || '', fn: null },
     { t: 'Relatório de problemas', d: 'Salva o que aconteceu no StarkOS num arquivo pra você mandar quando algo der errado', v: '', fn: async () => {
       toast('Preparando o relatório...');
@@ -899,13 +1353,25 @@ async function menuJogo(info) {
   ]);
 }
 let lastGameEnd = { t: 0, id: null };
+let sessAtual = null; // { id, t0 } pra saber quanto durou a última sessão
+function fechaSessao() {
+  if (!sessAtual) return;
+  const dur = Math.round((Date.now() - sessAtual.t0) / 1000);
+  if (dur >= 20) { const a = atividade(); a.sessoes[sessAtual.id] = { dur, at: Date.now() }; ativSave(true); }
+  sessAtual = null;
+}
 function setRunning(info) {
+  const novoId = info && info.game ? info.id : null;
+  if (sessAtual && sessAtual.id !== novoId) fechaSessao();
+  if (novoId && !sessAtual) sessAtual = { id: novoId, t0: Date.now() };
   if (running.game && info && !info.game) { lastGameEnd = { t: Date.now(), id: running.id }; if (ld) hideLoading(); }
   if (ld && info && info.game && (info.id === ld.it.id || info.web || Date.now() - ld.t0 > 2500)) finishLoading();
   const was = running.game;
   running = info || { game: false };
   musicKey = null; updateMusic();
-  renderTiles();
+  tilesSig = '';
+  renderTiles(); renderActivity(true);
+  if (!running.game) refreshActivity();
   if (!running.game) { stopLive(); useSnap(false); }
   else if (!was || info.hwnd !== liveHwnd) { stopLive(); useSnap(false); liveHwnd = info.hwnd; startLive(); }
   else if (!liveStream && !snapMode) startLive();
@@ -985,7 +1451,7 @@ function renderSearchView() {
 // Todos os resultados usam o mesmo cartão, com etiqueta dizendo se funciona com controle.
 let bSeq = 0;
 const CTRL_TXT = { sim: 'Funciona com controle', parcial: 'Controle em parte', nao: 'Mouse e teclado', mouse: 'Controle vira mouse', '?': 'Controle: sem informação' };
-const ctrlTag = c => c ? `<div class="rcctrl ${c === 'sim' ? 'ok' : c === 'parcial' || c === 'mouse' ? 'meio' : c === 'nao' ? 'nao' : ''}">${c === 'sim' || c === 'parcial' || c === 'mouse' ? '🎮 ' : ''}${CTRL_TXT[c] || ''}</div>` : '';
+const ctrlTag = c => c ? `<div class="rcctrl ${c === 'sim' ? 'ok' : c === 'parcial' || c === 'mouse' ? 'meio' : c === 'nao' ? 'nao' : ''}">${c === 'sim' || c === 'parcial' || c === 'mouse' ? ICON.pad : ICON.kb}${CTRL_TXT[c] || ''}</div>` : '';
 function rcard(o, attrs) {
   return `<button class="rc nav" ${attrs}><div class="rcimg ${o.icon ? 'ico' : ''}">${o.img ? `<img src="${esc(o.img)}" alt="" onerror="this.remove()">` : `<span>${esc((o.name || '?')[0])}</span>`}</div>
     <div class="rcname">${esc(o.name)}</div><div class="rcmeta">${o.inst ? '<em class="binst">Instalado</em>' : esc(o.sub || '')}</div>${ctrlTag(o.ctrl)}</button>`;
@@ -1219,16 +1685,24 @@ async function renderFriends() {
   if (!steamUser) await refreshSteamUser();
   if (!steamUser) {
     $('frTitle').textContent = 'Amigos';
-    body.innerHTML = `<div class="frempty"><p class="muted">Entre com a sua conta da Steam pra ver os seus amigos e o que eles estão jogando.</p><button class="pill nav" id="frLogin">Entrar com a Steam</button></div>`;
+    body.innerHTML = emptyHtml(ICON.people, 'Seus amigos da Steam', 'Entre com a sua conta da Steam pra ver os seus amigos e o que eles estão jogando.', '<button class="pill nav" id="frLogin">Entrar com a Steam</button>');
     $('frLogin').onclick = async () => { toast('Entre na sua conta na página da Steam'); const r = await S.steamLogin(); await refreshSteamUser(); toast(r ? 'Conectado como ' + r.name : 'Não deu pra entrar'); renderFriends(); };
     setFocus($('frLogin'), true); return;
   }
   if (friendId) return renderFriend(friendId);
   $('frTitle').textContent = 'Amigos';
-  if (!body.children.length) body.innerHTML = '<p class="muted">Carregando seus amigos...</p>';
-  const r = await S.friends();
+  if (!body.querySelector('.frgrid')) body.innerHTML = '<p class="muted">Carregando seus amigos...</p>' + skelRows(4);
+  let r = null;
+  try { r = await S.friends(); } catch (e) {}
   if (view !== 'amigos' || friendId) return;
-  if (!r || !r.list.length) { body.innerHTML = `<p class="muted">${r && r.priv ? 'A sua lista de amigos está privada na Steam.' : 'Nenhum amigo encontrado (ou sem internet).'}</p>`; return; }
+  if (!r || !r.list.length) {
+    body.innerHTML = emptyHtml(ICON.people, r && r.priv ? 'Lista de amigos privada' : 'Nenhum amigo por aqui',
+      r && r.priv ? 'A sua lista de amigos está privada na Steam. Deixe ela pública nas configurações de privacidade da Steam pra aparecer aqui.' : 'Não achei amigos agora. Confira a internet e tente de novo.',
+      '<button class="pill nav" id="frRetry">Tentar de novo</button>');
+    $('frRetry').onclick = () => renderFriends();
+    setFocus($('frRetry'), true);
+    return;
+  }
   const keep = focused && focused.dataset.fid;
   const grp = (t, l) => l.length ? `<h3 class="frh">${t} <small>${l.length}</small></h3><div class="frgrid">${l.map(f => `<button class="fr nav ${f.state}" data-fid="${f.id}"><img src="${esc(f.avatar)}" alt=""><div><b>${esc(f.name)}</b><span>${f.state === 'jogando' ? 'Jogando ' + esc(f.text) : f.state === 'online' ? 'Online' : esc(f.text || 'Offline')}</span></div></button>`).join('')}</div>` : '';
   body.innerHTML = grp('Jogando agora', r.list.filter(f => f.state === 'jogando')) + grp('Online', r.list.filter(f => f.state === 'online')) + grp('Offline', r.list.filter(f => f.state === 'offline'));
@@ -1239,8 +1713,15 @@ async function renderFriends() {
 }
 async function renderFriend(id) {
   const body = $('frBody');
-  body.innerHTML = '<p class="muted">Carregando o perfil...</p>';
-  const p = await S.friend(id);
+  body.innerHTML = '<p class="muted">Carregando o perfil...</p>' + skelRows(3);
+  let p = null;
+  try { p = await S.friend(id); } catch (e) {}
+  if (friendId === id && (!p || !p.name)) {
+    body.innerHTML = emptyHtml(ICON.alert, 'Não deu pra abrir o perfil', 'Confira a internet e tente de novo.', '<button class="pill nav" id="frRetry">Tentar de novo</button>');
+    $('frRetry').onclick = () => renderFriend(id);
+    setFocus($('frRetry'), true);
+    return;
+  }
   if (friendId !== id) return;
   $('frTitle').textContent = p.name || 'Perfil';
   body.innerHTML = `
@@ -1298,7 +1779,7 @@ async function renderStars() {
   body.querySelectorAll('img.ccbg[data-name]').forEach(async im => { const u = await S.artByName(im.dataset.name.replace(/\.exe.*$/i, '').replace(/ - Atalho$/i, '')); if (u) { im.src = u; im.hidden = false; } });
   setFocus(body.querySelector('.nav'), true);
 }
-S.onAchChanged(() => { refreshSteamUser(); if (view === 'estrelas') renderStars(); const c = cur(); if (view === 'jogos' && c && c.it) loadStats(c.it, true); });
+S.onAchChanged(() => { refreshSteamUser(); actData.at = 0; refreshActivity(); if (view === 'estrelas') renderStars(); const c = cur(); if (view === 'jogos' && c && c.it) loadStats(c.it, true); });
 
 // ===================== Capturas de tela =====================
 let shots = [], shotIdx = -1;
@@ -1306,7 +1787,8 @@ async function renderShots() {
   shots = await S.shots();
   const g = $('shotGrid');
   const isVid = u => /\.(webm|mp4)$/i.test(u);
-  g.innerHTML = shots.length ? shots.map((u, i) => `<button class="shot nav" data-s="${i}">${isVid(u) ? `<video src="${esc(u)}" muted preload="metadata"></video><span class="play">▶</span>` : `<img src="${esc(u)}" alt="">`}</button>`).join('') : '<p class="muted">Nada aqui ainda. Aperte o botão do meio do controle e escolha "Captura de tela" ou "Gravar vídeo".</p>';
+  g.innerHTML = shots.length ? shots.map((u, i) => `<button class="shot nav" data-s="${i}">${isVid(u) ? `<video src="${esc(u)}" muted preload="metadata"></video><span class="play">▶</span>` : `<img src="${esc(u)}" alt="">`}</button>`).join('')
+    : emptyHtml(ICON.shot, 'Nenhuma captura ainda', 'Durante um jogo, aperte o botão do meio do controle e escolha "Captura de tela" ou "Gravar vídeo". Suas fotos e vídeos aparecem aqui.');
   g.querySelectorAll('.shot').forEach(b => b.onclick = () => openShot(+b.dataset.s));
   setFocus(g.querySelector('.nav'), true);
 }
@@ -1384,12 +1866,23 @@ function dlInfo(d) {
   const sp = d.speed > 0 && d.state === 'baixando' ? ' · ' + fmtB(d.speed) + '/s' : '';
   return `${fmtB(d.done)} de ${fmtB(d.total)}${sp}`;
 }
+let dlsCarregou = false, dlsErro = false;
 function renderDownloads() {
   const box = $('dlList');
   const active = dls.filter(d => d.state !== 'concluido').length;
   $('dlBadge').hidden = !active; $('dlBadge').textContent = active;
   if (view !== 'downloads') return;
-  if (!dls.length) { box.innerHTML = '<p class="muted">Nenhum download agora. Tudo que você baixar na Stark Store, na Steam, na Microsoft Store ou no navegador aparece aqui.</p>'; return; }
+  if (dlsErro) {
+    box.innerHTML = emptyHtml(ICON.alert, 'Não deu pra ler os downloads', 'Tente de novo daqui a pouco.', '<button class="pill nav" id="dlRetry">Tentar de novo</button>');
+    $('dlRetry').onclick = () => { dlsErro = false; dlsCarregou = false; renderDownloads(); carregaDownloads(); };
+    return;
+  }
+  if (!dlsCarregou) { box.innerHTML = '<p class="muted">Carregando os downloads...</p>' + skelRows(3); return; }
+  if (!dls.length) {
+    box.innerHTML = emptyHtml(ICON.dl, 'Nenhum download agora', 'Tudo que você baixar na Stark Store, na Steam, na Microsoft Store ou no navegador aparece aqui.', '<button class="pill nav" id="dlStore">Abrir a Stark Store</button>');
+    $('dlStore').onclick = () => { sndOk(); openView('store'); };
+    return;
+  }
   const keep = focused && focused.dataset.dl ? focused.dataset.dl + focused.dataset.act : null;
   box.innerHTML = dls.map(d => `
     <div class="dlrow">
@@ -1440,7 +1933,8 @@ $('dsExit').onclick = () => { sndBack(); hideDlScreen(); };
 $('dsPause').onclick = () => { const d = dls.find(x => x.id === dsId); if (d) dlAction(d.id, d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'); };
 $('dsCancel').onclick = () => { const id = dsId; hideDlScreen(); confirmar('Cancelar o download?', () => ST.dlCancel(id)); };
 
-ST.onDownloads(list => { dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons(); });
+ST.onDownloads(list => { dlsCarregou = true; dlsErro = false; dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons(); });
+function carregaDownloads() { ST.dlList().then(l => { dls = Array.isArray(l) ? l : []; dlsCarregou = true; renderDownloads(); }).catch(() => { dlsErro = true; renderDownloads(); }); }
 ST.onDlDone(async d => {
   toast(d.name + ' terminou de baixar!');
   sndOk();
@@ -1453,14 +1947,35 @@ ST.onDlDone(async d => {
 $('btnDlClear').onclick = () => ST.dlClear();
 
 let manualCheck = false;
-S.onUpdate(d => {
-  if (d.state === 'disponivel') modal('Atualização disponível', `A versão ${d.version} do StarkOS está pronta pra baixar.`, [
-    { label: 'Atualizar agora', fn: () => { S.downloadUpdate(); toast('Baixando a atualização: acompanhe na aba Downloads'); setTimeout(() => openView('downloads'), 400); } }, { label: 'Depois' }
-  ]);
+function notasSimples(bruto) {
+  let txt = '';
+  if (typeof bruto === 'string') txt = bruto;
+  else if (Array.isArray(bruto)) txt = bruto.map(x => typeof x === 'string' ? x : x && (x.text || x.titulo || x.title) || '').filter(Boolean).join('\n');
+  else if (bruto && typeof bruto === 'object') txt = bruto.notes || bruto.notas || bruto.body || bruto.texto || bruto.text || '';
+  const linhas = String(txt || '').split(/\r?\n/)
+    .map(l => l.replace(/^#+\s*/, '').replace(/^[-*•]\s*/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim())
+    .filter(l => l && !/^(what'?s changed|full changelog|novidades)[:.]?$/i.test(l) && !/^https?:/i.test(l))
+    .slice(0, 8);
+  return linhas.length ? linhas.map(l => '• ' + l.slice(0, 160)).join('\n') : '';
+}
+async function notasAtualizacao(versao) {
+  const r = await callOpt(['updateNotes', 'getUpdateNotes', 'notasAtualizacao'], 'update:notes', versao);
+  return notasSimples(r);
+}
+S.onUpdate(async d => {
+  if (d.state === 'disponivel') {
+    const notas = await notasAtualizacao(d.version);
+    modal('Atualização disponível', `A versão ${d.version} do StarkOS está pronta pra baixar.` + (notas ? '\n\nO que muda:\n' + notas : '\n\nEla traz melhorias e correções pro StarkOS.'), [
+      { label: 'Atualizar agora', fn: () => { S.downloadUpdate(); toast('Baixando a atualização: acompanhe na aba Downloads'); setTimeout(() => openView('downloads'), 400); } }, { label: 'Depois' }
+    ]);
+  }
   else if (d.state === 'baixando') { if (manualCheck) { toast('A atualização já está baixando (' + d.percent + '%)'); openView('downloads'); } }
-  else if (d.state === 'pronta') modal('Atualização baixada', 'O StarkOS vai reiniciar pra terminar.', [
-    { label: 'Reiniciar o StarkOS', fn: () => S.installUpdate() }, { label: 'Depois' }
-  ]);
+  else if (d.state === 'pronta') {
+    const notas = await notasAtualizacao(d.version);
+    modal('Atualização baixada', 'O StarkOS vai reiniciar pra terminar de instalar.' + (notas ? '\n\nO que muda:\n' + notas : ''), [
+      { label: 'Reiniciar o StarkOS', fn: () => S.installUpdate() }, { label: 'Depois' }
+    ]);
+  }
   else if (d.state === 'nada' && manualCheck) toast('O StarkOS já está atualizado');
   else if (d.state === 'erro' && manualCheck) toast('Não deu pra procurar atualizações agora. Confira a internet e tente de novo');
   manualCheck = false;
@@ -1504,13 +2019,25 @@ function move(dir) {
     if (dir === 'right' && focused.classList.contains('scat')) { const r = $('setRows').querySelector('.setrow'); if (r) return setFocus(r); }
     if (dir === 'left' && focused.classList.contains('setrow')) return setFocus($('setCats').querySelector('.scat.on'));
   }
-  // no painel de estatísticas: esquerda/direita só andam entre as estatísticas; cima volta pro botão Jogar
+  // cards de atividade: esquerda/direita entre eles, cima volta pro Jogar, baixo vai pras estatísticas
+  if (focused && focused.classList.contains('actcard') && !modalOpen) {
+    const cards = [...document.querySelectorAll('#activity .actcard')], i = cards.indexOf(focused);
+    if (dir === 'left') return i > 0 && setFocus(cards[i - 1]);
+    if (dir === 'right') return i < cards.length - 1 && setFocus(cards[i + 1]);
+    if (dir === 'up') return setFocus($('btnJogar'));
+    if (dir === 'down') { const st = document.querySelector('#stats .sti'); if (st && !$('stats').hidden) return setFocus(st); return; }
+  }
+  if ((focused === $('btnJogar') || focused === $('btnMais')) && dir === 'down' && !modalOpen) {
+    const card = document.querySelector('#activity .actcard');
+    if (card) return setFocus(card);
+  }
+  // no painel de estatísticas: esquerda/direita só andam entre as estatísticas; cima volta pros cards
   if (focused && focused.classList.contains('sti') && !modalOpen) {
     const sts = [...document.querySelectorAll('#stats .sti')], i = sts.indexOf(focused);
     if (dir === 'left') return i > 0 && setFocus(sts[i - 1]);
     if (dir === 'right') return i < sts.length - 1 && setFocus(sts[i + 1]);
     if (dir === 'down') return;
-    if (dir === 'up') return setFocus($('btnJogar'));
+    if (dir === 'up') return setFocus(document.querySelector('#activity .actcard') || $('btnJogar'));
   }
   const list = navCandidates();
   if (!focused || !list.includes(focused)) return setFocus(list[0]);
@@ -1545,6 +2072,15 @@ function optionsFor(el) {
   if (el.classList.contains('tile')) return menuTile(+el.dataset.i);
   if (el.dataset.g != null) { const it = gridItems()[+el.dataset.g]; if (it) { menuGrid(it); return true; } }
   if (view === 'jogos' && (el === $('btnJogar') || el === $('btnMais'))) return menuTile(sel);
+  if (el.classList.contains('actcard')) {
+    if (el.dataset.act === 'continuar') { const it = ultimoJogo(); if (it) { openGamePage(it, 'jogos'); return true; } }
+    return true; // nos outros cards o A já abre o destino; Start não abre a Energia sem querer
+  }
+  if (view === 'jogo' && gamePageIt) {
+    const i = cfg.pinned.findIndex(x => x.id === gamePageIt.id);
+    if (i >= 0) return menuTile(i + 1);
+    return true;
+  }
   return false;
 }
 function press(btn) {
@@ -1571,6 +2107,8 @@ function press(btn) {
     if (view === 'estrelas' && starsGame) { sndBack(); starsGame = null; return renderStars(); }
     if (view === 'ajustes' && focused && focused.classList.contains('setrow')) { sndBack(); return setFocus($('setCats').querySelector('.scat.on'), true); }
     if (view === 'amigos' && friendId) { sndBack(); friendId = null; return renderFriends(); }
+    if (view === 'jogo') { sndBack(); return openView(gameReturn === 'jogo' ? 'jogos' : gameReturn); }
+    if (view === 'resumo') { sndBack(); return openView('jogos'); }
     if (view !== 'jogos') { sndBack(); return openView('jogos'); }
     return;
   }
@@ -1582,7 +2120,7 @@ function press(btn) {
   }
   if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
     const order = ['jogos', 'apps', 'amigos', 'downloads'];
-    const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas', 'busca', 'ajustes'].includes(view) ? 'jogos' : view));
+    const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas', 'busca', 'ajustes', 'jogo', 'resumo'].includes(view) ? 'jogos' : view));
     openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);
   }
 }
@@ -1675,7 +2213,7 @@ async function menuControle() {
 $('btnBusca').onclick = () => openView('busca');
 $('avatar').onclick = menuPerfil;
 $('btnJogar').onclick = () => openTile(sel);
-$('btnMais').onclick = () => menuTile(sel);
+$('btnMais').onclick = () => { const x = cur(); if (x && x.type === 'item') openGamePage(x.it, 'jogos'); else menuTile(sel); };
 $('btnRescan').onclick = () => scan(true);
 $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 
@@ -1692,12 +2230,18 @@ $('modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
   applyWallpaper();
   profs = await S.profList();
   refreshSteamUser();
-  playtime = await S.playtime();
-  setInterval(async () => { playtime = await S.playtime(); renderHero(); }, 10000);
-  renderTiles();
+  playtime = await S.playtime().catch(() => ({})) || {};
+  atividade(); trackPlaytime(playtime); ativSave(true);
+  setInterval(async () => {
+    if (view !== 'jogos' || document.hidden) return; // timer da home pausado fora dela
+    playtime = await S.playtime().catch(() => playtime) || playtime;
+    trackPlaytime(playtime); renderHero(); renderActivity();
+  }, 10000);
+  callOpt(['gamesOpen', 'getOpenGames', 'openGames'], 'games:open').then(r => { if (r) setOpenGames(r); });
+  renderTiles(); renderActivity(); refreshActivity();
   openView('jogos');
   setTimeout(() => { $('boot').classList.add('out'); showWelcome(); }, 700);
-  ST.dlList().then(l => { dls = l; renderDownloads(); });
+  carregaDownloads();
   S.gameInfo().then(setRunning);
   if (!cfg.pinned.length) toast('Procurando seus jogos e apps...');
   await scan(false);

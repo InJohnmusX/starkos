@@ -1012,8 +1012,185 @@ if ($outF -eq 'none') { $outF = '' }
 
 let appWin = null, lastActive = 'native';
 let helper = null, helperGame = null, quitting = false, rendererPing = 0, pendingLaunch = null;
+const kindById = {};
+// ---------- Quick Resume: no maximo 2 jogos abertos ----------
+// Abrir um 3o jogo fecha de verdade o que foi aberto ha mais tempo (o primeiro dos dois), com um
+// aviso calmo. Voltar a um jogo ja aberto so traz a janela dele pra frente, sem abrir de novo.
+// Apps nao contam. O ajudante continua cuidando do jogo que esta na frente (fundo ao vivo, menu,
+// Cursor); aqui o StarkOS so guarda a lista dos jogos abertos, na ordem em que abriram, com o
+// processo de cada um (o ajudante avisa pid/janela na linha GAME|). Fechar = encerrar a arvore de
+// processos do jogo, conferindo nome e pasta do processo antes: nunca Steam, launcher, StarkOS
+// nem Explorer. Se nao der pra identificar o processo com seguranca, nao fecha e anota no registro.
+const QR_MAX = 2;
+let openGames = [];
+const QR_PROTECTED = /^(steam|steamwebhelper|explorer|starkos|electron|powershell|pwsh|conhost|consent|dwm|epicgameslauncher|battle\.net|eadesktop|eaapp|ubisoftconnect|uplay|riotclientservices|galaxyclient|origin|minecraftlauncher)$/i;
+const qrPublic = () => openGames.map(g => ({ id: g.id, name: g.name, pid: g.pid || null, hwnd: g.hwnd || null, openedAt: g.openedAt, pending: !g.pid }));
+function qrSend() { if (win && !win.isDestroyed()) win.webContents.send('games:open', qrPublic()); }
+const qrFind = id => openGames.find(g => g.id === id) || null;
+function qrRemove(g) { const i = openGames.indexOf(g); if (i >= 0) { openGames.splice(i, 1); qrSend(); } }
+function qrClear() { if (openGames.length) { openGames = []; qrSend(); } }
+function qrPrunePending() { // pedido de abrir que nunca virou janela (deu erro, o jogador desistiu): nao trava a vaga pra sempre
+  const antes = openGames.length;
+  openGames = openGames.filter(g => g.pid || Date.now() - g.openedAt < 150000);
+  if (openGames.length !== antes) qrSend();
+}
+function qrDirFor(item) {
+  try {
+    if (item.installLocation) return item.installLocation;
+    if (String(item.id).startsWith('steam:') && item.installdir) {
+      for (const lib of (typeof steamLibs !== 'undefined' ? steamLibs : [])) {
+        const d = path.join(lib, 'common', item.installdir);
+        if (fs.existsSync(d)) return d;
+      }
+      return null;
+    }
+    const exe = item.target || (item.launch && /\.exe$/i.test(item.launch.value || '') ? item.launch.value : '');
+    if (exe && /\.exe$/i.test(exe) && !/^shell:/i.test(exe)) return path.dirname(exe);
+  } catch (e) {}
+  return null;
+}
+function qrCreate(item) {
+  const exe = item.target || (item.launch && /\.exe$/i.test(item.launch.value || '') ? item.launch.value : '');
+  const g = {
+    id: item.id, name: item.name, pid: 0, hwnd: null, pids: [], procs: {},
+    dir: qrDirFor(item), exeName: exe && /\.exe$/i.test(exe) ? path.basename(exe, '.exe') : null,
+    appid: (String(item.id).match(/^steam:(\d+)$/) || [])[1] || null,
+    openedAt: Date.now(), lastSeenAt: 0, closing: false
+  };
+  openGames.push(g);
+  log('Quick Resume: abrindo ' + g.name + ' (' + openGames.length + ' de ' + QR_MAX + ')');
+  return g;
+}
+function qrLaunchFailed(g) { if (g && !g.pid) qrRemove(g); }
+// nome e caminho de cada processo (so os pids pedidos). Caminho pode vir vazio em jogo como administrador.
+function qrProcInfo(pids) {
+  const ids = [...new Set((pids || []).map(Number).filter(x => x > 0))];
+  if (!ids.length) return Promise.resolve({});
+  const cmd = 'foreach ($id in @(' + ids.join(',') + ')) { try { $p = Get-Process -Id $id -ErrorAction Stop; $c = \'\'; try { $c = $p.Path } catch {}; "$id|$($p.ProcessName)|$c" } catch {} }';
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true, timeout: 8000 }, (e, so) => {
+    const out = {};
+    for (const l of String(so || '').split(/\r?\n/)) { const m = l.match(/^(\d+)\|([^|]*)\|(.*)$/); if (m) out[m[1]] = { name: m[2], path: m[3].trim() }; }
+    r(out);
+  }));
+}
+function qrRecordProc(g, pid) {
+  qrProcInfo([pid]).then(info => {
+    const i = info[pid]; if (!i) return;
+    g.procs[pid] = i;
+    if (QR_PROTECTED.test(i.name) || /^steam/i.test(i.name)) {
+      log('Quick Resume: a janela de ' + g.name + ' por enquanto e do ' + i.name + ' (launcher/Steam), esperando a janela do jogo');
+      g.pids = g.pids.filter(x => x !== pid);
+      if (g.pid === pid) g.pid = g.pids[g.pids.length - 1] || 0;
+      qrSend();
+    }
+  }).catch(() => {});
+}
+// a janela que veio pra frente e de qual jogo aberto? (o ajudante avisa GAME|pid|hwnd|titulo)
+function qrRegisterWindow(pid, hwnd, title) {
+  pid = +pid; if (!pid) return null;
+  let g = openGames.find(x => x.pids.includes(pid)) || null;
+  const pend = pendingLaunch && Date.now() - pendingLaunch.at < 150000 && pendingLaunch.kind === 'game' ? pendingLaunch : null;
+  if (pend && (!g || g.id !== pend.id)) {
+    // acabou de pedir pra abrir um jogo: a janela nova e dele (launcher primeiro, jogo depois: o pid troca e a gente acompanha)
+    g = qrFind(pend.id) || qrCreate({ id: pend.id, name: pend.name, launch: {}, target: '' });
+  }
+  if (!g && helperGame && +helperGame.pid === pid && helperGame.id && kindById[helperGame.id] === 'game') {
+    g = qrCreate({ id: helperGame.id, name: helperGame.name || title || 'Jogo aberto', launch: {}, target: '' });
+  }
+  if (!g) return null;
+  if (!g.pids.includes(pid)) g.pids.push(pid);
+  g.pid = pid; g.hwnd = hwnd; g.lastSeenAt = Date.now();
+  if (!g.procs[pid]) qrRecordProc(g, pid);
+  qrSend();
+  return g;
+}
+let qrVerifying = false;
+async function qrVerify() { // jogo que fechou sozinho sai da lista
+  if (qrVerifying) return;
+  qrVerifying = true;
+  try {
+    qrPrunePending();
+    const comPid = openGames.filter(g => g.pid);
+    if (!comPid.length) return;
+    const info = await qrProcInfo(comPid.flatMap(g => g.pids));
+    let mudou = false;
+    for (const g of [...comPid]) {
+      const vivos = g.pids.filter(pid => {
+        const i = info[pid]; if (!i) return false;
+        if (QR_PROTECTED.test(i.name) || /^steam/i.test(i.name)) return false;
+        const rec = g.procs[pid];
+        if (rec && rec.name && i.name.toLowerCase() !== rec.name.toLowerCase()) return false; // pid reaproveitado por outro programa
+        if (rec && rec.path && i.path && i.path.toLowerCase() !== rec.path.toLowerCase()) return false;
+        return true;
+      });
+      if (vivos.length) { if (!vivos.includes(g.pid)) { g.pid = vivos[vivos.length - 1]; mudou = true; } g.pids = vivos; }
+      else if (Date.now() - (g.lastSeenAt || g.openedAt) > 3000) { log('Quick Resume: ' + g.name + ' fechou, saiu da lista'); qrRemove(g); mudou = true; }
+    }
+    if (mudou) { qrSend(); sendRunning(); }
+  } catch (e) { log('Quick Resume: conferindo jogos abertos: ' + e); }
+  finally { qrVerifying = false; }
+}
+setInterval(() => { if (openGames.some(g => g.pid)) qrVerify(); }, 12000); // so gasta CPU se tiver jogo aberto
+function qrIdentityOk(g, pid, i) {
+  if (!i || !i.name) return false;
+  if (pid === process.pid || pid === helperPid) return false;
+  if (QR_PROTECTED.test(i.name) || /^steam/i.test(i.name)) return false; // nunca Steam/launcher/StarkOS/Explorer
+  const rec = g.procs[pid] || {};
+  const p = String(i.path || '').toLowerCase();
+  if (g.dir && p && (p === g.dir.toLowerCase() || p.startsWith(g.dir.toLowerCase() + '\\'))) return true; // processo de dentro da pasta do jogo
+  if (rec.path && p && p === rec.path.toLowerCase()) return true; // o mesmo .exe que abriu a janela do jogo
+  if (g.exeName && i.name.toLowerCase() === g.exeName.toLowerCase() && p) return true;
+  if (g.appid && p.includes('\\steamapps\\common\\') && rec.name && i.name.toLowerCase() === rec.name.toLowerCase()) return true;
+  if (!g.dir && !g.exeName && rec.name && i.name.toLowerCase() === rec.name.toLowerCase()) return true; // jogo da Microsoft Store etc.: vale o nome conferido na abertura
+  return false;
+}
+async function qrClose(g) { // fecha de verdade (arvore de processos). false = nao deu pra identificar com seguranca, nao fechou
+  if (!g || g.closing) return false;
+  if (!g.pid) {
+    if (Date.now() - g.openedAt >= 150000) { qrRemove(g); return true; }
+    log('Quick Resume: ' + g.name + ' ainda esta abrindo, nao fechei'); return false;
+  }
+  g.closing = true;
+  try {
+    const info = await qrProcInfo(g.pids);
+    const vivos = g.pids.filter(pid => info[pid] && !QR_PROTECTED.test(info[pid].name) && !/^steam/i.test(info[pid].name));
+    if (!vivos.length) { log('Quick Resume: ' + g.name + ' ja estava fechado'); qrRemove(g); return true; }
+    const matar = vivos.filter(pid => qrIdentityOk(g, pid, info[pid]));
+    if (!matar.length || (vivos.includes(g.pid) && !matar.includes(g.pid))) {
+      log('Quick Resume: nao fechei ' + g.name + ' porque nao identifiquei o processo com seguranca (' + vivos.map(pid => pid + ' ' + info[pid].name + ' ' + (info[pid].path || '?')).join('; ') + ')');
+      return false;
+    }
+    log('Quick Resume: fechando ' + g.name + ' (processos ' + matar.join(', ') + ')');
+    for (const pid of matar) {
+      const ok = await new Promise(r => execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 15000 }, e => r(!e)));
+      if (!ok) { try { adminKill(pid); } catch (e) {} } // jogo como administrador: fecha pela permissao do StarkOS
+    }
+    for (let t = 0; t < 6; t++) {
+      await new Promise(r => setTimeout(r, 800));
+      const resto = await qrProcInfo(matar);
+      if (!matar.some(pid => resto[pid] && qrIdentityOk(g, pid, resto[pid]))) {
+        if (helperGame && matar.includes(+helperGame.pid)) { helperGame = null; sendCmd('gamemute|off'); }
+        qrRemove(g); sendRunning();
+        log('Quick Resume: ' + g.name + ' fechado');
+        return true;
+      }
+    }
+    log('Quick Resume: ' + g.name + ' nao fechou (processo continuou vivo)');
+    return false;
+  } catch (e) { log('Quick Resume: fechando ' + g.name + ': ' + e); return false; }
+  finally { g.closing = false; }
+}
+function qrBringFront(g) { // jogo ja aberto: so traz pra frente, nao abre de novo
+  sendCmd('homeprio|off'); sendCmd('gamemute|off');
+  if (helperGame && +helperGame.pid === g.pid) { sendCmd('resume'); return; } // e o jogo que o ajudante esta cuidando (restaura se minimizou)
+  if (!g.pid) return; // ainda abrindo: a janela aparece sozinha
+  sendCmd('frontpid|' + g.pid);
+  for (const t of [700, 1800]) setTimeout(() => { if (win && win.isFocused() && !(overlay && overlay.isVisible())) sendCmd('frontpid|' + g.pid); }, t);
+}
+
 const modeFile = () => path.join(ud(), 'modo.txt');
-function setMode(m) { try { fs.writeFileSync(modeFile(), m); } catch (e) {} }
+let lastMode = null;
+function setMode(m) { if (m === lastMode) return; lastMode = m; try { fs.writeFileSync(modeFile(), m); } catch (e) {} }
 let cmdN = 0;
 function sendCmd(c) { try { fs.writeFileSync(path.join(ud(), `comando-${Date.now()}-${String(cmdN++).padStart(4, '0')}.txt`), c); } catch (e) {} }
 
@@ -1286,16 +1463,18 @@ function onHelper(line) {
   else if (line.startsWith('GAME|')) {
     const [, pid, hwnd, ...rest] = line.split('|'); const title = rest.join('|');
     lastActive = 'native';
-    let id = null;
-    if (pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
-    else if (helperGame && helperGame.pid === pid) id = helperGame.id;
+    const qr = qrRegisterWindow(pid, hwnd, title);
+    let id = qr ? qr.id : null;
+    if (!id && pendingLaunch && Date.now() - pendingLaunch.at < 150000) id = pendingLaunch.id;
+    else if (!id && helperGame && helperGame.pid === pid) id = helperGame.id;
     // (o Cursor continua ligado quando o launcher passa para o jogo; ele só desliga quando o jogo fecha)
     if (!helperGame || helperGame.pid !== pid) minNoticeShown = false; // jogo novo: pode avisar uma vez da minimização
-    helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null) };
+    helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: qr ? qr.name : (pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null)) };
     sendRunning();
   }
   else if (line === 'NOGAME') {
     helperGame = null; gameMinimized = false; minNoticeShown = false; sendRunning(); sendCmd('gamemute|off');
+    setTimeout(() => qrVerify(), 1500); // o jogo da frente fechou: confere se o outro continua aberto
     // o Cursor só desliga sozinho se o jogador voltou mesmo pra tela inicial sem nada aberto
     // (antes desligava quando um app trocava de janela — tela de carregamento, launcher — e a setinha sumia)
     setTimeout(() => { if (gameMouse && !helperGame && !(appWin && !appWin.isDestroyed()) && win && win.isFocused()) { cursorOff(); notice('Cursor desligado', 'O app fechou, o controle voltou ao normal'); } }, 4000);
@@ -1304,8 +1483,9 @@ function onHelper(line) {
 }
 function gameInfo() {
   const web = appWin && !appWin.isDestroyed();
-  if (web && (lastActive === 'web' || !helperGame)) return { game: true, web: true, title: appWin.__name, id: 'web:' + appWin.__key };
-  return helperGame ? { game: true, title: helperGame.name || helperGame.title, id: helperGame.id, hwnd: helperGame.hwnd } : { game: false };
+  const open = qrPublic();
+  if (web && (lastActive === 'web' || !helperGame)) return { game: true, web: true, title: appWin.__name, id: 'web:' + appWin.__key, openGames: open };
+  return helperGame ? { game: true, title: helperGame.name || helperGame.title, id: helperGame.id, hwnd: helperGame.hwnd, openGames: open } : { game: false, openGames: open };
 }
 function sendRunning() { win && win.webContents.send('running', gameInfo()); }
 
@@ -1619,6 +1799,7 @@ ipcMain.handle('prof:delete', (e, id) => {
 });
 ipcMain.handle('prof:switch', (e, id) => {
   loadProfs(); if (!profs.list.some(x => x.id === id) || id === profs.active) return false;
+  flushCfg(); cfgCache = null;
   profs.active = id; writeJson(profFile(), profs);
   playtime = readJson(playFile(), {});
   estrelas.reload();
@@ -1629,10 +1810,10 @@ ipcMain.handle('prof:switch', (e, id) => {
 
 // ---------- tempo jogado ----------
 const playFile = () => path.join(pdir(), 'tempo.json');
-let playtime = {};
+let playtime = {}, playTicks = 0;
 setInterval(() => {
   const g = gameInfo();
-  if (g.game && g.id) { playtime[g.id] = (playtime[g.id] || 0) + 30; writeJson(playFile(), playtime); }
+  if (g.game && g.id) { playtime[g.id] = (playtime[g.id] || 0) + 30; if (++playTicks % 2 === 0) writeJson(playFile(), playtime); } // grava a cada 60 s (e na saida)
   // app (YouTube, Edge, Netflix...) conta o tempo de uso, mas não ganha estrelas: estrelas são só pra jogos
   const isApp = g.web || (g.id && kindById[g.id] === 'app');
   try { estrelas.tick(isApp ? { game: false } : g); } catch (e) { log('estrelas: ' + e); }
@@ -1640,7 +1821,7 @@ setInterval(() => {
 ipcMain.handle('playtime', () => playtime);
 
 // ---------- perfil ----------
-function profilePhoto() { const c = readJson(cfgFile(), {}); return c && c.photo ? c.photo : null; }
+function profilePhoto() { const c = cfgRead() || {}; return c.photo ? c.photo : null; }
 ipcMain.handle('profile:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Escolher foto do perfil', properties: ['openFile'], filters: [{ name: 'Fotos e vídeos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'mp4', 'webm'] }] });
   bringToFront();
@@ -1661,7 +1842,7 @@ function wifiInfo() {
     res({ online: net.isOnline(), ssid: ssid ? ssid.trim() : null, signal: sig ? +sig : null });
   }));
 }
-ipcMain.handle('closeall', () => { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); });
+ipcMain.handle('closeall', () => { if (appWin && !appWin.isDestroyed()) appWin.close(); qrClear(); sendCmd('closeall'); });
 
 let overlay = null;
 function createOverlay() {
@@ -1802,7 +1983,7 @@ function musicClose() {
 }
 // um app abriu a área de trabalho do Windows sem o jogador pedir (ex.: Spotify): o ajudante esconde a barra
 // (sem matar o Explorer: o Windows religa ele e a barra voltava a cada poucos segundos, travando o StarkOS)
-setInterval(() => { if (app.isPackaged && getAuto() && !windowsMode && !quitting) sendCmd('hidetaskbar'); }, 5000);
+setInterval(() => { if (app.isPackaged && getAuto() && !windowsMode && !quitting) sendCmd('hidetaskbar'); }, 10000); // o ajudante ja esconde a barra sozinho; isto e so rede de seguranca
 function overlayAction(a) {
   if (a.startsWith('vol|') || a === 'mute') { sendCmd(a); return; }
   if (a.startsWith('cc|')) { try { ccSet({ hidden: JSON.parse(a.slice(3)) }); } catch (e) {} return; }
@@ -1818,7 +1999,7 @@ function overlayAction(a) {
   if (a === 'bt') { goStark(); win && win.webContents.send('open-view', 'ajustes:bluetooth'); return; }
   if (a === 'wifi') { goStark(); win && win.webContents.send('open-view', 'ajustes:internet'); return; }
   if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); back(); return; }
-  if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
+  if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); qrClear(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { showKbd({ fromGame: overlayFromGame }); return; } // teclado por cima do jogo (ou coletando, se o jogo foi minimizado pro menu aparecer)
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
@@ -1839,7 +2020,7 @@ function overlayAction(a) {
   }
   if (a === 'resume') { sendCmd('homeprio|off'); sendCmd('resume'); }
   else if (a === 'home') goStark();
-  else if (a === 'close') { sendCmd('close'); helperGame = null; sendRunning(); goStark(); }
+  else if (a === 'close') { const pidFechar = helperGame && +helperGame.pid; sendCmd('close'); helperGame = null; const gFechar = openGames.find(x => x.pids.includes(pidFechar)); if (gFechar) qrRemove(gFechar); sendRunning(); goStark(); }
 }
 ipcMain.handle('overlay:action', (e, a) => overlayAction(a));
 
@@ -1856,8 +2037,10 @@ function goStark() {
 }
 
 // Batimento: só deixa a barra escondida enquanto a tela do StarkOS estiver respondendo
+let lastVivo = 0;
 setInterval(() => {
-  if (Date.now() - rendererPing < 30000) { try { fs.writeFileSync(path.join(ud(), 'vivo.txt'), String(Date.now())); } catch (e) {} }
+  // sinal de vida pra barra continuar escondida: o ajudante aceita ate 12 s, entao gravar a cada 4 s basta
+  if (Date.now() - rendererPing < 30000 && Date.now() - lastVivo > 4000) { lastVivo = Date.now(); try { fs.writeFileSync(path.join(ud(), 'vivo.txt'), String(Date.now())); } catch (e) {} }
   if (!windowsMode && !quitting) setMode('starkos'); // garante: a barra do Windows não aparece por cima dos apps (ex.: o Spotify abriu a área de trabalho do Windows)
 }, 2000);
 ipcMain.on('alive', () => { rendererPing = Date.now(); });
@@ -1951,10 +2134,8 @@ async function steamGames() {
           if (jpg) art = pathToFileURL(jpg).href;
         }
         const installdir = ((t.match(/"installdir"\s+"([^"]+)"/) || [])[1] || '').toLowerCase();
-        let iconPath = null, art2 = null;
-        if (!art) { // sem capa boa no PC: pega a capa grande direto da Steam (nada de imagem pequena e embaçada)
-          art = CDN(id) + 'library_600x900.jpg'; art2 = CDN(id) + 'header.jpg';
-        }
+        let iconPath = null, art2 = CDN(id) + 'header.jpg'; // capa larga oficial da Steam (fundo/hero), mesmo com a capa em pé guardada no PC
+        if (!art) art = CDN(id) + 'library_600x900.jpg'; // sem capa boa no PC: pega a capa grande direto da Steam (nada de imagem pequena e embaçada)
         out.push({ id: 'steam:' + id, name, kind: 'game', launch: { type: 'uri', value: 'steam://rungameid/' + id }, art, art2, installdir, iconPath });
       } catch (e) {}
     }
@@ -2061,15 +2242,22 @@ async function steamArtFor(list) {
   const one = async g => {
     const k = n(g.name); if (k.length < 3) return;
     if (!(k in cache)) {
+      // "Jogo: Definitive Edition" as vezes so existe na Steam como "Jogo": tenta os dois nomes, mas so aceita nome igualzinho (capa errada e pior que icone)
+      const termos = [g.name, String(g.name).replace(/[:\-–—]?\s*(definitive|complete|ultimate|deluxe|gold|goty|game of the year|remastered|remake|enhanced|special|collector'?s?)\s*(edition|edicao|edição)?\s*$/i, '').trim()].filter((t, i, a) => t && a.indexOf(t) === i);
       try {
-        const j = await getJson(`${STEAM}/api/storesearch/?term=${encodeURIComponent(g.name)}&l=portuguese&cc=br`, 86400000);
-        const hit = (j.items || []).find(x => n(x.name) === k);
-        cache[k] = hit ? String(hit.id) : null; changed = true;
-      } catch (e) { return; }
+        cache[k] = null; changed = true;
+        for (const t of termos) {
+          const j = await getJson(`${STEAM}/api/storesearch/?term=${encodeURIComponent(t)}&l=portuguese&cc=br`, 86400000);
+          const hit = (j.items || []).find(x => n(x.name) === k || n(x.name) === n(t));
+          if (hit) { cache[k] = String(hit.id); break; }
+        }
+      } catch (e) { delete cache[k]; return; }
     }
     if (cache[k]) { g.art = CDN(cache[k]) + 'library_600x900.jpg'; g.art2 = CDN(cache[k]) + 'header.jpg'; }
   };
-  await Promise.race([Promise.all(list.map(one)), new Promise(r => setTimeout(r, 6000))]);
+  // poucas buscas por vez pra nao pesar a abertura (o resto completa na proxima procura)
+  const fila = list.slice(0, 60);
+  await Promise.race([Promise.all([0, 1, 2, 3].map(async () => { while (fila.length) await one(fila.shift()); })), new Promise(r => setTimeout(r, 6000))]);
   if (changed) writeJson(f, cache);
 }
 async function scanAll() {
@@ -2269,24 +2457,82 @@ async function shortcutInfo(paths) {
 }
 
 // ===================== Comunicação com a tela =====================
-ipcMain.handle('config:get', () => readJson(cfgFile(), null));
-ipcMain.handle('config:set', (e, c) => { writeJson(cfgFile(), c); return true; });
+// Configuracao: a tela salva a cada mexida (fixar, volume, ordem dos tiles...). Em vez de escrever
+// o arquivo toda vez, guarda em memoria e grava 500 ms depois da ultima mexida (no maximo 3 s).
+// flushCfg() grava na hora: saida, troca de perfil e instalacao de atualizacao chamam ele.
+let cfgCache = null, cfgTimer = null, cfgDirtySince = 0;
+function cfgRead() {
+  const f = cfgFile();
+  if (cfgCache && cfgCache.file === f) return cfgCache.data;
+  const data = readJson(f, null);
+  cfgCache = { file: f, data };
+  return data;
+}
+function flushCfg() {
+  clearTimeout(cfgTimer); cfgTimer = null; cfgDirtySince = 0;
+  if (cfgCache && cfgCache.dirty) { writeJson(cfgCache.file, cfgCache.data); cfgCache.dirty = false; }
+}
+function cfgWrite(c) {
+  cfgCache = { file: cfgFile(), data: c, dirty: true };
+  if (!cfgDirtySince) cfgDirtySince = Date.now();
+  clearTimeout(cfgTimer);
+  cfgTimer = setTimeout(flushCfg, Math.max(0, Math.min(500, cfgDirtySince + 3000 - Date.now())));
+}
+ipcMain.handle('config:get', () => cfgRead());
+ipcMain.handle('config:set', (e, c) => { cfgWrite(c); return true; });
 let libT = null;
+// Abertura cache primeiro: a ultima lista de jogos/apps fica salva no PC. A tela inicial abre com
+// ela na hora e a procura de verdade roda em segundo plano; se algo mudou, avisa a tela (lib-changed)
+// e ela pede a lista de novo, ja atualizada. Sem cache nenhum (primeira vez), espera a procura.
+const scanCacheFile = () => path.join(ud(), 'biblioteca-cache.json');
+let scanCache = null, scanPromise = null;
+function scanSig(d) {
+  try { return [...(d.games || []), ...(d.apps || [])].map(x => [x.id, x.name, x.kind, x.art || '', x.icon ? 1 : 0, (x.launch && x.launch.value) || ''].join(':')).join('|'); } catch (e) { return ''; }
+}
+function scanCached() {
+  if (!scanCache) { const c = readJson(scanCacheFile(), null); if (c && c.data && Array.isArray(c.data.games)) scanCache = c; }
+  return scanCache;
+}
+function scanFresh() {
+  if (scanPromise) return scanPromise;
+  scanPromise = (async () => {
+    try {
+      const data = await scanAll();
+      const antes = scanCache ? scanSig(scanCache.data) : null;
+      scanCache = { at: Date.now(), data };
+      try { fs.writeFile(scanCacheFile(), JSON.stringify(scanCache), () => {}); } catch (e) {}
+      return { data, changed: antes !== scanSig(data) };
+    } finally { scanPromise = null; }
+  })();
+  return scanPromise;
+}
+function scanInBackground() {
+  if (scanPromise) return;
+  scanFresh().then(r => {
+    if (r.changed && win && !win.isDestroyed()) { win.webContents.send('lib-changed'); win.webContents.send('scan:done', Object.assign({ cached: false, cachedAt: scanCache.at }, r.data)); }
+  }).catch(e => log('procura em segundo plano: ' + e));
+}
 // apps instalados pela Microsoft Store não criam atalho: confere de vez em quando se apareceu algum novo
 let storeSig = null;
 setInterval(async () => {
-  if (!win || quitting) return;
+  if (!win || quitting || windowsMode) return;
+  if (helperGame && !win.isFocused()) return; // jogando: nao gasta CPU com isso, confere quando voltar pra tela inicial
   // conferência leve (só a lista de nomes): a procura completa só roda se mudou alguma coisa
   const sig = await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', 'Get-StartApps | ForEach-Object { $_.AppID }'], { windowsHide: true, timeout: 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || '').split(/\r?\n/).filter(x => x.includes('!')).sort().join('|'))));
   if (storeSig !== null && sig && sig !== storeSig) { storeCache = null; libChanged(); }
   if (sig) storeSig = sig;
-}, 30000);
+}, 45000);
 // a procura de jogos e apps é pesada: no máximo uma a cada 20 segundos, mesmo que muita coisa mude junto
 let libLast = 0, libWait = null;
 function libChanged() {
   if (libWait) return;
   const wait = Math.max(1500, 8000 - (Date.now() - libLast)); // coisa nova aparece rápido na tela inicial
-  libWait = setTimeout(() => { libWait = null; libLast = Date.now(); if (win) win.webContents.send('lib-changed'); }, wait);
+  libWait = setTimeout(() => {
+    libWait = null; libLast = Date.now();
+    if (!scanCached()) { if (win) win.webContents.send('lib-changed'); return; }
+    scanFresh().then(r => { if (r.changed && win && !win.isDestroyed()) { win.webContents.send('lib-changed'); win.webContents.send('scan:done', Object.assign({ cached: false, cachedAt: scanCache.at }, r.data)); } })
+      .catch(e => log('procura em segundo plano: ' + e));
+  }, wait);
 }
 function watchLib() {
   const env = process.env;
@@ -2299,7 +2545,18 @@ function watchLib() {
     }); } catch (e) {}
   }
 }
-ipcMain.handle('scan', async () => { try { return await scanAll(); } catch (e) { log('procura: ' + e); return { games: [], apps: [], fixed: [] }; } });
+ipcMain.handle('scan', async (e, opts) => {
+  try {
+    const c = scanCached();
+    if (opts && opts.force) { const r = await scanFresh(); return Object.assign({ cached: false, cachedAt: scanCache.at }, r.data); }
+    if (c) {
+      if (Date.now() - c.at > 15000) scanInBackground(); // lista salva na hora, procura nova atras
+      return Object.assign({ cached: true, cachedAt: c.at }, c.data);
+    }
+    const r = await scanFresh(); // primeira vez, sem nada salvo: espera a procura
+    return Object.assign({ cached: false, cachedAt: scanCache.at }, r.data);
+  } catch (e) { log('procura: ' + e); const c = scanCached(); return c ? Object.assign({ cached: true, cachedAt: c.at }, c.data) : { games: [], apps: [], fixed: [] }; }
+});
 ipcMain.handle('version', () => app.getVersion());
 
 // Arquivos: quando o StarkOS abre no lugar do Windows, o Explorer ainda não está rodando.
@@ -2386,13 +2643,25 @@ ipcMain.handle('zoom:set', (e, m) => { zoomMult = Math.max(0.8, Math.min(1.4, +m
 ipcMain.handle('art:byName', async (e, name) => {
   const g = { name: String(name || ''), id: 'x' };
   try { await steamArtFor([g]); } catch (er) {}
-  return g.art2 || null;
+  return g.art2 || g.art || null;
 });
-const kindById = {};
 ipcMain.handle('launch', async (e, item) => {
   if (item && item.id) kindById[item.id] = item.kind;
+  let qrEntry = null;
   try {
-    pendingLaunch = { id: item.id, name: item.name, at: Date.now() };
+    pendingLaunch = { id: item.id, name: item.name, kind: item.kind, at: Date.now() };
+    if (item.kind === 'game' && !(item.launch && item.launch.type === 'webapp')) {
+      qrPrunePending();
+      if (qrFind(item.id) || openGames.length >= QR_MAX) await qrVerify(); // lista velha nao pode bloquear nem fechar jogo errado
+      const jaAberto = qrFind(item.id);
+      if (jaAberto) { log('Quick Resume: ' + item.name + ' ja estava aberto, trazendo pra frente'); qrBringFront(jaAberto); return ''; }
+      while (openGames.length >= QR_MAX) {
+        const antigo = openGames[0];
+        if (await qrClose(antigo)) notice('Um jogo foi fechado', antigo.name + ' foi fechado pra abrir espaço pro ' + item.name + '. Dá pra abrir ele de novo quando quiser.');
+        else { log('Quick Resume: nao consegui fechar ' + antigo.name + ' com seguranca; abrindo ' + item.name + ' mesmo assim'); break; }
+      }
+      qrEntry = qrCreate(item); qrSend();
+    }
     try { estrelas.launched(item); } catch (e) {}
     sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
     const l = item.launch || {};
@@ -2405,7 +2674,7 @@ ipcMain.handle('launch', async (e, item) => {
       // plano B: liga a área de trabalho escondida e abre por ela
       if (!(await explorerRunning())) { spawn(path.join(process.env.windir || 'C:' + String.fromCharCode(92) + 'Windows', 'explorer.exe'), [], { detached: true, stdio: 'ignore' }).unref(); for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 2000)); }
       if (await activateStoreApp(aumid)) return '';
-      return 'Não deu pra abrir esse app';
+      qrLaunchFailed(qrEntry); return 'Não deu pra abrir esse app';
     }
     if (l.type === 'uri') await shell.openExternal(l.value);
     else {
@@ -2418,11 +2687,11 @@ ipcMain.handle('launch', async (e, item) => {
         const id = await adminRun(PS_EXE(), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + Buffer.from('Start-Process -FilePath ' + q(l.value), 'utf16le').toString('base64'));
         if (id) { log('abrindo como administrador (sem a pergunta do Windows): ' + item.name); return ''; }
       }
-      const r = await shell.openPath(l.value); if (r) return r;
+      const r = await shell.openPath(l.value); if (r) { qrLaunchFailed(qrEntry); return r; }
       watchConsent(item);
     }
     return '';
-  } catch (err) { return String(err); }
+  } catch (err) { qrLaunchFailed(qrEntry); return String(err); }
 });
 
 ipcMain.handle('power', (e, what) => {
@@ -2433,8 +2702,31 @@ ipcMain.handle('power', (e, what) => {
 ipcMain.handle('show', () => goStark());
 
 ipcMain.handle('game:info', () => gameInfo());
-ipcMain.handle('game:resume', () => { const g = gameInfo(); if (!g.game) return false; sendCmd('homeprio|off'); if (g.web) { appWin.show(); appWin.focus(); } else sendCmd('resume'); return true; });
-ipcMain.handle('game:close', () => { const g = gameInfo(); if (!g.game) return false; if (g.web) appWin.close(); else { sendCmd('close'); helperGame = null; } sendRunning(); return true; });
+// Quick Resume pra tela: lista dos jogos abertos (mesmo nome do evento 'games:open', que avisa quando muda)
+ipcMain.handle('games:open', () => qrPublic());
+ipcMain.handle('games:resume', (e, id) => { const g = qrFind(id); if (!g || !g.pid) return false; qrBringFront(g); return true; });
+ipcMain.handle('games:close', async (e, id) => {
+  const g = qrFind(id); if (!g) return false;
+  if (helperGame && +helperGame.pid === g.pid) { sendCmd('close'); helperGame = null; qrRemove(g); sendRunning(); return true; }
+  return qrClose(g);
+});
+ipcMain.handle('game:resume', () => {
+  const g = gameInfo();
+  if (g.game) { sendCmd('homeprio|off'); if (g.web) { appWin.show(); appWin.focus(); } else sendCmd('resume'); return true; }
+  const aberto = [...openGames].reverse().find(x => x.pid); // o jogo da frente fechou, mas o outro continua aberto atras
+  if (aberto) { qrBringFront(aberto); return true; }
+  return false;
+});
+ipcMain.handle('game:close', async () => {
+  const g = gameInfo();
+  if (g.game) {
+    if (g.web) appWin.close();
+    else { const pidFechar = helperGame && +helperGame.pid; sendCmd('close'); helperGame = null; const gf = openGames.find(x => x.pids.includes(pidFechar)); if (gf) qrRemove(gf); }
+    sendRunning(); return true;
+  }
+  const aberto = [...openGames].reverse().find(x => x.pid);
+  return aberto ? qrClose(aberto) : false;
+});
 
 // ---------- Permissão de administrador (o jogador autorizou uma vez nos Ajustes) ----------
 // Uma tarefa do Windows com permissão de administrador roda os instaladores/desinstaladores
@@ -2993,7 +3285,7 @@ ipcMain.handle('uninstall:folder', async (e, item, dir) => {
 });
 
 const WINLOGON = 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon';
-function getAuto() { const c = readJson(cfgFile(), {}) || {}; return c.autostart !== false; }
+function getAuto() { const c = cfgRead() || {}; return c.autostart !== false; }
 // Sim: o StarkOS abre no lugar da área de trabalho do Windows (o Windows só carrega se o jogador pedir)
 // Não: o Windows abre normal
 function applyAuto() {
@@ -3003,7 +3295,7 @@ function applyAuto() {
   else exec(`reg delete "${WINLOGON}" /v Shell /f`, { windowsHide: true });
 }
 ipcMain.handle('autostart:get', () => getAuto());
-ipcMain.handle('autostart:set', (e, on) => { const c = readJson(cfgFile(), {}) || {}; c.autostart = !!on; writeJson(cfgFile(), c); applyAuto(); return !!on; });
+ipcMain.handle('autostart:set', (e, on) => { const c = cfgRead() || {}; c.autostart = !!on; cfgWrite(c); applyAuto(); return !!on; });
 function explorerRunning() { return new Promise(r => exec('tasklist /FI "IMAGENAME eq explorer.exe" /NH', { windowsHide: true }, (e, so) => r(/explorer\.exe/i.test(String(so))))); }
 // carrega a área de trabalho do Windows só quando o jogador pede
 async function startWindows() {
@@ -3438,13 +3730,15 @@ function findSteamDownloads() {
   }
   return added;
 }
-let steamBusy = false;
+let steamBusy = false, lastSteamFind = 0;
 setInterval(async () => {
   if (steamBusy) return; steamBusy = true;
   let changed = false;
   try {
   if (!steamLibs.length) await steamGames();
-  if (findSteamDownloads()) { changed = true; dlSave(); }
+  // procurar download novo da Steam le todos os manifestos: sem download ativo, a cada 15 s basta (com download, segue a cada 2,5 s)
+  const temSteamDl = [...downloads.values()].some(d => d.kind === 'steam' && d.state !== 'concluido');
+  if (temSteamDl || Date.now() - lastSteamFind > 15000) { lastSteamFind = Date.now(); if (findSteamDownloads()) { changed = true; dlSave(); } }
   for (const d of downloads.values()) {
     if (d.kind !== 'steam' || d.state === 'concluido') continue;
     const m = readManifest(d.appid);
@@ -3669,7 +3963,7 @@ setInterval(() => {
     }
   } catch (e) {}
   if (changed) dlSend();
-}, 2000);
+}, 4000); // downloads do navegador: conferir a pasta a cada 4 s basta
 // Microsoft Store / app Xbox (os launchers que instalam pela Store também aparecem aqui)
 const STORE_DL_PS = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
@@ -3844,18 +4138,48 @@ function dlRestore() {
 // ---------- Atualizações ----------
 function sendUpd(state, extra) { if (win) win.webContents.send('update', Object.assign({ state }, extra || {})); }
 // a atualização aparece na aba Downloads (porcentagem fixa, velocidade e aviso de erro); nunca baixa duas vezes ao mesmo tempo
-let updVer = null, updBusy = false, updReady = false;
+let updVer = null, updBusy = false, updReady = false, updNotes = null; // {version, notes, generic}
+const UPD_NOTES_GENERIC = 'Melhorias e correções pra deixar o StarkOS mais rápido e estável.';
+function cleanNotes(raw) { // texto da release -> texto simples, curto, sem marcacao
+  let t = Array.isArray(raw) ? raw.map(x => (x && (x.note || x.notes)) || '').join('\n') : String(raw || '');
+  t = t.replace(/<[^>]+>/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '').replace(/^\s*[-*+]\s+/gm, '• ').replace(/(\*\*|__|`)/g, '')
+    .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return t ? t.slice(0, 1200) : null;
+}
+async function fetchReleaseNotes(version) { // plano B: texto da release no GitHub
+  if (!version) return null;
+  for (const tag of ['v' + version, version]) {
+    try {
+      const r = await net.fetch('https://api.github.com/repos/' + GH_REPO + '/releases/tags/' + tag, { headers: { 'User-Agent': 'StarkOS', Accept: 'application/vnd.github+json' } });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const notes = cleanNotes(j.body) || cleanNotes(j.name);
+      if (notes) return notes;
+    } catch (e) {}
+  }
+  return null;
+}
+function updNotesText() { return updNotes && updNotes.version === updVer ? updNotes.notes : UPD_NOTES_GENERIC; }
 function updItem(o) {
   const d = downloads.get('upd') || { id: 'upd', kind: 'upd', started: Date.now() };
-  Object.assign(d, { name: 'Atualização do StarkOS ' + (updVer || ''), src: 'StarkOS', img: '' }, o);
+  Object.assign(d, { name: 'Atualização do StarkOS ' + (updVer || ''), src: 'StarkOS', img: '', notes: updNotesText() }, o);
   downloads.set('upd', d); dlSend();
 }
 if (autoUpdater) {
   autoUpdater.autoDownload = false;
-  autoUpdater.on('update-available', i => { updVer = i.version; if (updReady) return sendUpd('pronta'); if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 }); sendUpd('disponivel', { version: i.version }); });
+  autoUpdater.on('update-available', i => {
+    updVer = i.version;
+    const notes = cleanNotes(i.releaseNotes) || cleanNotes(i.releaseName);
+    updNotes = { version: i.version, notes: notes || UPD_NOTES_GENERIC, generic: !notes };
+    if (!notes) fetchReleaseNotes(i.version).then(n => { if (n && updVer === i.version) updNotes = { version: i.version, notes: n, generic: false }; }).catch(() => {});
+    if (updReady) return sendUpd('pronta', { version: updVer, notes: updNotesText() });
+    if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 });
+    sendUpd('disponivel', { version: i.version, notes: updNotesText() });
+  });
   autoUpdater.on('update-not-available', () => sendUpd('nada'));
   autoUpdater.on('download-progress', p => { updItem({ state: 'baixando', percent: Math.round(p.percent), done: p.transferred, total: p.total, speed: p.bytesPerSecond }); });
-  autoUpdater.on('update-downloaded', () => { updBusy = false; updReady = true; updItem({ state: 'concluido', percent: 100, msg: '' }); sendUpd('pronta'); });
+  autoUpdater.on('update-downloaded', () => { updBusy = false; updReady = true; updItem({ state: 'concluido', percent: 100, msg: '' }); sendUpd('pronta', { version: updVer, notes: updNotesText() }); });
   autoUpdater.on('error', e => {
     log('atualização: ' + (e && e.message));
     if (updBusy) { updBusy = false; updItem({ state: 'erro', msg: 'O download da atualização parou. Aperte "Continuar" pra tentar de novo' }); problem('A atualização do StarkOS não conseguiu baixar', e && e.message); }
@@ -3864,7 +4188,7 @@ if (autoUpdater) {
 }
 ipcMain.handle('update:check', () => {
   if (!autoUpdater || !app.isPackaged) { sendUpd('nada'); return; }
-  if (updReady) return sendUpd('pronta');
+  if (updReady) return sendUpd('pronta', { version: updVer, notes: updNotesText() });
   if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 });
   autoUpdater.checkForUpdates().catch(() => sendUpd('erro'));
 });
@@ -3900,9 +4224,80 @@ function hideSplash() {
   try { const pid = +fs.readFileSync(path.join(ud(), 'atualizando.pid'), 'utf8'); fs.unlinkSync(path.join(ud(), 'atualizando.pid')); if (pid) exec('taskkill /PID ' + pid + ' /T /F', { windowsHide: true }); } catch (e) {}
 }
 ipcMain.handle('update:install', () => {
+  flushCfg();
   quitting = true; sendCmd('poweroff'); // a barra do Windows não aparece durante a atualização
   showSplash('Atualizando o StarkOS...   não desligue o PC');
   setTimeout(() => autoUpdater && autoUpdater.quitAndInstall(true, true), 1500);
+});
+
+
+// ---------- Diagnostico (tela nos Ajustes) e novidades da atualizacao ----------
+function registroTail(maxBytes) {
+  try {
+    const f = path.join(ud(), 'registro.txt'), size = fs.statSync(f).size;
+    const len = Math.min(size, maxBytes || 262144), b = Buffer.alloc(len);
+    const fd = fs.openSync(f, 'r'); fs.readSync(fd, b, 0, len, size - len); fs.closeSync(fd);
+    return b.toString('utf8');
+  } catch (e) { return ''; }
+}
+const sanitizeLog = t => String(t || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '(e-mail)').replace(/(senha|password|pw)\s*[:=]\s*\S+/gi, '$1: (escondido)');
+function lastErrorInfo() {
+  const lines = registroTail().split(/\r?\n/).filter(l => l.trim());
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/ERRO|PROBLEMA/.test(lines[i])) {
+      const when = (lines[i].match(/^\S+/) || [''])[0];
+      return { when, text: sanitizeLog(lines.slice(i, i + 6).join('\n')).slice(0, 800) };
+    }
+  }
+  return null;
+}
+async function diagInfo() {
+  const g = gameInfo(), c = scanCached(), erro = lastErrorInfo();
+  return {
+    version: app.getVersion(),
+    windows: os.release(), arch: os.arch(),
+    electron: process.versions.electron, node: process.versions.node,
+    admin: await adminReady(),
+    helper: helperPid ? 'administrador' : helper ? 'normal' : 'parado',
+    game: g.game ? (g.title || g.id) : null,
+    openGames: qrPublic(),
+    update: { version: updVer, ready: updReady, notes: updVer ? updNotesText() : null },
+    scanCachedAt: c ? c.at : null,
+    sistema: 'Windows ' + os.release() + ' · ' + os.arch() + ' · ajudante ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado'),
+    lastError: erro ? erro.text : null,
+    lastErrorWhen: erro ? erro.when : null,
+    problemas: readJson(path.join(ud(), 'problemas.json'), []).slice(-5),
+    logTail: sanitizeLog(registroTail(65536).split(/\r?\n/).filter(l => l.trim()).slice(-30).join('\n'))
+  };
+}
+ipcMain.handle('diag:info', () => diagInfo());
+ipcMain.handle('diag:copy', async () => {
+  const info = await diagInfo();
+  const text = [
+    'StarkOS ' + info.version + ' · diagnostico de ' + new Date().toLocaleString('pt-BR'),
+    'Windows: ' + info.windows + ' · ' + info.arch + ' · Electron ' + info.electron,
+    'Permissao de administrador: ' + (info.admin ? 'sim' : 'nao') + ' · ajudante: ' + info.helper,
+    'Jogo na frente: ' + (info.game || 'nenhum'),
+    'Jogos abertos (Quick Resume): ' + (info.openGames.map(g => g.name).join(', ') || 'nenhum'),
+    'Ultimo erro: ' + (info.lastError || 'nenhum no registro'),
+    '', '----- ultimas linhas do registro -----',
+    sanitizeLog(registroTail().split(/\r?\n/).slice(-100).join('\n'))
+  ].join('\n').slice(0, 30000);
+  let ok = false;
+  try { require('electron').clipboard.writeText(text); ok = true; } catch (e) { log('diagnostico: copiar: ' + e); }
+  return { ok, text };
+});
+ipcMain.handle('update:notes', async (e, version) => {
+  const v = version || updVer;
+  if (v && v !== updVer) { // a tela pediu as novidades de uma versao especifica
+    const n = await fetchReleaseNotes(v);
+    return { current: app.getVersion(), version: v, available: true, ready: updReady && v === updVer, notes: n || UPD_NOTES_GENERIC };
+  }
+  if (updVer && (!updNotes || updNotes.version !== updVer || updNotes.generic)) {
+    const n = await fetchReleaseNotes(updVer);
+    if (n) updNotes = { version: updVer, notes: n, generic: false };
+  }
+  return { current: app.getVersion(), version: updVer, available: !!updVer, ready: updReady, notes: updVer ? updNotesText() : null };
 });
 
 // ===================== Começo =====================
@@ -3945,6 +4340,6 @@ app.whenReady().then(() => {
   } catch (e) {}
 });
 
-app.on('before-quit', () => { quitting = true; setMode('windows'); });
-app.on('will-quit', () => { setMode('windows'); globalShortcut.unregisterAll(); });
+app.on('before-quit', () => { quitting = true; flushCfg(); try { writeJson(playFile(), playtime); } catch (e) {} setMode('windows'); });
+app.on('will-quit', () => { flushCfg(); setMode('windows'); globalShortcut.unregisterAll(); });
 app.on('window-all-closed', () => { quitting = true; setMode('windows'); app.quit(); });

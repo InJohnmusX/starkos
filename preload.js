@@ -101,7 +101,15 @@ contextBridge.exposeInMainWorld('stark', {
   onRecStop: fn => ipcRenderer.on('rec-stop', () => fn()),
   recChunk: b => ipcRenderer.send('rec:chunk', b),
   recEnd: () => ipcRenderer.send('rec:end'),
-  recError: m => ipcRenderer.send('rec:error', m)
+  recError: m => ipcRenderer.send('rec:error', m),
+  diagInfo: () => call('diag:info'),
+  diagCopy: () => call('diag:copy'),
+  updateNotes: v => call('update:notes', v),
+  gamesOpen: () => call('games:open'),
+  gamesResume: id => call('games:resume', id),
+  gamesClose: id => call('games:close', id),
+  onGamesOpen: fn => ipcRenderer.on('games:open', (e, d) => fn(d)),
+  onScanDone: fn => ipcRenderer.on('scan:done', (e, d) => fn(d))
 });
 
 // Avisa que a tela está respondendo (se travar, a barra do Windows volta sozinha)
