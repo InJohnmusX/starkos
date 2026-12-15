@@ -316,7 +316,7 @@ public static class StarkHelper {
     Thread.Sleep(8);
   }
   static void TypeText(string t) { foreach (char ch in t) TypeChar(ch); }
-  static void WaitType() { while (DateTime.UtcNow.Ticks < typeWaitUntil) Thread.Sleep(40); } // segura a letra até o chat estar pronto
+  static void WaitType() { while (DateTime.UtcNow.Ticks < System.Threading.Interlocked.Read(ref typeWaitUntil)) Thread.Sleep(40); } // segura a letra até o chat estar pronto
   // fecha também os programas que ficam escondidos perto do relógio
   static string[] BG = { "steam", "steamwebhelper", "discord", "spotify", "epicgameslauncher", "eadesktop", "battle.net", "riotclientservices", "ubisoftconnect", "upc", "galaxyclient", "msedge", "chrome", "firefox", "opera", "brave", "telegram", "whatsapp", "zoom", "obs64", "teams", "ms-teams", "parsecd", "anydesk", "minecraftlauncher", "xboxpcapp", "xboxpcappft", "gamingservicesui", "robloxplayerbeta", "hoyoplay", "riotclientux", "eaclient", "origin", "skype", "slack" };
   static volatile bool keepSteam = false; // a Steam está baixando um jogo: não pode ser fechada
@@ -431,7 +431,7 @@ public static class StarkHelper {
   [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  static volatile long typeWaitUntil = 0; // digitação ao vivo espera o chat do jogo abrir/focar (senão a letra mexe no personagem)
+  static long typeWaitUntil = 0; // digitação ao vivo espera o chat do jogo abrir/focar (senão a letra mexe no personagem); long não pode ser volatile no C#, então usa Interlocked
   static volatile uint frozenPid = 0; static long frozenAt = 0; static volatile bool powerOff = false;
   static long guideSince = 0; static bool emergDone = false; static string starkExe = null;
   static uint freezeWant = 0; static long freezeSince = 0; static IntPtr kbdPrev = IntPtr.Zero; static bool acWarned = false; static IntPtr ovHwnd = IntPtr.Zero; static DateTime homeWantUntil = DateTime.MinValue, lastFrontTry = DateTime.MinValue; static int frontTries = 0;
@@ -674,7 +674,7 @@ public static class StarkHelper {
               uint alvoPid = 0; if (alvoC != IntPtr.Zero) GetWindowThreadProcessId(alvoC, out alvoPid);
               string pnC = alvoPid != 0 ? PName(alvoPid) : "", ttC = alvoC != IntPtr.Zero ? Title(alvoC).ToLower() : "";
               bool robloxC = pnC.Contains("roblox"), mineC = pnC.Contains("minecraft") || ttC.Contains("minecraft");
-              if (robloxC || mineC) typeWaitUntil = DateTime.UtcNow.Ticks + 17000000; // segura as letras até o chat abrir
+              if (robloxC || mineC) System.Threading.Interlocked.Exchange(ref typeWaitUntil, DateTime.UtcNow.Ticks + 17000000); // segura as letras até o chat abrir
               ThreadPool.QueueUserWorkItem(_ => {
                 try {
                   if (alvoC != IntPtr.Zero && IsWindow(alvoC)) Front(alvoC);

@@ -103,7 +103,7 @@ const regras = [
     () => { const b = fnBody(main, 'function showKbd');
       return /sendCmd\('chatopen'\)/.test(b) && /cmd == "chatopen"\)/.test(helper) && /Front\(alvoC\)/.test(helper)
         && /TypeChar\('\/'\)/.test(helper) && /relY2 > gwH2 \* 6 \/ 100/.test(helper) && /pnC\.Contains\("minecraft"\)/.test(helper)
-        && /SendScan\(0x14/.test(helper) && /typeWaitUntil = DateTime\.UtcNow\.Ticks \+ 17000000/.test(helper) && /static void WaitType\(\)/.test(helper); }],
+        && /SendScan\(0x14/.test(helper) && /Interlocked\.Exchange\(ref typeWaitUntil, DateTime\.UtcNow\.Ticks \+ 17000000\)/.test(helper) && /static void WaitType\(\)/.test(helper); }],
   ['Teclado virtual: B fecha sem apagar nem enviar (Enter só no enviar/Start)',
     () => /else if \(k === 'b'\) S\.kbdClose\(\);/.test(kbd) && /ipcMain\.handle\('kbd:close', \(\) => hideKbd\(\)\)/.test(main) && /ipcMain\.handle\('kbd:send', \(\) => hideKbd\(true\)\)/.test(main)],
   ['Teclado virtual: região do chat do Roblox inclui a barrinha do topo (botão do chat) e é mais larga',
@@ -120,6 +120,8 @@ const regras = [
     () => ![main, app, pre].some(s => /github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}/.test(s))],
   ['C# do ajudante: sem barra invertida (quebrava o ajudante)',
     () => { const m = helper.match(/@'([\s\S]*?)'@/); return m && !m[1].includes('\\'); }],
+  ['C# do ajudante: nada de volatile long/double (não compila no Windows, quebrou a 1.35.5/1.35.6)',
+    () => !/volatile\s+(long|double|decimal)\b/.test(helper)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {
