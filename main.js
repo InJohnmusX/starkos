@@ -939,8 +939,21 @@ public static class StarkHelper {
           if (guide && !guideDown) {
             // abrindo o menu sobre um jogo: minimiza ele JÁ, antes do menu aparecer, pra nenhum
             // botão vazar pro jogo atrás (modelo console). Menu já aberto: é fechar/voltar, não minimiza.
-            if (!overlayMode) { IntPtr fgG = GetForegroundWindow(); uint fpG = 0; if (fgG != IntPtr.Zero) GetWindowThreadProcessId(fgG, out fpG); if (fpG != 0 && fpG != (uint)pid) minimizeGame(fgG, fpG); }
-            Out(mine ? "GUIDE" : "COMBO"); guideSince = DateTime.UtcNow.Ticks; emergDone = false;
+            // A ORIGEM vai junto no aviso, capturada ANTES de minimizar: depois de minimizar, o
+            // foco cai na tela inicial e o StarkOS achava que o menu tinha aberto sobre ela —
+            // aí o fundo escuro não aparecia (tela inicial atrás do menu) e o B caía na tela
+            // inicial em vez de voltar pro jogo (teste do João na 1.35.10).
+            string origemG = "toggle"; // menu/teclado já aberto: fechar/voltar (quem decide é a sessão no StarkOS)
+            if (!overlayMode) {
+              origemG = "home";
+              IntPtr fgG = GetForegroundWindow(); uint fpG = 0; if (fgG != IntPtr.Zero) GetWindowThreadProcessId(fgG, out fpG);
+              if (fpG != 0 && fpG != (uint)pid) {
+                bool eraJogoG = minimizeGame(fgG, fpG);
+                if (!eraJogoG) { string kindG2; eraJogoG = (minGame != IntPtr.Zero && fpG == minGamePid) || (pidKind.TryGetValue(fpG, out kindG2) && kindG2 == "game") || IsGameProc(fpG, Cls(fgG)) || PName(fpG).Contains("roblox") || PName(fpG).Contains("minecraft"); }
+                origemG = eraJogoG ? "game" : "app";
+              }
+            }
+            Out("GUIDE|" + origemG); guideSince = DateTime.UtcNow.Ticks; emergDone = false;
           }
           // botão de emergência: segurar o botão do meio por 10 segundos reinicia o StarkOS
           if (guide && guideDown && !emergDone && DateTime.UtcNow.Ticks - guideSince > 100000000) {
@@ -998,7 +1011,7 @@ public static class StarkHelper {
             IntPtr fgV = GetForegroundWindow(); uint fpV = 0; if (fgV != IntPtr.Zero) GetWindowThreadProcessId(fgV, out fpV);
             if (fpV != 0 && fpV != (uint)pid) {
               string kindV; bool jogoV = (pidKind.TryGetValue(fpV, out kindV) && kindV == "game") || IsGameProc(fpV, Cls(fgV)) || PName(fpV).Contains("roblox") || PName(fpV).Contains("minecraft");
-              if (jogoV) { minimizeGame(fgV, fpV); Out("KBD"); prevBtn = btn; Thread.Sleep(15); tick++; continue; }
+              if (jogoV) { minimizeGame(fgV, fpV); Out("KBD|game"); prevBtn = btn; Thread.Sleep(15); tick++; continue; }
             }
           }
           bool emu = gameMouse && !overlayMode && !guide;
@@ -1070,7 +1083,7 @@ public static class StarkHelper {
             if ((released & 0x1000) != 0) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
             if ((pressed & 0x4000) != 0) { mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); }
             if ((pressed & 0x2000) != 0) Combo(0x12, 0x25);           // B = voltar
-            if ((pressed & 0x8000) != 0) { IntPtr fgY = GetForegroundWindow(); uint fpY = 0; if (fgY != IntPtr.Zero) GetWindowThreadProcessId(fgY, out fpY); if (fpY != 0 && fpY != (uint)pid) minimizeGame(fgY, fpY); Out("KBD"); } // Y = teclado do StarkOS (nunca o gigante do Windows); em jogo minimiza já
+            if ((pressed & 0x8000) != 0) { IntPtr fgY = GetForegroundWindow(); uint fpY = 0; if (fgY != IntPtr.Zero) GetWindowThreadProcessId(fgY, out fpY); bool eraJogoY = fpY != 0 && fpY != (uint)pid && minimizeGame(fgY, fpY); Out(eraJogoY ? "KBD|game" : "KBD"); } // Y = teclado do StarkOS (nunca o gigante do Windows); em jogo minimiza já
             if ((pressed & 0x0100) != 0) Combo(0x11, 0x10, 0x09);     // LB = aba anterior
             if ((pressed & 0x0200) != 0) Combo(0x11, 0x09);           // RB = próxima aba
             if ((pressed & 0x0001) != 0) Combo(0x26); if ((pressed & 0x0002) != 0) Combo(0x28);
@@ -1204,7 +1217,7 @@ function remotoTela() { // a janela do StarkOS que está na frente (teclado, men
 function remotoTecla(k) {
   const KEYS = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', a: 'Enter', b: 'Escape', x: 'X', y: 'Y' };
   const VK = { up: 0x26, down: 0x28, left: 0x25, right: 0x27, a: 0x0D, b: 0x1B, x: 0x58, y: 0x59 };
-  if (k === 'guide') return onHelper('GUIDE');
+  if (k === 'guide') return onHelper('GUIDE|toggle');
   if (!KEYS[k]) return;
   const w = remotoTela();
   if (w === kbdWin || w === overlay) { w.webContents.send('pad', k); return; } // teclado da tela e menu do meio usam o mesmo caminho do controle
@@ -1344,11 +1357,13 @@ function onHelper(line) {
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
   if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); ensureUacNormal(); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos)
   else if (line === 'FRONT') bringToFront();
-  else if (line === 'COMBO') { if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
-  else if (line === 'GUIDE') {
-    if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) { hideKbd(); return; }
-    if (overlay && overlay.isVisible()) overlayAction(overlayFromGame ? 'resume' : 'hide');
-    else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
+  else if (line.startsWith('GUIDE')) {
+    // origem capturada pelo ajudante ANTES de minimizar (game/app/home/toggle): é ela que
+    // decide se o menu é sobre jogo — nunca o foco da janela depois da minimização.
+    const origem = line.split('|')[1] || 'toggle';
+    if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) { log('botão do meio com teclado aberto: fecha e volta'); hideKbd(); return; }
+    if (overlay && overlay.isVisible()) { log('botão do meio com menu aberto: fecha e volta' + (gameSession ? ' pro jogo' : '')); overlayAction(gameSession || overlayFromGame ? 'resume' : 'hide'); }
+    else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(origem); }
   }
   else if (line === 'UACOK') log('tela de permissão do Windows na área normal (dá pra clicar com o Cursor)');
   else if (line.startsWith('UACFAIL|')) {
@@ -1359,9 +1374,9 @@ function onHelper(line) {
   }
   else if (line === 'PADUSE') lastPadTime = Date.now();
   else if (line.startsWith('EMU|')) { emuOn = line === 'EMU|1'; updateCursorWin(); } // controle virou mouse: mostra a setinha própria
-  else if (line === 'KBD') { // Y no modo mouse: sempre o teclado do StarkOS, igual ao menu do meio
+  else if (line.startsWith('KBD')) { // Y/View: sempre o teclado do StarkOS, igual ao menu do meio
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd();
-    else if (!(overlay && overlay.isVisible())) showKbd({ fromGame: !!gameInfo().nativeGame });
+    else if (!(overlay && overlay.isVisible())) showKbd({ fromGame: line === 'KBD|game' || !!gameInfo().nativeGame });
   }
   else if (line === 'TEXTCLICK') {
     // clicou no chat do jogo com o A (modo Cursor): abre o teclado na hora, depois que o clique termina
@@ -1399,7 +1414,10 @@ function onHelper(line) {
   }
   else if (line === 'NOGAME') {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); // jogo fechou com o teclado aberto: fecha e despausa
-    helperGame = null; gameMinimized = false; sendRunning(); sendCmd('gamemute|off');
+    if (overlay && overlay.isVisible()) hideOverlay();
+    helperGame = null; gameMinimized = false; endGameSession('jogo fechou'); hideGameBackdrop();
+    if (win && !win.isDestroyed() && !win.isVisible()) bringToFront(); // janela principal estava escondida na sessão de jogo
+    sendRunning(); sendCmd('gamemute|off');
     // o Cursor só desliga sozinho se o jogador voltou mesmo pra tela inicial sem nada aberto
     // (antes desligava quando um app trocava de janela — tela de carregamento, launcher — e a setinha sumia)
     setTimeout(() => { if (gameMouse && !helperGame && !(appWin && !appWin.isDestroyed()) && win && win.isFocused()) { cursorOff(); notice('Cursor desligado', 'O app fechou, o controle voltou ao normal'); } }, 4000);
@@ -1576,9 +1594,16 @@ function startTextHelper() {
 // (teste do João na 1.35.9). Agora, sobre jogo, só o menu/teclado aparecem, sobre este fundo
 // escuro em tela cheia: sem tela inicial, sem tiles, sem página do jogo. A tela inicial continua
 // acessível pela opção "Tela inicial" do menu. Fechar/voltar esconde o fundo e restaura o jogo.
-let backdropWin = null, backdropHideT = null;
+let backdropWin = null;
+// Sessão menu/teclado SOBRE JOGO (máquina de estados, 1.35.11): ligada ao abrir menu/teclado
+// vindo de jogo e desligada em TODA saída que volta pro jogo ou vai pra tela inicial de
+// propósito. É ela — não o foco da janela, que muda ao minimizar — que decide fundo escuro,
+// janela principal escondida e pra onde o B/botão do meio volta. Sem isso, o menu abria
+// sobre a tela inicial e o B caía nela (1.35.10).
+let gameSession = false;
+function endGameSession(why) { if (gameSession) log('sessão de jogo encerrada: ' + why); gameSession = false; }
 function showGameBackdrop() {
-  clearTimeout(backdropHideT);
+  if (win && !win.isDestroyed() && win.isVisible()) win.hide(); // tela inicial fora da vista: nunca atrás do menu/teclado de jogo
   try {
     const { screen } = require('electron');
     const b = screen.getPrimaryDisplay().bounds;
@@ -1590,17 +1615,16 @@ function showGameBackdrop() {
       backdropWin.on('closed', () => { backdropWin = null; });
     }
     backdropWin.setBounds(b);
-    backdropWin.showInactive(); // nunca rouba o foco do menu/teclado; só cobre a tela inicial
+    backdropWin.showInactive(); log('fundo escuro ligado (menu/teclado sobre jogo)'); // nunca rouba o foco do menu/teclado; só cobre a tela inicial
   } catch (e) { log('fundo do menu: ' + e); }
 }
 function hideGameBackdrop() {
-  // espera um pouco: menu -> teclado mantém o fundo (sem piscar a tela inicial no meio)
-  clearTimeout(backdropHideT);
-  backdropHideT = setTimeout(() => {
-    const menuAberto = overlay && !overlay.isDestroyed() && overlay.isVisible();
-    const kbdAberto = kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible();
-    if (!menuAberto && !kbdAberto && backdropWin && !backdropWin.isDestroyed()) backdropWin.hide();
-  }, 300);
+  // SEM atraso: fundo só existe junto com menu ou teclado visível. O atraso de 300 ms da
+  // 1.35.10 deixava telas azuis vazias (só o fundo, sem menu/teclado) por segundos. Na troca
+  // menu -> teclado quem chama mostra o teclado ANTES de esconder o menu, então o fundo fica.
+  const menuAberto = overlay && !overlay.isDestroyed() && overlay.isVisible();
+  const kbdAberto = kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible();
+  if (!menuAberto && !kbdAberto && backdropWin && !backdropWin.isDestroyed() && backdropWin.isVisible()) { backdropWin.hide(); log('fundo escuro desligado'); }
 }
 
 // ---------- teclado na tela (digitação AO VIVO no jogo ou app que está na frente) ----------
@@ -1622,21 +1646,23 @@ let gameMinimized = false, kbdCollect = false, kbdFromGame = false;
 // StarkOS despausa/restaura o jogo, foca o chat (Roblox: clica na barra ou abre com a barra;
 // Minecraft: T; outro jogo: só o foco de volta), digita o texto coletado e aperta Enter.
 // Apps e navegador continuam com digitação ao vivo, sem pausar nada.
+function createKbdWin() { // pré-criada na abertura: abrir o teclado nunca espera carregar (fundo vazio)
+  const { screen } = require('electron');
+  const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.46);
+  kbdWin = new BrowserWindow({ x: b.x, y: b.y + b.height - h, width: b.width, height: h, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
+  kbdWin.setAlwaysOnTop(true, 'screen-saver');
+  kbdWin.setIgnoreMouseEvents(true); // clique atravessa: quem recebe é o app/jogo atrás do teclado
+  kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
+  kbdWin.on('closed', () => { kbdWin = null; });
+}
 function showKbd(opts) {
   const fromField = !!(opts && opts.fromField);
   const inicial = String((opts && opts.initialText) || '');
-  const { screen } = require('electron');
-  const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.46);
-  if (!kbdWin || kbdWin.isDestroyed()) {
-    kbdWin = new BrowserWindow({ x: b.x, y: b.y + b.height - h, width: b.width, height: h, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
-    kbdWin.setAlwaysOnTop(true, 'screen-saver');
-    kbdWin.setIgnoreMouseEvents(true); // clique atravessa: quem recebe é o app/jogo atrás do teclado
-    kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
-  }
+  if (!kbdWin || kbdWin.isDestroyed()) createKbdWin();
   const g = gameInfo();
   const tituloJogo = /roblox|minecraft|marvel rivals/i.test(String(g.title || '') + ' ' + String(g.name || ''));
   kbdCollect = !!(!g.web && g.game && (gameMinimized || g.nativeGame || tituloJogo)); // qualquer jogo nativo: coleta com o jogo parado
-  kbdFromGame = !!(opts && opts.fromGame);
+  kbdFromGame = !!(opts && opts.fromGame) || gameSession || kbdCollect; // coletando = veio de jogo: B/enviar voltam pro jogo, nunca pra tela inicial
   kbdLive = !kbdCollect && !!(g.web || g.game || fromField); kbdBuffer = inicial; kbdTouched = false;
   estrelas.event('kbd');
   if (kbdCollect) sendCmd('gamemin'); // jogo minimiza já na abertura do teclado (garantia; botão do meio/Y/clique já minimizaram)
@@ -1647,10 +1673,12 @@ function showKbd(opts) {
     kbdWin.webContents.send('kbd-open', { text: inicial, selected: !!inicial, collect: kbdCollect });
     updateCursorWin(); // teclado aberto: some a setinha própria
     if (kbdCollect) {
+      gameSession = true;
+      log('teclado abriu sobre jogo (coletando; B/enviar voltam pro jogo)');
       showGameBackdrop(); // só o teclado sobre o fundo escuro, sem a tela inicial atrás
       // jogo parado e sem foco: o controle navega só no teclado, nada mexe atrás dele.
       // Pausa só jogo sem anti-cheat (o ajudante recusa suspender protegido); minimizado já está parado.
-      kbdWin.setFocusable(true); kbdWin.show(); kbdWin.focus();
+      kbdWin.setFocusable(true); kbdWin.show(); kbdWin.moveTop(); kbdWin.focus();
       if (!gameMinimized) sendCmd('freeze|on');
       return;
     }
@@ -1677,10 +1705,10 @@ function hideKbd(enter) {
   sendCmd('kbd|off');
   updateCursorWin(); // teclado fechou: a setinha própria volta se o Cursor continua ligado
   if (collect) {
-    // B sem enviar, vindo do jogo: despausa/restaura e volta pro jogo. Vindo da tela inicial com o
-    // jogo minimizado atrás, ele continua minimizado — mas despausa sempre, em qualquer fechamento.
-    if (!enter && fromGame) { sendCmd('gamerestore'); gameMinimized = false; }
-    else if (!enter) sendCmd('freeze|off');
+    // B sem enviar: volta DIRETO pro jogo restaurado — nunca pra tela inicial, nunca pro menu
+    // (na 1.35.10 o B caía na tela inicial porque fromGame vinha falso). Enviar idem (acima).
+    endGameSession(enter ? 'teclado enviou pro jogo' : 'B no teclado voltou pro jogo');
+    if (!enter) { log('B no teclado: voltando direto pro jogo'); sendCmd('freeze|off'); sendCmd('gamerestore'); gameMinimized = false; }
   } else {
     const g = gameInfo();
     if (g.web && appWin && !appWin.isDestroyed()) { /* o foco já estava no app o tempo todo */ }
@@ -1886,18 +1914,25 @@ function setHud(on) {
   sendCmd('perf|get');
 }
 let ovHideTk = 0;
-async function showOverlay() {
+async function showOverlay(origem) {
   if (!overlay) createOverlay();
   ovHideTk++; overlay.setOpacity(1);
-  overlayFromGame = !(win && win.isFocused());
-  // menu sobre jogo nativo: minimiza o jogo já, antes de qualquer espera (modelo console;
-  // o botão do meio já minimizou no ajudante, isto é a garantia). App/navegador não minimizam.
+  // Origem explícita do ajudante (capturada antes de minimizar). Sem origem (chamadas
+  // internas), vale a sessão atual ou jogo nativo já minimizado — NUNCA só o foco da janela:
+  // ao minimizar o jogo o foco cai na tela inicial e o menu abria sobre ela (1.35.10).
   const gOv = gameInfo();
-  const jogoNativoOv = overlayFromGame && !gOv.web && (gOv.nativeGame || /roblox|minecraft|marvel rivals/i.test(String(gOv.title || '')));
-  if (jogoNativoOv) { sendCmd('gamemin'); showGameBackdrop(); } // menu estilo console: só o menu sobre fundo escuro, sem a tela inicial/tiles atrás
-  // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
-  overlay.webContents.send('overlay-info', await centerInfo(true));
-  overlay.show(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
+  const tituloJogoOv = /roblox|minecraft|marvel rivals/i.test(String(gOv.title || ''));
+  if (origem === 'game') overlayFromGame = true;
+  else if (origem === 'app' || origem === 'home') overlayFromGame = false;
+  else overlayFromGame = gameSession || (!gOv.web && (gOv.nativeGame || tituloJogoOv) && gameMinimized) || !(win && win.isFocused());
+  const jogoNativoOv = overlayFromGame && !gOv.web && (gOv.nativeGame || tituloJogoOv);
+  if (jogoNativoOv) { gameSession = true; sendCmd('gamemin'); log('menu abriu sobre jogo (só menu + fundo escuro)'); }
+  else log('menu abriu (origem: ' + (origem || 'interna') + ')');
+  // Menu aparece NA HORA, junto com o fundo (mesmo instante, sem await no meio — esperar a
+  // informação deixava tela azul vazia só com o fundo). A informação chega logo depois.
+  if (jogoNativoOv) showGameBackdrop();
+  overlay.show(); overlay.moveTop(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
+  centerInfo(true).then(info => { if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', info); }).catch(() => {});
   musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
@@ -1907,10 +1942,13 @@ async function showOverlay() {
   // (pausa do jogo por baixo do menu desligada: estava travando o PC em alguns jogos)
 }
 function hideOverlay() {
-  hideGameBackdrop();
   sendCmd('freeze|off'); sendCmd('overlay|off');
-  // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
-  if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); updateCursorWin(); } }, 180); }
+  // some NA HORA, junto com o fundo: o fade de 180 ms + fundo atrasado deixava tela azul
+  // vazia entre o menu fechar e o jogo voltar (1.35.10).
+  ovHideTk++;
+  if (overlay && overlay.isVisible()) overlay.hide();
+  hideGameBackdrop(); // só esconde se o teclado também não estiver aberto (troca menu -> teclado)
+  updateCursorWin();
 }
 // ---------- Música tocando (Spotify, Deezer, YouTube...): aparece na central do botão do meio ----------
 const MUSIC_PS = String.raw`
@@ -1964,24 +2002,28 @@ function overlayAction(a) {
   if (a === 'bat') { sendCmd('bat|get'); return; }
   if (a === 'm_prev' || a === 'm_next' || a === 'm_play') { sendCmd('media|' + a.slice(2)); musicRefresh(900); return; }
   if (a === 'm_close') { musicClose(); return; }
+  if (a === 'kbd') { // teclado ANTES de esconder o menu: fundo nunca fica vazio nem pisca a tela inicial
+    showKbd({ fromGame: overlayFromGame || gameSession });
+    hideOverlay();
+    return;
+  }
   hideOverlay();
-  // volta pra onde estava: o jogo, ou a tela inicial (antes ela ficava sem foco e o controle parava)
-  const back = () => { if (overlayFromGame) sendCmd('resume'); else goStark(); };
-  if (a === 'hide') { if (overlayFromGame) overlayAction('resume'); else goStark(); return; }
+  // volta pra onde estava: sessão de jogo = DIRETO pro jogo restaurado; senão tela inicial
+  const back = () => { if (gameSession || overlayFromGame) { endGameSession('menu voltou pro jogo'); log('menu fechou: voltando direto pro jogo'); sendCmd('resume'); } else goStark(); };
+  if (a === 'hide') { back(); return; } // B no menu
   if (a === 'shot') { setTimeout(screenshot, 350); back(); return; }
-  if (a === 'rest') { setTimeout(() => sendCmd('sleepscreen'), 500); return; }
+  if (a === 'rest') { endGameSession('modo descanso'); if (win && !win.isDestroyed() && !win.isVisible()) win.show(); setTimeout(() => sendCmd('sleepscreen'), 500); return; }
   if (a === 'bt') { goStark(); win && win.webContents.send('open-view', 'ajustes:bluetooth'); return; }
   if (a === 'wifi') { goStark(); win && win.webContents.send('open-view', 'ajustes:internet'); return; }
   if (a === 'perf') { const on = !ccGet().hud; setHud(on); notice(on ? 'Desempenho na tela' : 'Desempenho escondido', on ? 'Aparece no cantinho de cima. Aperte de novo pra tirar.' : ''); back(); return; }
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); sendCmd('closeall'); goStark(); return; }
-  if (a === 'kbd') { showKbd({ fromGame: overlayFromGame }); return; } // teclado por cima do jogo (ou coletando, se o jogo foi minimizado pro menu aparecer)
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
     if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha
     notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica (na barra de chat do jogo abre o teclado) · View/Create abre o teclado direto no jogo · B volta · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
     back(); return;
   }
-  if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
+  if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); back(); return; }
   if (a === 'perfmode') { setPerfMode(!perfMode); overlay && overlay.webContents.send('overlay-info', null); back(); return; }
   if (a === 'rec') { toggleRec(); back(); return; }
   if (a === 'downloads') { goStark(); win && win.webContents.send('open-view', 'downloads'); return; }
@@ -1992,8 +2034,8 @@ function overlayAction(a) {
     else if (a === 'close') appWin.close();
     return;
   }
-  if (a === 'resume') { sendCmd('homeprio|off'); sendCmd('resume'); }
-  else if (a === 'home') goStark();
+  if (a === 'resume') { endGameSession('voltar ao jogo'); log('menu fechou: voltando direto pro jogo'); sendCmd('homeprio|off'); sendCmd('resume'); }
+  else if (a === 'home') { endGameSession('tela inicial pelo menu'); goStark(); } // único caminho do menu pra tela inicial
   else if (a === 'close') { sendCmd('close'); helperGame = null; sendRunning(); goStark(); }
 }
 ipcMain.handle('overlay:action', (e, a) => overlayAction(a));
@@ -2004,6 +2046,7 @@ function bringToFront() {
   win.show(); win.setFullScreen(true); win.focus(); try { win.webContents.focus(); } catch (e) {}
 }
 function goStark() {
+  endGameSession('tela inicial');
   hideGameBackdrop();
   windowsMode = false; setMode('starkos'); sendCmd('home'); sendCmd('hidetaskbar'); bringToFront();
   if (helperGame) sendCmd('homeprio|on'); // jogo aberto atrás: a tela inicial fica com a preferência (menu liso)
@@ -4087,7 +4130,7 @@ app.whenReady().then(() => {
   steamGames().catch(() => {}).then(watchLib);
   if (ccGet().hud) setTimeout(() => setHud(true), 6000);
   createWin();
-  win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });
+  win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(() => { if (!kbdWin || kbdWin.isDestroyed()) createKbdWin(); }, 3500); setTimeout(startTextHelper, 5000); });
   globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });
 
   try {

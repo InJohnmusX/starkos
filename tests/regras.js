@@ -29,9 +29,9 @@ const regras = [
     () => /Out\("FGFAIL\|"/.test(helper) && /\(overlayMode && !kbdMode\) \? ovHwnd/.test(helper) && /if \(overlayMode\) \{/.test(helper) && /Out\("PAD\|a"\)/.test(helper)],
   ['Menu/teclado sobre jogo: jogo nativo é MINIMIZADO NA HORA ao abrir (botão do meio, Y, clique no chat, comando gamemin), sem brigar pelo primeiro plano',
     () => /Func<IntPtr, uint, bool> minimizeGame/.test(helper) && /ShowWindowAsync\(hw, 6\); \/\/ SW_MINIMIZE imediato/.test(helper)
-      && /if \(!overlayMode\) \{ IntPtr fgG = GetForegroundWindow\(\);[\s\S]*?minimizeGame\(fgG, fpG\); \}/.test(helper)
+      && /origemG = "home";[\s\S]*?bool eraJogoG = minimizeGame\(fgG, fpG\);/.test(helper) && /Out\("GUIDE\|" \+ origemG\)/.test(helper)
       && /cmd == "gamemin"\) \{ if \(game != IntPtr\.Zero && IsWindow\(game\)\) minimizeGame\(game, gamePid\); \}/.test(helper)
-      && /minimizeGame\(fgY, fpY\); Out\("KBD"\)/.test(helper) && /minimizeGame\(fgW, fgP\); Out\("TEXTCLICK"\)/.test(helper)
+      && /bool eraJogoY = [^;]*minimizeGame\(fgY, fpY\); Out\(eraJogoY \? "KBD\|game" : "KBD"\)/.test(helper) && /minimizeGame\(fgW, fgP\); Out\("TEXTCLICK"\)/.test(helper)
       && !/frontTries >= 5/.test(helper) && /Out\("GAMEMIN\|"/.test(helper) && /minimizado\.txt/.test(helper)],
   ['Menu do botão do meio: voltar restaura a MESMA janela minimizada (resume e gamerestore); jogo fechado minimizado não trava',
     () => /cmd == "gamerestore"/.test(helper) && (helper.match(/ShowWindowAsync\((alvoR|minGame), 9\)/g) || []).length >= 2
@@ -44,16 +44,16 @@ const regras = [
   ['Teclado virtual: em jogo coleta com o jogo parado (pausado sem anti-cheat/minimizado/sem foco) e ao enviar despausa, foca o chat e digita + Enter',
     () => { const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
       return /kbdCollect = !!\(!g\.web && g\.game && \(gameMinimized \|\| g\.nativeGame/.test(b) && /collect: kbdCollect/.test(b)
-        && /kbdWin\.setFocusable\(true\); kbdWin\.show\(\); kbdWin\.focus\(\)/.test(b) && /sendCmd\('freeze\|on'\)/.test(b)
+        && /kbdWin\.setFocusable\(true\); kbdWin\.show\(\); kbdWin\.moveTop\(\); kbdWin\.focus\(\)/.test(b) && /sendCmd\('freeze\|on'\)/.test(b)
         && /gamerestore-type\|/.test(h) && /cmd\.StartsWith\("gamerestore-type\|"\)/.test(helper)
         && /bool robloxR = pnR\.Contains\("roblox"\)/.test(helper) && /mineR = pnR\.Contains\("minecraft"\)/.test(helper)
         && /TypeTextSlow\(textoR\)/.test(helper) && /WaitType\(\); TypeTextSlow\(textoR\)/.test(helper)
         && /Jogo parado · escreva aqui · Start volta pro jogo e digita no chat/.test(kbd)
-        && /showKbd\(\{ fromGame: overlayFromGame \}\)/.test(main); }],
+        && /showKbd\(\{ fromGame: overlayFromGame \|\| gameSession \}\)/.test(main); }],
   ['Teclado virtual: jogo pausado despausa em todo fechamento (B, enviar, botão do meio, jogo fechou, ajudante reiniciou)',
     () => { const h = fnBody(main, 'function hideKbd');
       return /sendCmd\('gamerestore-type\|'/.test(h) && /sendCmd\('gamerestore'\)/.test(h) && /sendCmd\('freeze\|off'\)/.test(h)
-        && /line === 'GUIDE'[\s\S]*?hideKbd\(\); return;/.test(main) && /line === 'COMBO'[\s\S]*?hideKbd\(\)/.test(main)
+        && /line\.startsWith\('GUIDE'\)[\s\S]*?hideKbd\(\); return;/.test(main)
         && /line === 'NOGAME'[\s\S]*?hideKbd\(\)/.test(main)
         && /pausado\.txt/.test(helper) && /NtResumeProcess\(fh\)/.test(helper)
         && /cmd == "closeall"\) \{ freezeWant = 0; Unfreeze\(\);/.test(helper)
@@ -83,7 +83,7 @@ const regras = [
     () => /if \(!d\.localTry\)/.test(main)],
   ['Teclado virtual: digitação AO VIVO em app/navegador (foco fica no app, cada letra aparece na hora, enviar é Enter; em jogo é coletar)',
     () => { const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
-      return /focusable: false/.test(b) && /kbdWin\.setFocusable\(false\); kbdWin\.showInactive\(\)/.test(b) && /sendCmd\('kbd\|on'\)/.test(b)
+      return /function createKbdWin\(\)[\s\S]*?focusable: false/.test(main) && /kbdWin\.setFocusable\(false\); kbdWin\.showInactive\(\)/.test(b) && /sendCmd\('kbd\|on'\)/.test(b)
         && /S\.kbdType\(t\)/.test(kbd) && /sendCmd\('type\|'/.test(main) && /if \(enter\)[\s\S]*sendCmd\('key\|enter'\)/.test(h)
         && /cmd == "kbd\|on"\) \{ overlayMode = true; kbdMode = true/.test(helper) && !/robloxsend|key\|paste/.test(main); }],
   ['Desinstalar: procura a pasta em todos os discos e launchers; Minecraft Java guarda os mundos',
@@ -97,7 +97,7 @@ const regras = [
   ['Cursor: setinha própria some com o menu do meio ou o teclado abertos e volta ao fechar',
     () => { const b = fnBody(main, 'function updateCursorWin()'); return /overlay\.isVisible\(\)/.test(b) && /kbdWin\.isVisible\(\)/.test(b) && /emuOn &&/.test(b) && (main.match(/updateCursorWin\(\)/g) || []).length >= 5; }],
   ['Teclado virtual: Y abre o teclado do StarkOS, nunca o teclado gigante do Windows',
-    () => /Out\("KBD"\)/.test(helper) && /line === 'KBD'/.test(main) && /showKbd\(\)/.test(main) && !/osk\.exe/.test(main)],
+    () => /Out\(eraJogoY \? "KBD\|game" : "KBD"\)/.test(helper) && /line\.startsWith\('KBD'\)/.test(main) && /showKbd\(\)/.test(main) && !/osk\.exe/.test(main)],
   ['Teclado virtual: teclado do Windows fechado ao abrir o do StarkOS e sem abrir sozinho no campo de texto',
     () => /cmd == "killosk"/.test(helper) && /"TextInputHost"/.test(helper) && /sendCmd\('killosk'\)/.test(main) && /TabletTip/.test(main) && /EnableDesktopModeAutoInvoke \/t REG_DWORD \/d 0/.test(main)],
   ['Cursor: analógico direito rola também pros lados (Xbox e PlayStation)',
@@ -129,14 +129,26 @@ const regras = [
         && /bool zonaBarra = relXC >= 15 && relXC < 75 && relYC >= 30 && relYC < 45;/.test(helper)
         && /Out\("CLICKLOG\|" \+ PName\(fgP\)/.test(helper) && /clique no jogo: \$\{pn\} em x=\$\{rx\}% y=\$\{ry\}% zona=\$\{zona\}/.test(main)
         && /minimizeGame\(fgW, fgP\); Out\("TEXTCLICK"\);/.test(helper)],
-  ['Menu/teclado sobre jogo: SÓ o menu/teclado sobre fundo escuro (sem tela inicial/tiles atrás); fechar esconde o fundo e restaura',
+  ['Menu/teclado sobre jogo: SÓ menu/teclado sobre fundo escuro, sem tela inicial atrás; B/meio voltam DIRETO pro jogo; fundo nunca vazio (sessão de jogo, 1.35.11)',
     () => { const o = fnBody(main, 'async function showOverlay'); const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
       return /function showGameBackdrop\(\)/.test(main) && /backdrop\.html/.test(main) && /focusable: false/.test(main)
-        && /if \(jogoNativoOv\) \{ sendCmd\('gamemin'\); showGameBackdrop\(\); \}/.test(o)
+        && /let gameSession = false;/.test(main) && /function endGameSession\(why\)/.test(main)
+        && /origem capturada pelo ajudante ANTES de minimizar/.test(main) && /Out\("GUIDE\|" \+ origemG\)/.test(helper)
+        && /if \(origem === 'game'\) overlayFromGame = true;/.test(o)
+        && /if \(jogoNativoOv\) \{ gameSession = true; sendCmd\('gamemin'\);/.test(o)
+        && /if \(jogoNativoOv\) showGameBackdrop\(\);\s*overlay\.show\(\); overlay\.moveTop\(\);/.test(o)
+        && !/await centerInfo/.test(o)
+        && /win\.hide\(\); \/\/ tela inicial fora da vista/.test(main)
         && /showGameBackdrop\(\); \/\/ só o teclado sobre o fundo escuro/.test(b)
-        && /hideGameBackdrop\(\);/.test(h) && /function hideOverlay\(\) \{\s*hideGameBackdrop\(\);/.test(main)
-        && /function goStark\(\) \{\s*hideGameBackdrop\(\);/.test(main)
-        && /menuAberto/.test(main) && /kbdAberto/.test(main); }],
+        && /kbdFromGame = .*\|\| gameSession \|\| kbdCollect;/.test(b)
+        && /B no teclado: voltando direto pro jogo/.test(h) && /endGameSession\(enter \? 'teclado enviou pro jogo'/.test(h)
+        && /if \(a === 'hide'\) \{ back\(\); return; \} \/\/ B no menu/.test(main)
+        && /gameSession \|\| overlayFromGame \? 'resume' : 'hide'/.test(main)
+        && /único caminho do menu pra tela inicial/.test(main)
+        && !/backdropHideT/.test(main)
+        && /function hideGameBackdrop\(\) \{[\s\S]*?menuAberto[\s\S]*?kbdAberto[\s\S]*?backdropWin\.hide\(\); log\('fundo escuro desligado'\);/.test(main)
+        && /menu abriu sobre jogo/.test(main) && /teclado abriu sobre jogo/.test(main)
+        && /fundo escuro ligado/.test(main) && /sessão de jogo encerrada/.test(main); }],
   ['Teclado virtual: envio pro chat digita com teclas FÍSICAS (VkKeyScanEx no layout da janela em foco + scan codes; unicode só reserva) e registra cada etapa',
     () => /VkKeyScanEx\(ch, hkl\)/.test(helper) && /GetKeyboardLayout\(ftid\)/.test(helper) && /MapVirtualKeyEx\(vk, 0, hkl\)/.test(helper)
         && /KEYEVENTF_UNICODE pode ser ignorada/.test(helper)
@@ -145,7 +157,7 @@ const regras = [
         && /line\.startsWith\('SENDLOG\|'\)\) \{ log\(line\.slice\(8\)\); return; \}/.test(main)],
   ['Teclado virtual: atalho View/Create dentro de jogo abre o teclado direto (minimiza e coleta, sem Cursor/menu); fora de jogo View continua Esc',
     () => /\(pressed & 0x0020\) != 0 && !overlayMode && !guide/.test(helper)
-        && /bool jogoV =/.test(helper) && /if \(jogoV\) \{ minimizeGame\(fgV, fpV\); Out\("KBD"\);/.test(helper)
+        && /bool jogoV =/.test(helper) && /if \(jogoV\) \{ minimizeGame\(fgV, fpV\); Out\("KBD\|game"\);/.test(helper)
         && /View = Esc/.test(helper) && /View\/Create abre o teclado direto no jogo/.test(main)],
   ['Teclado virtual: clicar num campo de texto com o A abre o teclado pelo clique (campo já selecionado também)',
     () => /clique\.txt/.test(helper) && /FromPoint/.test(main) && /ControlType\]::Edit/.test(main) && /m\[1\] === 'TEXTCLICK'/.test(main) && /kbdClosedAt > 600/.test(main)],
