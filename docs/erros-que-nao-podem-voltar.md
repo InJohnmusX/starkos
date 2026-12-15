@@ -7,6 +7,8 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 - O Cursor NÃO pode desligar sozinho quando o app troca de janela (tela de carregamento, launcher → jogo, splash). Só desliga sozinho se o jogador voltou pra tela inicial sem nada aberto.
 - O Cursor NÃO pode ficar ligado "escondido": o que o menu mostra (Ligado/Desligado) tem que ser o que o ajudante está fazendo.
 - Com o Cursor desligado, a setinha não aparece sozinha nos apps (ex.: Microsoft Store).
+- O Cursor funciona mesmo com o mouse físico desconectado do PC (o Windows esconde a setinha sem mouse: o StarkOS força a setinha padrão do sistema e mantém ela viva enquanto o Cursor estiver ligado).
+- Analógico esquerdo move a setinha, analógico direito rola pra cima, pra baixo e pros lados (Xbox e PlayStation), A clica e B volta.
 - Jogos com anti-cheat: o StarkOS não lê a memória do jogo, não tira foto da janela, não muda prioridade; o Cursor só funciona se o jogador ligar de propósito.
 
 ## Menu do botão do meio / tela inicial
@@ -25,6 +27,11 @@ Conferir esta lista antes de publicar qualquer versão que mexa no controle, no 
 
 ## Teclado virtual
 - O texto tem que chegar no jogo (nos jogos vai colado de uma vez) e no chat do Roblox.
+- Clicar num campo de texto abre o teclado na hora: nos apps pelo campo do Windows e no chat do Roblox pelo clique com o A no canto do chat (o jogo desenha o próprio chat).
+- O aviso de "controle em uso" se repete enquanto o jogador mexe no controle (se avisar só na primeira mexida, o teclado para de abrir sozinho).
+- Abrindo o teclado pelo menu do meio, ao enviar o foco volta pro jogo/app antes de colar o texto e apertar Enter (quem estava na frente era o StarkOS: sem isso o texto ia pro nada).
+- Veio do clique no campo: ao enviar, clica de novo no campo antes de colar e não aperta a tecla de abrir o chat de novo.
+- Abrir o chat do Roblox pela tecla digita a barra pelo layout do teclado (no ABNT2 a tecla física antiga não é a barra).
 
 ## Testes automáticos
 Antes de cada atualização ser publicada, o GitHub roda sozinho:

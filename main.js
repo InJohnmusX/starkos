@@ -91,6 +91,7 @@ public static class StarkHelper {
   [StructLayout(LayoutKind.Sequential)] struct DID { public int size; public Guid g; public int flags; public IntPtr res; }
   // setinha do mouse, área da tela, janelas, bateria, volume
   [DllImport("user32.dll")] static extern IntPtr CreateCursor(IntPtr h, int x, int y, int w, int hh, byte[] andM, byte[] xorM);
+  [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr h, int id);
   [DllImport("user32.dll")] static extern IntPtr CopyIcon(IntPtr h);
   [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr c, uint id);
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
@@ -122,13 +123,27 @@ public static class StarkHelper {
   }
   static void VolStatus() { var v = Vol(); if (v == null) return; float l; bool m; v.GetMasterVolumeLevelScalar(out l); v.GetMute(out m); Out("VOL|" + ((int)Math.Round(l * 100)) + "|" + (m ? 1 : 0)); }
   static int[] CURS = { 32512, 32513, 32514, 32515, 32516, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 };
-  static bool cursorHidden = false; static IntPtr blankCur = IntPtr.Zero;
+  static bool cursorHidden = false, cursorForced = false; static IntPtr blankCur = IntPtr.Zero; static long lastCursorForce = 0;
   static void HideCursor() {
-    if (cursorHidden) return; cursorHidden = true;
+    if (cursorHidden) return; cursorHidden = true; cursorForced = false;
     if (blankCur == IntPtr.Zero) { byte[] a = new byte[128], x = new byte[128]; for (int i = 0; i < 128; i++) a[i] = 0xFF; blankCur = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, a, x); }
     foreach (var id in CURS) SetSystemCursor(CopyIcon(blankCur), (uint)id);
   }
-  static void ShowCursor() { if (!cursorHidden) return; cursorHidden = false; SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); }
+  // Sem mouse físico conectado o Windows esconde a setinha e não adianta só recarregar o esquema:
+  // é preciso instalar as setinhas padrão do sistema e dar um empurrãozinho pra ela existir de verdade.
+  // (GetSystemMetrics(19) = SM_MOUSEPRESENT: tem mouse conectado?)
+  static void ShowCursor() {
+    if (GetSystemMetrics(19) != 0) {
+      if (!cursorHidden && !cursorForced) return;
+      cursorHidden = false; cursorForced = false; SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); return;
+    }
+    long nowC = DateTime.UtcNow.Ticks;
+    if (!cursorHidden && cursorForced && nowC - lastCursorForce < 20000000) return; // já forçou agora há pouco: não fica tremendo a setinha
+    cursorHidden = false; cursorForced = true; lastCursorForce = nowC;
+    SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
+    foreach (var id in CURS) { IntPtr c = LoadCursor(IntPtr.Zero, id); if (c != IntPtr.Zero) SetSystemCursor(CopyIcon(c), (uint)id); }
+    mouse_event(0x0001, 1, 0, 0, UIntPtr.Zero); mouse_event(0x0001, -1, 0, 0, UIntPtr.Zero); // empurrãozinho: acorda a setinha sem sair do lugar
+  }
   static bool haveWork = false; static RECT oldWork;
   static void FullWorkArea(bool full) {
     try {
@@ -537,7 +552,7 @@ public static class StarkHelper {
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
     bool stark = false, mine = true, fgApp = false, forceMouse = false, gameMouse = false, overlayMode = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
-    long lastPad = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0;
+    long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
     // vigia: se o ajudante ficar parado (esperando algum programa travado), ele reinicia sozinho
     beat = DateTime.UtcNow.Ticks;
@@ -610,7 +625,7 @@ public static class StarkHelper {
               }, IntPtr.Zero);
               if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
             }
-            else if (cmd == "overlay|on") { overlayMode = true; ShowCursor(); }
+            else if (cmd == "overlay|on") { overlayMode = true; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); } // solta o clique do A: senão o botão ficava apertado no jogo quando o menu/teclado abria
             else if (cmd == "overlay|off") { overlayMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             else if (cmd.StartsWith("type|")) { try { TypeText(Encoding.UTF8.GetString(Convert.FromBase64String(cmd.Substring(5)))); } catch {} }
             else if (cmd == "key|enter") { SendScan(0x1C, false, false); Thread.Sleep(15); SendScan(0x1C, true, false); }
@@ -632,8 +647,8 @@ public static class StarkHelper {
             else if (cmd == "click|here") { mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); lastInject = DateTime.UtcNow.Ticks; } // clica de novo no campo de texto antes de escrever
             else if (cmd == "key|chat") {
               if (gamePid != 0 && PName(gamePid).Contains("roblox")) {
-                SendScan(0x35, false, false); Thread.Sleep(30); SendScan(0x35, true, false); Thread.Sleep(300);
-                SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(150);
+                TypeChar('/'); Thread.Sleep(300); // digita a barra pelo layout do teclado (no ABNT2 a tecla física antiga não é a barra)
+                SendScan(0x0E, false, false); Thread.Sleep(15); SendScan(0x0E, true, false); Thread.Sleep(150); // apaga a barra que entrou no campo
               }
             }
             else if (cmd == "closeall") { int c2 = CloseAll((uint)pid); uint keep = (uint)pid; ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); KillBackground(); int f = ForceLeft(keep); Out("FORCED|" + f); }); game = IntPtr.Zero; gamePid = 0; Out("NOGAME"); Out("CLOSED|" + c2); }
@@ -655,11 +670,11 @@ public static class StarkHelper {
             else if (cmd == "gamemute|off") MuteGame(0, false);
             else if (cmd == "snap|on") { snapWin = game; snapOn = game != IntPtr.Zero; }
             else if (cmd == "snap|off") snapOn = false;
-            else if (cmd == "gamemouse|on") { gameMouse = true; restX = 0; restY = 0; ShowCursor(); }
+            else if (cmd == "gamemouse|on") { gameMouse = true; restX = 0; restY = 0; lastCursorForce = 0; ShowCursor(); } // força a setinha na hora, mesmo sem mouse físico
             else if (cmd == "gamemouse|off") { gameMouse = false; HideCursor(); }
             else if (cmd == "poweroff") powerOff = true; // desligando/reiniciando: a barra do Windows não precisa aparecer
-            else if (cmd == "kbdprev") { IntPtr pf = GetForegroundWindow(); uint pp; GetWindowThreadProcessId(pf, out pp); if (pp != (uint)pid) kbdPrev = pf; } // guarda a janela que estava na frente antes do teclado
-            else if (cmd == "kbdback") { if (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) { Front(kbdPrev); uint kp; GetWindowThreadProcessId(kbdPrev, out kp); string kk; bool isGame = (pidKind.TryGetValue(kp, out kk) && kk == "game") || IsGameProc(kp, Cls(kbdPrev)); if (!isGame) ShowCursor(); } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
+            else if (cmd == "kbdprev") { IntPtr pf = GetForegroundWindow(); uint pp = 0; if (pf != IntPtr.Zero) GetWindowThreadProcessId(pf, out pp); if (pf != IntPtr.Zero && pp != (uint)pid) kbdPrev = pf; else if (game != IntPtr.Zero && IsWindow(game)) kbdPrev = game; else kbdPrev = IntPtr.Zero; } // guarda a janela de antes do teclado; abrindo pelo menu do meio quem está na frente é o StarkOS, então vale a janela do jogo conhecida
+            else if (cmd == "kbdback") { IntPtr alvo = (kbdPrev != IntPtr.Zero && IsWindow(kbdPrev)) ? kbdPrev : ((game != IntPtr.Zero && IsWindow(game)) ? game : IntPtr.Zero); if (alvo != IntPtr.Zero) { Front(alvo); uint kp; GetWindowThreadProcessId(alvo, out kp); string kk; bool isGame = (pidKind.TryGetValue(kp, out kk) && kk == "game") || IsGameProc(kp, Cls(alvo)); if (!isGame || gameMouse) { lastCursorForce = 0; ShowCursor(); } } kbdPrev = IntPtr.Zero; } // devolve pra ela (navegador, app ou jogo)
             else if (cmd == "freeze|on") { freezeWant = gamePid; freezeSince = DateTime.UtcNow.Ticks; } // só pausa depois que o menu estiver na frente
             else if (cmd == "freeze|off") { freezeWant = 0; Unfreeze(); }
             else if (cmd == "homeprio|on") { foreach (var sp in Process.GetProcessesByName("StarkOS")) { try { sp.PriorityClass = ProcessPriorityClass.AboveNormal; } catch {} } if (gamePid != 0 && !IsAC(gamePid)) { try { Process.GetProcessById((int)gamePid).PriorityClass = ProcessPriorityClass.BelowNormal; } catch {} } }
@@ -756,12 +771,12 @@ public static class StarkHelper {
               XState st; uint r = 1;
               try { r = xi == 2 ? XInputGetStateEx(i, out st) : XInputGetState(i, out st); }
               catch { xi = xi == 2 ? 1 : 0; break; }
-              if (r == 0) { btn |= st.pad.buttons; if (Math.Abs((int)st.pad.lx) > Math.Abs(lx)) lx = st.pad.lx; if (Math.Abs((int)st.pad.ly) > Math.Abs(ly)) ly = st.pad.ly; if (Math.Abs((int)st.pad.ry) > Math.Abs(ry)) ry = st.pad.ry; rx = st.pad.rx; }
+              if (r == 0) { btn |= st.pad.buttons; if (Math.Abs((int)st.pad.lx) > Math.Abs(lx)) lx = st.pad.lx; if (Math.Abs((int)st.pad.ly) > Math.Abs(ly)) ly = st.pad.ly; if (Math.Abs((int)st.pad.rx) > Math.Abs(rx)) rx = st.pad.rx; if (Math.Abs((int)st.pad.ry) > Math.Abs(ry)) ry = st.pad.ry; }
             }
           }
           if ((DateTime.UtcNow.Ticks - psTime) < 5000000) {
             btn |= psButtons;
-            if (Math.Abs(psLX) > Math.Abs(lx)) lx = psLX; if (Math.Abs(psLY) > Math.Abs(ly)) ly = psLY; if (Math.Abs(psRY) > Math.Abs(ry)) ry = psRY;
+            if (Math.Abs(psLX) > Math.Abs(lx)) lx = psLX; if (Math.Abs(psLY) > Math.Abs(ly)) ly = psLY; if (Math.Abs(psRX) > Math.Abs(rx)) rx = psRX; if (Math.Abs(psRY) > Math.Abs(ry)) ry = psRY;
           }
           int pressed = btn & ~prevBtn, released = prevBtn & ~btn;
 
@@ -778,9 +793,11 @@ public static class StarkHelper {
             });
           }
           guideDown = guide;
-          bool padActive = btn != 0 || Math.Abs(lx) > 9000 || Math.Abs(ly) > 9000 || Math.Abs(ry) > 9000;
+          bool padActive = btn != 0 || Math.Abs(lx) > 9000 || Math.Abs(ly) > 9000 || Math.Abs(rx) > 9000 || Math.Abs(ry) > 9000;
           long nowT = DateTime.UtcNow.Ticks;
-          if (padActive) { if (nowT - lastPad > 10000000) Out("PADUSE"); lastPad = nowT; }
+          // avisa de tempos em tempos enquanto o controle está em uso (antes avisava só na primeira mexida
+          // e o StarkOS achava que o jogador tinha parado de usar o controle: o teclado não abria sozinho)
+          if (padActive) { lastPad = nowT; if (nowT - lastPadOut > 5000000) { lastPadOut = nowT; Out("PADUSE"); } }
           // a tela do StarkOS está aparecendo, mas o Windows deixou o "foco" em outra janela escondida:
           // o controle parava de funcionar. Agora o StarkOS pega o foco de volta na hora.
           if (padActive && !mine && !overlayMode && nowT - lastFix > 8000000) {
@@ -840,7 +857,21 @@ public static class StarkHelper {
             int mx = (int)accX, my = (int)accY; accX -= mx; accY -= my;
             if (mx != 0 || my != 0) mouse_event(0x0001, mx, my, 0, UIntPtr.Zero);
             if (Math.Abs(ry) > 9000) { if (wheelWait <= 0) { mouse_event(0x0800, 0, 0, ry > 0 ? 60 : -60, UIntPtr.Zero); wheelWait = Math.Abs(ry) > 25000 ? 2 : 5; } else wheelWait--; } else wheelWait = 0;
-            if ((pressed & 0x1000) != 0) mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            if (Math.Abs(rx) > 9000) { if (wheelWaitX <= 0) { mouse_event(0x1000, 0, 0, rx > 0 ? 60 : -60, UIntPtr.Zero); wheelWaitX = Math.Abs(rx) > 25000 ? 2 : 5; } else wheelWaitX--; } else wheelWaitX = 0; // analógico direito também rola pros lados
+            if ((pressed & 0x1000) != 0) {
+              mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+              // clicou no chat do Roblox (canto de cima, do lado esquerdo): o jogo desenha o próprio chat,
+              // então o StarkOS não percebe pelo campo de texto do Windows. Avisa pra abrir o teclado na hora.
+              try {
+                if (gameMouse && !mine && gamePid != 0 && PName(gamePid).Contains("roblox")) {
+                  IntPtr gw = (game != IntPtr.Zero && IsWindow(game)) ? game : GetForegroundWindow(); RECT gr; PT cp2;
+                  if (gw != IntPtr.Zero && GetWindowRect(gw, out gr) && GetCursorPos(out cp2)) {
+                    int gwW = gr.r - gr.l, gwH = gr.b - gr.t, relX = cp2.x - gr.l, relY = cp2.y - gr.t;
+                    if (relX >= 0 && relX < Math.Min(500, gwW * 42 / 100) && relY > gwH * 35 / 1000 && relY < gwH * 32 / 100) Out("TEXTCLICK");
+                  }
+                }
+              } catch {}
+            }
             if ((released & 0x1000) != 0) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
             if ((pressed & 0x4000) != 0) { mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); }
             if ((pressed & 0x2000) != 0) Combo(0x12, 0x25);           // B = voltar
@@ -1103,6 +1134,12 @@ function onHelper(line) {
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
   }
   else if (line === 'PADUSE') lastPadTime = Date.now();
+  else if (line === 'TEXTCLICK') {
+    // clicou no chat do jogo com o A (modo Cursor): abre o teclado na hora, depois que o clique termina
+    setTimeout(() => {
+      if (Date.now() - kbdClosedAt > 600 && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) && !(overlay && overlay.isVisible())) showKbd({ fromField: true });
+    }, 350);
+  }
   else if (line.startsWith('SNAP|')) { if (!snapLogged) { snapLogged = true; log('fundo ao vivo: fotos do jogo funcionando'); } if (win && win.isVisible() && !win.isMinimized()) win.webContents.send('live-snap', line.slice(5)); }
   else if (line.startsWith('PAD|')) {
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
@@ -1191,17 +1228,18 @@ function startTextHelper() {
     textHelper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     textHelper.stdout.on('data', d => {
       // só abre sozinho se o jogador está usando o controle
-      if (String(d).includes('TEXTFOCUS') && Date.now() - lastPadTime < 4000 && Date.now() - kbdClosedAt > 5000 && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) && !(overlay && overlay.isVisible())) showKbd();
+      if (String(d).includes('TEXTFOCUS') && Date.now() - lastPadTime < 4000 && Date.now() - kbdClosedAt > 5000 && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) && !(overlay && overlay.isVisible())) showKbd({ fromField: true });
     });
     textHelper.on('exit', () => { textHelper = null; });
   } catch (e) { log('ajudante de texto: ' + e); }
 }
 
 // ---------- teclado na tela (escreve no jogo ou app que está na frente) ----------
-let kbdWin = null;
+let kbdWin = null, kbdFromField = false; // o teclado abriu clicando no campo de texto (a setinha ficou em cima dele)
 // Enquanto o teclado está aberto ele fica com a "atenção" do Windows, então o jogo não recebe os botões.
 // Ao enviar, o StarkOS volta pro jogo/app e escreve a mensagem toda de uma vez.
-function showKbd() {
+function showKbd(opts) {
+  kbdFromField = !!(opts && opts.fromField);
   const { screen } = require('electron');
   const b = screen.getPrimaryDisplay().bounds, h = Math.round(b.height * 0.46);
   if (!kbdWin || kbdWin.isDestroyed()) {
@@ -1219,25 +1257,28 @@ function showKbd() {
 }
 function hideKbd(text, enter) {
   kbdClosedAt = Date.now();
+  const fromField = kbdFromField; kbdFromField = false;
   if (kbdWin && !kbdWin.isDestroyed()) kbdWin.hide();
   sendCmd('overlay|off');
   const g = gameInfo();
   if (g.web && appWin && !appWin.isDestroyed()) { appWin.show(); appWin.focus(); } else sendCmd('kbdback'); // volta pra janela de antes (jogo, navegador ou app)
-  // jogos (ex.: Marvel Rivals) demoram para voltar e "esquecem" o campo de texto: espera mais e clica de novo nele (a setinha do Cursor ficou em cima dele)
   const inGame = g.game && !g.web;
   const roblox = /roblox/i.test(String(g.title || '') + ' ' + String(g.name || ''));
-  if (text && inGame && gameMouse && !roblox) setTimeout(() => sendCmd('click|here'), 1100);
+  // jogos demoram para voltar e "esquecem" o campo de texto: espera o foco voltar e clica de novo nele
+  // (a setinha do Cursor ficou em cima dele). Vale também pro Roblox quando o teclado abriu pelo clique no chat;
+  // abrindo pelo menu do meio a setinha pode estar em qualquer lugar, então no Roblox abre o chat pela tecla.
+  if (text && inGame && (fromField || (gameMouse && !roblox))) setTimeout(() => sendCmd('click|here'), 1000);
   // nos jogos o texto vai colado de uma vez (Ctrl+V): letra por letra alguns jogos perdiam tudo (ex.: chat do Roblox)
   let oldClip = null;
   if (text && inGame) { try { oldClip = require('electron').clipboard.readText(); require('electron').clipboard.writeText(String(text)); } catch (e) {} }
   if (text || enter) setTimeout(() => {
-    if (text && inGame) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever
+    if (text && inGame && roblox && !fromField) sendCmd('key|chat'); // no Roblox abre o chat antes de escrever (só quando não veio do clique no campo)
     setTimeout(() => {
       if (text) sendCmd(inGame ? 'key|paste' : 'type|' + Buffer.from(String(text), 'utf8').toString('base64'));
       if (enter) setTimeout(() => sendCmd('key|enter'), 450);
       if (oldClip != null) setTimeout(() => { try { require('electron').clipboard.writeText(oldClip); } catch (e) {} }, 2500);
     }, inGame ? 700 : 350);
-  }, inGame ? 1200 : 700);
+  }, inGame ? 1200 : 700); // espera o foco voltar pro jogo/app antes de colar e apertar Enter
 }
 ipcMain.handle('kbd:send', (e, t) => hideKbd(t, true));
 ipcMain.handle('kbd:type', (e, t) => sendCmd('type|' + Buffer.from(String(t), 'utf8').toString('base64')));
@@ -1518,7 +1559,7 @@ function overlayAction(a) {
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
     gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
     if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha
-    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica · X clique direito · analógico direito rola. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
+    notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica · B volta · X clique direito · analógico direito rola pra cima, pra baixo e pros lados. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
     back(); return;
   }
   if (a === 'gmouse_old') { gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); notice(gameMouse ? 'Controle como mouse' : 'Controle normal', gameMouse ? 'Analógico move a setinha · A clica · aperte o botão do meio pra desligar' : 'O controle voltou a jogar'); if (overlayFromGame) sendCmd('resume'); return; }
