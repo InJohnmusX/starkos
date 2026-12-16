@@ -1280,7 +1280,7 @@ function sendCmd(c) { try { fs.writeFileSync(path.join(ud(), `comando-${Date.now
 
 // O ajudante (controle, barra de tarefas, foco...) roda com a permissão de administrador quando ela existe:
 // assim ele também consegue mexer em jogos que abrem como administrador (mouse do controle, tela cheia).
-let helperPid = 0, helperTail = null, elevFailed = false, helperWatch = null, helperSeen = 0, helperRestarting = false;
+let helperPid = 0, helperTail = null, elevFailed = 0, helperWatch = null, helperSeen = 0, helperRestarting = false; // elevFailed = quando falhou; expira em 5 min e tenta admin de novo
 function restartHelper() {
   if (helperRestarting || quitting) return;
   helperRestarting = true;
@@ -1298,9 +1298,9 @@ function startHelper() {
     const token = 't' + Date.now();
     fs.writeFileSync(path.join(ud(), 'dono.txt'), token);
     adminReady().then(async ok => {
-      if (ok && !elevFailed && !quitting) {
+      if (ok && Date.now() - elevFailed > 300000 && !quitting) { // falhou há pouco: usa o normal; depois de 5 min tenta admin de novo
         if (await startHelperAdmin(ps1, hwnd, token)) return;
-        elevFailed = true; log('ajudante: sem permissão de administrador, usando o normal');
+        elevFailed = Date.now(); log('ajudante: sem permissão de administrador, usando o normal');
       }
       const t2 = 't' + Date.now(); fs.writeFileSync(path.join(ud(), 'dono.txt'), t2);
       startHelperNormal(ps1, hwnd, t2);
@@ -2868,11 +2868,18 @@ function watchLib() {
   const env = process.env;
   const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), 'C:\\XboxGames', 'D:\\XboxGames', path.join(env.APPDATA || '', '.minecraft', 'versions'), pastaJogosStark(), ...steamLibs]; // jogo de emulador organizado aparece na tela inicial sem reiniciar
   for (const d of dirs) {
-    try { fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
-      if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
-      if (/^(desktop\.ini|.*\.tmp)$/i.test(path.basename(String(file || '')))) return;
-      libChanged();
-    }); } catch (e) {}
+    try {
+      const w = fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
+        if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
+        if (/^(desktop\.ini|.*\.tmp)$/i.test(path.basename(String(file || '')))) return;
+        if (/(^|[\\/])(backups|saves|bios)([\\/]|$)/i.test(String(file || ''))) return; // backup/save escrevendo não é jogo novo
+        if (/cache|\.bak-|capa-frente/i.test(String(file || ''))) return;
+        libChanged();
+      });
+      // pasta sem permissao some/EPERM: sem tratador, o erro do watcher virava
+      // "Erro interno do StarkOS" na tela (registro 2026-12-16). So registra.
+      w.on('error', e => log('vigiar pasta ' + d + ': ' + e.message));
+    } catch (e) {}
   }
 }
 ipcMain.handle('scan', async (e, opts) => {
@@ -3865,16 +3872,20 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 ipcMain.handle('live:snap', (e, on) => { log('fundo ao vivo: fotos ' + (on ? 'ligadas' : 'desligadas')); sendCmd('snap|' + (on ? 'on' : 'off')); });
+let liveSourceCache = { hwnd: null, id: null, t: 0 };
 ipcMain.handle('live:source', async () => {
   try {
     const g = gameInfo();
     if (!g.game) return null;
     if (g.web) return appWin.getMediaSourceId();
-    if (!helperGame || !helperGame.hwnd) return null;
+    const hwnd = helperGame && helperGame.hwnd; // captura antes do await: o jogo pode fechar no meio
+    if (!hwnd) return null;
+    if (liveSourceCache.hwnd === hwnd && Date.now() - liveSourceCache.t < 5000) return liveSourceCache.id; // no máximo 1 getSources/5s por janela
     const { desktopCapturer } = require('electron');
     const src = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
-    const hit = src.find(x => x.id.startsWith('window:' + helperGame.hwnd + ':'));
-    if (!hit) log('fundo ao vivo: janela do jogo não encontrada (' + helperGame.hwnd + ')');
+    const hit = src.find(x => x.id.startsWith('window:' + hwnd + ':'));
+    if (!hit) log('fundo ao vivo: janela do jogo não encontrada (' + hwnd + ')');
+    liveSourceCache = { hwnd, id: hit ? hit.id : null, t: Date.now() };
     return hit ? hit.id : null;
   } catch (e) { log('ao vivo: ' + e); return null; }
 });
@@ -3958,14 +3969,78 @@ ipcMain.handle('music:find', async (e, name) => {
   } catch (er) { return []; }
 });
 
+// Cache em disco da vitrine: a loja abre instantanea com o ultimo conteudo
+// bom e atualiza em segundo plano; sem internet, mostra o cache em vez de erro.
+function lojaCacheLer() { try { return JSON.parse(fs.readFileSync(path.join(ud(), 'loja-cache.json'), 'utf8')); } catch (e) { return {}; } }
+async function lojaComCache(chave, buscar) {
+  const cache = lojaCacheLer(); const item = cache[chave];
+  const fresco = item && Date.now() - item.t < 30 * 60000;
+  if (fresco) {
+    if (Date.now() - item.t > 5 * 60000) buscar().then(v => { if (v) { const c = lojaCacheLer(); c[chave] = { t: Date.now(), v }; try { fs.writeFileSync(path.join(ud(), 'loja-cache.json'), JSON.stringify(c)); } catch (e) {} } }).catch(() => {});
+    return item.v;
+  }
+  try {
+    const v = await buscar();
+    if (v) { cache[chave] = { t: Date.now(), v }; try { fs.writeFileSync(path.join(ud(), 'loja-cache.json'), JSON.stringify(cache)); } catch (e) {} }
+    return v || (item && item.v) || null;
+  } catch (e) { return (item && item.v) || null; }
+}
+const semTags = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+// "Roda bem no seu PC?" estimativa honesta a partir dos requisitos minimos
+// da Steam x PC do Joao (i5-6500, RX 580 2048SP, 16 GB). Sem dado = null.
+function rodaNoPc(reqMin) {
+  const t = semTags(reqMin).toLowerCase(); if (!t) return null;
+  const ram = t.match(/(\d+)\s*gb[^.]{0,20}(ram|mem)/) || t.match(/mem[^:]*:\s*(\d+)\s*gb/);
+  const ramGb = ram ? +ram[1] : null;
+  const pesada = /(rtx\s*(30|40|50)|rx\s*(6[5-9]|7[0-9])|gtx\s*10[89]0|gtx\s*16[6-9]0|arc\s*a[57])/.test(t);
+  const leve = /(gtx\s*(7[5-9]0|8[5-9]0|9[5-9]0|10[3-6]0)|rx\s*(4[6-9]0|5[5-8]0)|gt\s*1030|hd\s*(4|5|6)[0-9]0|uhd|iris|vega)/.test(t);
+  if (ramGb && ramGb > 16) return { nivel: 'pesado', texto: 'Pede mais de 16 GB de RAM — pode pesar no seu PC' };
+  if (pesada) return { nivel: 'pesado', texto: 'Requisitos acima da sua RX 580 — pode pesar, talvez no baixo' };
+  if (leve || (ramGb && ramGb <= 8)) return { nivel: 'bem', texto: 'Roda bem no seu PC (i5 + RX 580 + 16 GB)' };
+  if (ramGb && ramGb <= 16) return { nivel: 'ok', texto: 'Deve rodar no seu PC, talvez ajustando a qualidade' };
+  return null;
+}
+const LOJAS_CS = { 1: 'Steam', 2: 'GamersGate', 3: 'Green Man Gaming', 7: 'GOG', 8: 'EA app', 11: 'Humble Store', 13: 'Ubisoft Store', 15: 'Fanatical', 23: 'GameBillet', 24: 'Voidu', 25: 'Epic Games', 27: 'Gamesplanet', 29: '2Game', 30: 'IndieGala', 31: 'Battle.net', 33: 'DLGamer', 35: 'DreamGame' };
+async function compararPrecos(appid) {
+  try {
+    const [deals, jogo] = await Promise.all([
+      getJson(`https://www.cheapshark.com/api/1.0/deals?steamAppID=${appid}&limit=12`, 3600000).catch(() => []),
+      getJson(`https://www.cheapshark.com/api/1.0/games?steamAppID=${appid}`, 86400000).catch(() => [])
+    ]);
+    const ofertas = (Array.isArray(deals) ? deals : []).filter(d => d.dealID && d.salePrice != null)
+      .map(d => ({ loja: LOJAS_CS[d.storeID] || 'Outra loja', precoUsd: +d.salePrice, normalUsd: +d.normalPrice || null, desconto: Math.round(+d.savings || 0), url: 'https://www.cheapshark.com/redirect?dealID=' + d.dealID }))
+      .sort((a, b) => a.precoUsd - b.precoUsd).slice(0, 6);
+    const menor = Array.isArray(jogo) && jogo[0] && jogo[0].cheapestPriceEver ? +jogo[0].cheapestPriceEver.price : null;
+    return ofertas.length || menor != null ? { ofertas, menorUsd: menor } : null;
+  } catch (e) { return null; }
+}
+async function epicGratis() {
+  const j = await getJson('https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=pt-BR&country=BR&allowCountries=BR', 3600000);
+  const els = (j && j.data && j.data.Catalog && j.data.Catalog.searchStore && j.data.Catalog.searchStore.elements) || [];
+  const out = [];
+  for (const el of els) {
+    const promos = el.promotions || {};
+    const atuais = (promos.promotionalOffers || []).flatMap(p => p.promotionalOffers || []);
+    const futuras = (promos.upcomingPromotionalOffers || []).flatMap(p => p.promotionalOffers || []);
+    const gratisAgora = atuais.some(p => p.discountSetting && p.discountSetting.discountPercentage === 0)
+      || (el.price && el.price.totalPrice && el.price.totalPrice.discountPrice === 0 && atuais.length);
+    const img = (el.keyImages || []).find(k => /OfferImageWide|DieselStoreFrontWide/.test(k.type)) || (el.keyImages || [])[0];
+    const slug = el.productSlug || (el.catalogNs && el.catalogNs.mappings && el.catalogNs.mappings[0] && el.catalogNs.mappings[0].pageSlug) || '';
+    if (gratisAgora) out.push({ name: el.title, img: img && img.url, fim: atuais[0] && atuais[0].endDate, url: slug ? 'https://store.epicgames.com/pt-BR/p/' + slug : 'https://store.epicgames.com/pt-BR/free-games', agora: true });
+    else if (futuras.length && futuras[0].discountSetting && futuras[0].discountSetting.discountPercentage === 0)
+      out.push({ name: el.title, img: img && img.url, inicio: futuras[0].startDate, fim: futuras[0].endDate, url: slug ? 'https://store.epicgames.com/pt-BR/p/' + slug : 'https://store.epicgames.com/pt-BR/free-games', agora: false });
+  }
+  return out.slice(0, 6);
+}
 ipcMain.handle('store:get', async (e, what, arg) => {
   try {
-    if (what === 'featured') {
+    if (what === 'featured') return lojaComCache('featured', async () => {
       const j = await getJson(`${STEAM}/api/featuredcategories?cc=br&l=portuguese`);
       const pick = k => ((j[k] && j[k].items) || []).filter(x => x.id).map(x => Object.assign(steamItem(x.id, x.name, x.final_price, x.header_image || x.large_capsule_image), { discount: x.discount_percent || 0, old: x.discounted ? brl(x.original_price) : '' }));
       const uniq = a => a.filter((x, i) => a.findIndex(y => y.id === x.id) === i);
-      return { top: uniq(pick('top_sellers')), deals: uniq(pick('specials')), news: uniq(pick('new_releases')) };
-    }
+      return { top: uniq(pick('top_sellers')), deals: uniq(pick('specials')), news: uniq(pick('new_releases')), soon: uniq(pick('coming_soon')) };
+    });
+    if (what === 'epicfree') return lojaComCache('epicfree', epicGratis);
     if (what === 'free') {
       try {
         const j = await getJson(`${STEAM}/search/results/?json=1&filter=topsellers&maxprice=free&category1=998&cc=br&l=portuguese&count=30`);
@@ -3978,7 +4053,14 @@ ipcMain.handle('store:get', async (e, what, arg) => {
     }
     if (what === 'search' || what === 'browse') {
       const o = typeof arg === 'object' ? arg : { term: arg, start: 0 };
-      const q = `${STEAM}/search/results/?infinite=1&json=1&count=50&start=${o.start || 0}&category1=998&cc=br&l=portuguese` + (o.term ? '&term=' + encodeURIComponent(o.term) : '&filter=topsellers') + (o.free ? '&maxprice=free' : '') + (o.deals ? '&specials=1' : '');
+      const q = `${STEAM}/search/results/?infinite=1&json=1&count=50&start=${o.start || 0}&category1=998&cc=br&l=portuguese`
+        + (o.term ? '&term=' + encodeURIComponent(o.term) : '&filter=' + (o.soon ? 'comingsoon' : 'topsellers'))
+        + (o.free ? '&maxprice=free' : '') + (o.deals ? '&specials=1' : '')
+        + (o.maxprice ? '&maxprice=' + encodeURIComponent(o.maxprice) : '')
+        + (o.tags ? '&tags=' + encodeURIComponent(o.tags) : '')
+        + (o.cat2 ? '&category2=' + encodeURIComponent(o.cat2) : '')
+        + (o.sort ? '&sort_by=' + encodeURIComponent(o.sort) : '')
+        + (o.lang ? '&supportedlang=' + encodeURIComponent(o.lang) : '');
       const j = await getJson(q, 300000);
       const html = String(j.results_html || ''), out = [];
       const re = /data-ds-appid="(\d+)"[\s\S]*?<span class="title">([^<]*)<\/span>([\s\S]*?)<\/a>/g;
@@ -3997,16 +4079,45 @@ ipcMain.handle('store:get', async (e, what, arg) => {
       return { items: out, total: j.total_count || out.length };
     }
     if (what === 'app') {
-      const j = await getJson(`${STEAM}/api/appdetails?appids=${arg}&cc=br&l=portuguese`);
+      const [j, rev, precos] = await Promise.all([
+        getJson(`${STEAM}/api/appdetails?appids=${arg}&cc=br&l=portuguese`),
+        getJson(`${STEAM}/appreviews/${arg}?json=1&language=all&purchase_type=all&num_per_page=0`, 86400000).catch(() => null),
+        compararPrecos(arg)
+      ]);
       const d = j[arg] && j[arg].success ? j[arg].data : null;
       if (!d) return null;
+      const sum = rev && rev.query_summary;
+      const notaTxt = { 'Overwhelmingly Positive': 'Extremamente positivas', 'Very Positive': 'Muito positivas', 'Positive': 'Positivas', 'Mostly Positive': 'Geralmente positivas', 'Mixed': 'Mistas', 'Mostly Negative': 'Geralmente negativas', 'Negative': 'Negativas', 'Very Negative': 'Muito negativas', 'Overwhelmingly Negative': 'Extremamente negativas' };
+      const dlcIds = (d.dlc || []).slice(0, 8);
+      const dlcs = (await Promise.all(dlcIds.map(async id => {
+        try { const x = (await getJson(`${STEAM}/api/appdetails?appids=${id}&cc=br&l=portuguese&filters=basic,price_overview`, 86400000))[id];
+          return x && x.success ? { id: String(id), name: x.data.name, price: x.data.is_free ? 'Grátis' : (x.data.price_overview ? x.data.price_overview.final_formatted : '') } : null;
+        } catch (e) { return null; }
+      }))).filter(Boolean);
+      const edicoes = ((d.package_groups && d.package_groups[0] && d.package_groups[0].subs) || [])
+        .map(x => ({ name: semTags(x.option_text).replace(/\s*-\s*R\$.*$/, ''), price: x.price_in_cents_with_discount != null ? brl(x.price_in_cents_with_discount) : '' }))
+        .filter((x, i, a) => x.name && a.findIndex(y => y.name === x.name) === i).slice(0, 5);
+      const reqMin = d.pc_requirements && d.pc_requirements.minimum;
+      const tam = semTags(reqMin).match(/(\d+[.,]?\d*)\s*(GB|MB)[^.]{0,30}(espa|armazen|disco|storage)/i) || semTags(reqMin).match(/(espa|armazen|storage)[^:]*:\s*(\d+[.,]?\d*)\s*(GB|MB)/i);
       return {
         id: String(arg), name: d.name, free: !!d.is_free, price: d.is_free ? 'Grátis' : (d.price_overview ? d.price_overview.final_formatted : 'Indisponível'),
         old: d.price_overview && d.price_overview.discount_percent ? d.price_overview.initial_formatted : '', discount: d.price_overview ? d.price_overview.discount_percent : 0,
-        desc: String(d.short_description || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&'),
+        desc: semTags(d.short_description), sobre: semTags(d.about_the_game).slice(0, 1200),
         header: d.header_image, hero: CDN(arg) + 'library_hero.jpg', bg: d.background_raw || d.background,
-        shots: (d.screenshots || []).slice(0, 8).map(x => x.path_thumbnail), genres: (d.genres || []).map(x => x.description).join(' · '),
-        dev: (d.developers || []).join(', '), date: d.release_date ? d.release_date.date : '', soon: d.release_date && d.release_date.coming_soon
+        shots: (d.screenshots || []).slice(0, 12).map(x => ({ thumb: x.path_thumbnail, full: x.path_full || x.path_thumbnail })),
+        trailers: (d.movies || []).slice(0, 6).map(m => ({ name: m.name, thumb: m.thumbnail, url: (m.mp4 && (m.mp4.max || m.mp4['480'])) || (m.webm && (m.webm.max || m.webm['480'])) })).filter(m => m.url),
+        genres: (d.genres || []).map(x => x.description).join(' · '), genreIds: (d.genres || []).map(x => x.id),
+        dev: (d.developers || []).join(', '), pub: (d.publishers || []).join(', '),
+        date: d.release_date ? d.release_date.date : '', soon: !!(d.release_date && d.release_date.coming_soon),
+        idade: +d.required_age || 0, controle: d.controller_support || '',
+        recursos: (d.categories || []).map(c => c.description).slice(0, 10),
+        idiomas: semTags(d.supported_languages), portugues: /portugu/i.test(semTags(d.supported_languages)),
+        conquistas: d.achievements ? d.achievements.total : 0,
+        nota: sum && sum.total_reviews ? { pct: Math.round(100 * sum.total_positive / sum.total_reviews), total: sum.total_reviews, texto: notaTxt[sum.review_score_desc] || sum.review_score_desc } : null,
+        metacritic: d.metacritic ? d.metacritic.score : null,
+        tamanho: tam ? (tam[2] && /gb|mb/i.test(tam[2]) ? tam[1].replace('.', ',') + ' ' + tam[2].toUpperCase() : tam[2].replace('.', ',') + ' ' + String(tam[3]).toUpperCase()) : '',
+        roda: rodaNoPc(reqMin), reqMin: semTags(reqMin).slice(0, 600),
+        dlcs, edicoes, demo: d.demos && d.demos[0] ? String(d.demos[0].appid) : null, precos
       };
     }
     if (what === 'apps') {
@@ -4819,6 +4930,27 @@ const PLATAFORMA = {
   retro: { sistema: 'Retrô', emulador: 'RetroArch' }
 };
 // acha o jogo principal do pacote + capa; devolve null se não parece jogo
+// Capa de pacote em scan aberto (frente+verso lado a lado, imagem bem larga):
+// o tile mostra SO a capa da frente. Recorta a metade frontal (direita, o
+// padrao de scan de caixa) pra capa-frente.jpg ao lado, uma vez, sem apagar
+// nem alterar o original. Se ja existe capa-frente, usa ela.
+function capaSoFrente(capaPath) {
+  try {
+    const dir = path.dirname(capaPath);
+    const frente = path.join(dir, 'capa-frente.jpg');
+    if (/capa-frente\./i.test(path.basename(capaPath))) return pathToFileURL(capaPath).href;
+    if (fs.existsSync(frente)) return pathToFileURL(frente).href;
+    const img = nativeImage.createFromPath(capaPath);
+    if (img.isEmpty()) return pathToFileURL(capaPath).href;
+    const { width, height } = img.getSize();
+    if (!width || !height || width / height < 1.25) return pathToFileURL(capaPath).href; // capa normal, nao mexe
+    const metade = Math.floor(width / 2);
+    const recorte = img.crop({ x: width - metade, y: 0, width: metade, height });
+    fs.writeFileSync(frente, recorte.toJPEG(90));
+    log('capa frente+verso recortada pra capa-frente.jpg (' + width + 'x' + height + ' -> so a frente)');
+    return pathToFileURL(frente).href;
+  } catch (e) { return pathToFileURL(capaPath).href; }
+}
 function detectarJogoPacote(dest, nomePacote) {
   const arquivos = listarPacote(dest);
   if (!arquivos.length) return null;
@@ -4879,14 +5011,14 @@ function detectarJogoPacote(dest, nomePacote) {
   const rom = candidatos[0];
   // capa/foto do pacote: nome de capa ganha; senão a maior imagem razoável
   const capas = arquivos.filter(a => /\.(jpe?g|png|webp)$/i.test(a.nome) && a.size >= 15000 && a.size <= 12 * 1048576)
-    .map(a => ({ ...a, nota: (/cover|capa|box|front|poster|artwork|thumb/i.test(a.nome) ? 1e12 : 0) + Math.min(a.size, 4 * 1048576) }))
+    .map(a => ({ ...a, nota: (/capa-frente/i.test(a.nome) ? 2e12 : /cover|capa|box|front|poster|artwork|thumb/i.test(a.nome) ? 1e12 : 0) + Math.min(a.size, 4 * 1048576) }))
     .sort((x, y) => y.nota - x.nota);
   const info = PLATAFORMA[rom.plat];
   return {
     plataforma: rom.plat, sistema: info.sistema, emulador: info.emulador,
-    nome: path.basename(rom.nome, path.extname(rom.nome)).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim() || rom.nome,
+    nome: nomeJogoEmu(path.basename(rom.nome, path.extname(rom.nome)).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()) || rom.nome,
     romFile: rom.p, romNome: rom.nome, tamanho: rom.size,
-    capa: capas.length ? pathToFileURL(capas[0].p).href : '',
+    capa: capas.length ? capaSoFrente(capas[0].p) : '',
     outros: arquivos.length - 1, // mod/capas/saves/.cue/.bin: ficam juntos na pasta
     varios: candidatos.length
   };
@@ -5043,8 +5175,14 @@ function perfilEmulador(emulador, emuExe) {
       }
       fs.writeFileSync(file, txt);
     };
+    // Desempenho primeiro (i5-6500 4c/4t e o gargalo no PS2, nao a RX 580):
+    // 1.5x/blending minimo/sem dithering; precache da ISO na RAM tira leitura
+    // de disco do meio do jogo; thread pinning + sync com o monitor (59,94Hz)
+    // estabilizam o frame pacing. Tela cheia 16:9 sem bordas mantida.
     if (emulador === 'PCSX2') setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), [
-      ['upscale_multiplier', '2'], ['MaxAnisotropy', '4'], ['dithering_ps2', '1'],
+      ['upscale_multiplier', '1.5'], ['MaxAnisotropy', '2'], ['dithering_ps2', '0'],
+      ['accurate_blending_unit', '0'], ['texture_preloading', '1'],
+      ['CdvdPrecache', 'true'], ['EnableThreadPinning', 'true'], ['SyncToHostRefreshRate', 'true'],
       ['AspectRatio', '16:9'], ['EnableWideScreenPatches', 'true'], ['FMVAspectRatioSwitch', '16:9'],
       ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true']
     ]);
@@ -5062,7 +5200,8 @@ function perfilEmulador(emulador, emuExe) {
     else if (emulador === 'RetroArch') setChaves(porRaiz('retroarch.cfg'), [
       ['aspect_ratio_index', '"1"'], ['video_aspect_ratio', '"1.777800"'],
       ['video_fullscreen', '"true"'], ['video_vsync', '"true"'], ['video_threaded', '"true"'],
-      ['video_scale_integer', '"false"']
+      ['video_scale_integer', '"false"'], ['video_shader_enable', '"false"'],
+      ['input_analog_deadzone', '"0.12"']
     ]);
   } catch (e) { log('perfil emulador ' + emulador + ': ' + e); }
 }
@@ -5628,7 +5767,7 @@ app.whenReady().then(() => {
   steamGames().catch(() => {}).then(watchLib);
   if (ccGet().hud) setTimeout(() => setHud(true), 6000);
   createWin();
-  if (consoleApi) { consoleApi.startVigia(); win.webContents.once('did-finish-load', () => setTimeout(() => consoleApi.confirmStart(), 3000)); }
+  if (consoleApi) { consoleApi.startVigia(); win.webContents.once('did-finish-load', () => setTimeout(() => consoleApi.confirmStart(), 3000)); setTimeout(() => consoleApi.confirmStart(), 15000); } // reserva: se o load já passou, confirma mesmo assim
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); setTimeout(hideSplash, 900); }); // cobertura sai só com a tela inicial pintada
   globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });
 

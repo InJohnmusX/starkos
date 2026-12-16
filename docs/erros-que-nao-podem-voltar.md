@@ -147,3 +147,47 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   Hack; PPSSPP 3x tela cheia (PSP já é 16:9); mGBA tela cheia preenchendo
   (GBA 3:2 estica); RetroArch 16:9/tela cheia/vsync/threaded. Saves e
   controles intactos. God of War lento era upscale 3x + 4:3 automático.
+
+## 1.41.6 (Stark Store PS5 + God of War desempenho/capa/controle + varredura de erros)
+- Stark Store completa: abas Descobrir/Categorias/Ofertas/Grátis/Em breve/
+  Desejos/Biblioteca/Apps/Buscar (LB/RB troca de aba, X = desejos, Y = buscar),
+  fundo reativo ao jogo focado, cards verticais de capa, cache em disco da
+  vitrine (abre instantânea; sem internet mostra o cache), categorias com
+  filtros reais da Steam (gênero/controle/coop/preço/português), busca com
+  filtros/ordenação/recentes, página do jogo completa (trailers de gameplay
+  assistíveis com tela cheia, imagens clicáveis em tela cheia com
+  anterior/próxima e B fechando, nota dos jogadores, idade, tamanho, idiomas,
+  recursos, conquistas, DLC, edições, demo, mais como este), selo honesto
+  "roda bem no seu PC" (estimativa dos requisitos × i5/RX 580/16 GB),
+  comparar preço em outras lojas (CheapShark, em dólar, compra SEMPRE na loja
+  de origem — StarkOS não finge pagamento próprio), Epic grátis da semana com
+  contagem, recomendações locais ("porque você joga X"), coleções, desejos
+  dentro da loja com preço alvo, biblioteca na loja (jogar/página/desinstalar
+  pela Steam), Emuladores e Temas dentro de Apps.
+- God of War ainda lento em momentos (causas provadas no PC): CPU é o gargalo
+  (i5-6500 4c/4t; GoW pesado em EE/VU + blending/autoflush), não a GPU;
+  widescreen patch NÃO casava (ISO dublada/ripada CRC 97464644 × patch do CRC
+  original D6385328 — estava só esticando 4:3); TikTok LIVE Studio/Steam/
+  overlay AMD/GameDVR roubando núcleo em segundo plano. Correção desempenho
+  primeiro: PCSX2 1.5x, blending mínimo, sem dithering, AF2, texture
+  preloading parcial, CdvdPrecache (ISO na RAM), thread pinning, sync com o
+  monitor 59,94 Hz, Vulkan, 16:9 tela cheia mantida; patch widescreen copiado
+  com o nome do CRC da ISO dele (apagar o .pnach volta ao esticado); GameDVR
+  desligado. `perfilEmulador` atualizado pros mesmos valores (senão voltava
+  pra 2x/AF4/dithering a cada abertura pelo tile). NÃO voltar pra 2x global.
+- Controle moderno: botão do meio (Guide) estava mapeado DENTRO de PCSX2
+  (Analog), Dolphin Wii (Home) e PPSSPP (Pause) — mexia no emulador junto com
+  o menu do StarkOS; removido dos três. mGBA estava sem botões no perfil Xbox
+  (keyA/B/L/R/Select/Start = -1); mapeado. Deadzones ~12% nos 5 emuladores,
+  LT/RT analógicos como L2/R2, LB/RB = L1/R1, View = Select, Menu = Start,
+  vibração ligada. Botão do meio é só do StarkOS, nunca do emulador.
+- Capa frente+verso: scan aberto (imagem bem larga, ex. capa.jpg 3019×2165)
+  mostrava frente+verso no tile. Tile mostra SÓ a frente: `capaSoFrente`
+  recorta a metade frontal (direita) pra capa-frente.jpg ao lado, uma vez,
+  original intacto; capa normal (não larga) não é mexida; capa-frente
+  existente ganha prioridade.
+- Erro real do registro: `fs.watch` de pasta sem permissão disparava erro sem
+  tratador e virava "Erro interno do StarkOS" na tela (EPERM watch,
+  2026-12-16); watcher agora tem `on('error')` só registrando. Fundo ao vivo:
+  corrida `helperGame` nulo durante await gerava TypeError hwnd; hwnd é
+  capturado antes do await.

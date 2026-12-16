@@ -5,7 +5,7 @@ const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\
 const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), smain = R('saves-main.js'), pkg = R('package.json');
 const updScr = R('src/update-screen.js'), updCss = R('src/update-screen.css'), instNsh = R('build/installer.nsh');
 const hid = R('hidhide-main.js'), compilaAjudante = R('tools/compilar-ajudante.js'), depoisEmpacotar = R('tools/depois-de-empacotar.js');
-const css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
+const store = R('src/store.js'), css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
 const helper = (() => { const m = main.match(/const HELPER_PS = `([\s\S]*?)`;\n/); return m ? m[1] : ''; })();
@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.5 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.5"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.6 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.6"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -458,9 +458,43 @@ const regras = [
     () => /function capaDesenhada/.test(main) && /capaDesenhada\(nome, pacote\.sistema\)/.test(main) && /data:image\/svg\+xml/.test(main)],
   ['1.41.5 perfil do PC (i5-6500/RX 580): desempenho + tela cheia 16:9 nos 5 emuladores antes de abrir',
     () => /function perfilEmulador/.test(main) && /perfilEmulador\(l\.emu, emu\)/.test(main) && /perfilEmulador\(jogo\.emulador, emu\)/.test(main)
-      && /upscale_multiplier', '2'/.test(main) && /EnableWideScreenPatches', 'true'/.test(main) && /WidescreenHack', 'True'/.test(main)
+      && /upscale_multiplier', '1.5'/.test(main) && /EnableWideScreenPatches', 'true'/.test(main) && /WidescreenHack', 'True'/.test(main)
       && /lockAspectRatio', '0'/.test(main) && /aspect_ratio_index', '"1"'/.test(main)],
+
+  ['1.41.6 Stark Store PS5: abas Descobrir/Categorias/Ofertas/Gratis/Em breve/Desejos/Biblioteca/Apps/Buscar + LB/RB',
+    () => /data-st="cats"/.test(idx) && /data-st="wish"/.test(idx) && /data-st="library"/.test(idx)
+      && /data-st="soon"/.test(idx) && /tabs\.indexOf\(sPage\)/.test(app) && /storeWishToggle/.test(store)],
+  ['1.41.6 loja: fundo reativo ao foco, cards verticais de capa, cache em disco da vitrine',
+    () => /storeBg/.test(idx) && /fundoLoja/.test(store) && /library_600x900/.test(store)
+      && /lojaComCache/.test(main) && /loja-cache\.json/.test(main)],
+  ['1.41.6 pagina do jogo completa: trailer assistivel, imagens clicaveis tela cheia, nota/idade/tamanho/idiomas',
+    () => /playTrailer/.test(store) && /openLight/.test(store) && /requestFullscreen/.test(store)
+      && /appreviews/.test(main) && /required_age/.test(main) && /supported_languages/.test(main)],
+  ['1.41.6 loja honesta: roda no PC estimativa, DLC/edicoes/demo, preco outras lojas compra na origem',
+    () => /rodaNoPc/.test(main) && /Roda bem no seu PC/.test(main) && /compararPrecos/.test(main)
+      && /loja de origem/.test(store) && /Jogar a demo/.test(store) && !/pagamento/.test(store)],
+  ['1.41.6 loja viva: Epic gratis da semana, recomendacao local, colecoes, categorias com filtros reais',
+    () => /epicGratis/.test(main) && /freeGamesPromotions/.test(main) && /Porque você joga/.test(store)
+      && /COLECOES/.test(store) && /CATEGORIAS/.test(store) && /category2=/.test(main) && /maxprice=/.test(main)],
+  ['1.41.6 capa frente+verso: tile mostra so a frente (capa-frente.jpg), original intacto',
+    () => /function capaSoFrente/.test(main) && /capa-frente\.jpg/.test(main) && /width \/ height < 1.25/.test(main)
+      && /capaSoFrente\(capas\[0\]\.p\)/.test(main)],
+  ['1.41.6 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache/pinning/sync, sem voltar pra 2x pesado',
+    () => /accurate_blending_unit', '0'/.test(main) && /CdvdPrecache', 'true'/.test(main)
+      && /EnableThreadPinning', 'true'/.test(main) && /SyncToHostRefreshRate', 'true'/.test(main)
+      && !/upscale_multiplier', '2'/.test(main)],
+  ['1.41.6 erro real do registro: fs.watch sem permissao nao vira Erro interno; fundo ao vivo sem corrida de hwnd',
+    () => /w\.on\('error'/.test(main) && /vigiar pasta/.test(main) && /const hwnd = helperGame/.test(main)],
+  ['1.41.6 varredura: cloak nao espera ensure pronto, coalesce pedidos, ensure nunca no meio do jogo',
+    () => /conferência velha em segundo plano/.test(hid) && /applyDeNovo/.test(hid) && /nunca job de admin no meio do jogo/.test(hid)],
+  ['1.41.6 varredura: atualizacao confirma com reserva, backup/save nao dispara procura, live source com cache',
+    () => /confirmStart\(\), 15000/.test(main) && /backup\/save escrevendo não é jogo novo/.test(main) && /liveSourceCache/.test(main)],
+  ['1.41.6 varredura: backup sem mudanca nao cria snapshot, ajudante sem admin retenta apos 5 min',
+    () => /sem snapshot novo/.test(smain) && /Date\.now\(\) - elevFailed > 300000/.test(main)],
 ];
+
+
+
 let falhas = 0;
 for (const [nome, ok] of regras) {
   let r = false; try { r = !!ok(); } catch (e) { r = false; }

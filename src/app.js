@@ -2220,7 +2220,11 @@ function renderHints() {
   const B = ps ? ['○', '#d6336c'] : ['B', '#d6336c'];
   const M = ps ? ['Options', '#4a5678'] : ['☰', '#4a5678'];
   const h = (k, t) => `<span class="hint"><b style="background:${k[1]}">${k[0]}</b>${t}</span>`;
-  $('hints').innerHTML = lastInput === 'pad' ? h(A, 'Abrir') + h(B, 'Voltar') + h(M, 'Opções') : '';
+  const X = ps ? ['□', '#d6699e'] : ['X', '#3b6fd8'];
+  const Y = ps ? ['△', '#2f9e6e'] : ['Y', '#c9a227'];
+  $('hints').innerHTML = lastInput !== 'pad' ? '' : view === 'store'
+    ? h(A, 'Abrir') + h(B, 'Voltar') + h(X, 'Desejos') + h(Y, 'Buscar') + '<span class="hint"><b style="background:#4a5678">LB/RB</b>Abas</span>'
+    : h(A, 'Abrir') + h(B, 'Voltar') + h(M, 'Opções');
 }
 
 // ===================== Navegação =====================
@@ -2331,6 +2335,7 @@ function press(btn) {
     if (ld) { sndBack(); return hideLoading(); }
     if (!$('dlScreen').hidden) { sndBack(); return hideDlScreen(); }
     if (modalOpen) return closeModal();
+    if (view === 'store' && typeof sLight !== 'undefined' && sLight) { closeLight(); return; }
     if (view === 'store' && window.storeBack && storeBack()) return;
     if (view === 'estrelas' && starsGame) { sndBack(); starsGame = null; return renderStars(); }
     if (view === 'ajustes' && focused && focused.classList.contains('setrow')) { sndBack(); return setFocus($('setCats').querySelector('.scat.on'), true); }
@@ -2340,10 +2345,17 @@ function press(btn) {
     if (view !== 'jogos') { sndBack(); return openView('jogos'); }
     return;
   }
+  if (btn === 'y' && view === 'store' && !modalOpen) { sndOk(); sHist = []; showStore('search', null, true); return; }
   if (btn === 'start' || btn === 'y') {
     if (!$('dlScreen').hidden) return;
     if (modalOpen) return closeModal();
     if (!optionsFor(focused) && btn === 'start') menuEnergia();
+    return;
+  }
+  if ((btn === 'lb' || btn === 'rb') && view === 'store' && !modalOpen) {
+    const tabs = [...document.querySelectorAll('.stab[data-st]')].map(b => b.dataset.st);
+    const i = Math.max(0, tabs.indexOf(sPage));
+    sndMove(); sHist = []; showStore(tabs[(i + (btn === 'rb' ? 1 : tabs.length - 1)) % tabs.length], null, true);
     return;
   }
   if ((btn === 'lb' || btn === 'rb') && !modalOpen && $('updScreen').hidden) {
@@ -2402,7 +2414,7 @@ function onPad(k) {
   if (!document.hasFocus() || cursorMode) return; // com o Cursor ligado, o controle só mexe a setinha
   usePad();
   if (ed || (shotIdx >= 0 && (k === 'left' || k === 'right'))) return press(k);
-  if (k === 'x') return;
+  if (k === 'x') { if (view === 'store' && window.storeWishToggle) storeWishToggle(); return; }
   if (['up', 'down', 'left', 'right'].includes(k)) move(k); else press(k);
 }
 setInterval(pollPads, 16); // controle lido 60 vezes por segundo

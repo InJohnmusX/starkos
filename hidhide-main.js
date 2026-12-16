@@ -297,7 +297,8 @@ function init(opts) {
     // não ficaram prontas (ex.: ajudante acabou de subir no executável).
     // cache de 5 min quando já está pronto (antes era 15 s: job atrás de
     // job); não-pronto tenta de novo no máximo a cada 30 s ao abrir o menu
-    if (desired && !emergency && helperKind() === 'exe' && (ready ? Date.now() - lastEnsure > 300000 : Date.now() - lastEnsureTry > 30000)) await ensureInner();
+    if (desired && !emergency && helperKind() === 'exe' && !ready && Date.now() - lastEnsureTry > 30000) await ensureInner();
+    else if (desired && ready && Date.now() - lastEnsure > 300000) ensure(); // conferência velha em segundo plano, sem atrasar o cloak
     const quer2 = desired && ready && !emergency && helperKind() === 'exe';
     if (desired && !quer2) log('hidhide: menu/teclado pediram isolamento, mas ele não está pronto (' + motivo + ')');
     if (quer2 === actual) return status();
@@ -315,7 +316,16 @@ function init(opts) {
     }
     return status();
   }
-  function apply() { return fila(applyInner); }
+  let applyPendente = false, applyDeNovo = false;
+  function apply() {
+    if (applyPendente) { applyDeNovo = true; return Promise.resolve(status()); }
+    applyPendente = true;
+    return fila(applyInner).then(r => {
+      applyPendente = false;
+      if (applyDeNovo) { applyDeNovo = false; return apply(); }
+      return r;
+    }, e => { applyPendente = false; throw e; });
+  }
 
   // Menu/teclado abriram: esconde na hora. Fecharam: mostra depois de uma
   // respirada curta, pra troca menu -> teclado não mostrar o controle no
@@ -365,7 +375,7 @@ function init(opts) {
     setInterval(() => {
       if (actual === true && !desired && !menuOuTecladoAberto()) { log('hidhide: cloak sobrou ligado fora do menu/teclado; desligando'); apply(); }
       else if (desired && ready && actual !== true && menuOuTecladoAberto()) apply();
-      else if (!desired && Date.now() - lastEnsureTry > 300000) ensure(); // confere de novo só depois de 5 min (pronto ou falhando): controle novo entra, sem job a cada minuto
+      else if (!desired && menuOuTecladoAberto() && Date.now() - lastEnsureTry > 300000) ensure(); // nunca job de admin no meio do jogo: conferência só com menu/teclado aberto
     }, 4000);
   } else {
     log('hidhide: não instalado neste PC; menu/teclado seguem como antes');

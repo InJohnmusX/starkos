@@ -209,6 +209,15 @@ module.exports = function savesMain(ctx) {
             if (arquivos.length % 100 === 0) await tick();
           }
         }
+        if (!copiados && anterior && (motivo || 'automático') === 'automático') {
+          const idadeH = (Date.now() - new Date((manifestoAnterior && manifestoAnterior.em) || 0)) / 3600000;
+          if (idadeH < 24) {
+            await fs.promises.rm(tmp, { recursive: true, force: true });
+            log('backup de saves: nada mudou e o último tem menos de 24 h; sem snapshot novo');
+            ultimo = { em: manifestoAnterior.em, arquivos: arquivos.length, bytes };
+            return { ok: true, id: anterior.id, semMudanca: true, ...ultimo };
+          }
+        }
         const manifesto = { versao: 1, em: new Date().toISOString(), motivo: motivo || 'automático', arquivos, bytes };
         await fs.promises.writeFile(path.join(tmp, 'manifesto.json'), JSON.stringify(manifesto, null, 2));
         await fs.promises.rename(tmp, destino);
