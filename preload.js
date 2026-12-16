@@ -142,6 +142,7 @@ contextBridge.exposeInMainWorld('starkStore', {
   dlClear: () => ipcRenderer.invoke('dl:clear'),
   dlList: () => ipcRenderer.invoke('dl:list'),
   dlExtract: id => ipcRenderer.invoke('dl:extract', id),
+  dlCancelExtract: id => ipcRenderer.invoke('dl:cancelExtract', id),
   dlExtractPass: (id, senha) => ipcRenderer.invoke('dl:extractPass', id, senha),
   dlOpenDest: id => ipcRenderer.invoke('dl:openDest', id),
   dlOpenGame: id => ipcRenderer.invoke('dl:openGame', id),

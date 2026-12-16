@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.2 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.2"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.3 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.3"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -429,6 +429,15 @@ const regras = [
   ['1.41.2 Biblioteca enxerga Documentos/Jogos StarkOS automatico, sem duplicar pasta/ROM, fora Backups/Saves/BIOS',
     () => /pastaAuto/.test(fmain) && /romVistos/.test(fmain) && /backups\|saves\|bios/.test(fmain)
       && /automática/.test(f14)],
+
+  ['1.41.3 ja descompactado/movido nunca pede descompactar de novo: vira concluido com Abrir jogo',
+    () => /adotarJaDescompactado/.test(main) && /não precisa descompactar de novo/.test(main)
+      && /Descompactar de novo/.test(app)],
+  ['1.41.3 limpar concluidos nao ressuscita compactado (arc entra nos ocultos)',
+    () => /d\.kind === 'arc'\) extHidden\.add/.test(main)],
+  ['1.41.3 cancelar descompactacao: botao Cancelar mata o 7z, limpa parcial e volta pra compactado',
+    () => /dl:cancelExtract/.test(main) && /cancelExtract/.test(app) && /dlCancelExtract/.test(pre)
+      && /Descompactação cancelada/.test(main)],
 
 ];
 let falhas = 0;

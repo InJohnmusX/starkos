@@ -4024,7 +4024,7 @@ function wingetSearch1(term, source) {
 
 // ===================== Downloads =====================
 const downloads = new Map();
-const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; delete o.senha; delete o.romFile; return o; };
+const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; delete o.senha; delete o.romFile; delete o._chk; delete o.cancelado; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
 // guarda os downloads em andamento e os pacotes já descompactados (pra aba
 // Concluídos e o botão Abrir jogo continuarem lá ao reabrir o StarkOS)
@@ -4550,7 +4550,7 @@ ipcMain.handle('report:openDl', async () => {
   sendCmd('launch|app'); spawn(exe, [app.getPath('downloads')], { detached: true, stdio: 'ignore' }).unref();
 });
 ipcMain.handle('dl:hide', (e, id) => { extHiddenLoad(); extHidden.add(id); extHiddenSave(); downloads.delete(id); dlSend(); });
-ipcMain.handle('dl:clear', () => { extHiddenLoad(); for (const [k, d] of downloads) if (d.state === 'concluido' || ((d.kind === 'ms' || d.kind === 'web') && !d.done && !(d.total > 1024))) { if (d.kind === 'ms' || d.kind === 'web') extHidden.add(k); downloads.delete(k); } extHiddenSave(); dlSave(); dlSend(); });
+ipcMain.handle('dl:clear', () => { extHiddenLoad(); for (const [k, d] of downloads) if (d.state === 'concluido' || ((d.kind === 'ms' || d.kind === 'web') && !d.done && !(d.total > 1024))) { if (d.kind === 'ms' || d.kind === 'web' || d.kind === 'arc') extHidden.add(k); downloads.delete(k); } extHiddenSave(); dlSave(); dlSend(); });
 ipcMain.handle('dl:list', () => { scanArchives(); return [...downloads.values()].map(pub); });
 // ===================== Descompactar na aba Downloads =====================
 // Arquivo compactado que o jogador baixou (zip/rar/7z...) aparece na aba
@@ -4584,8 +4584,21 @@ function scanArchives() {
       if (Date.now() - st.mtimeMs < 3000) continue; // ainda pode estar baixando/gravando
       const id = 'arc:' + f + ':' + st.size + ':' + Math.round(st.mtimeMs);
       vivos.add(id);
-      if (extHidden.has(id) || downloads.has(id)) continue;
-      downloads.set(id, { id, kind: 'arc', name: f, src: 'Pasta Downloads', img: '', state: 'compactado', percent: 0, done: st.size, total: st.size, speed: 0, started: st.mtimeMs, file: path.join(dir, f) });
+      if (extHidden.has(id)) continue;
+      const existente = downloads.get(id);
+      if (existente) {
+        // item preso em "compactado" mas o jogo ja foi descompactado/movido
+        // (ex.: downloads.json vazio ou limpo): vira concluido/Abrir jogo,
+        // nunca pede pra descompactar de novo
+        if (existente.state === 'compactado' && Date.now() - (existente._chk || 0) > 60000) {
+          existente._chk = Date.now();
+          if (adotarJaDescompactado(existente, dir)) { mudou = true; dlSave(); }
+        }
+        continue;
+      }
+      const item = { id, kind: 'arc', name: f, src: 'Pasta Downloads', img: '', state: 'compactado', percent: 0, done: st.size, total: st.size, speed: 0, started: st.mtimeMs, file: path.join(dir, f), _chk: Date.now() };
+      downloads.set(id, item);
+      if (adotarJaDescompactado(item, dir)) dlSave();
       mudou = true;
     }
     for (const [id, d] of [...downloads]) {
@@ -4593,6 +4606,49 @@ function scanArchives() {
     }
   } catch (e) {}
   if (mudou) dlSend();
+}
+
+// Arquivo compactado cujo jogo JA foi descompactado (pasta ao lado em
+// Downloads ou ROM ja na pasta do sistema em Documentos\Jogos StarkOS)
+// nao pede "Descompactar" de novo: o item nasce concluido, com Abrir jogo.
+// Re-descompactar so como opcao secundaria explicita na tela.
+function adotarJaDescompactado(d, dirDownloads) {
+  try {
+    const base = d.name.replace(/(\.tar)?\.[^.]+$/i, '');
+    for (let n = 1; n <= 5; n++) {
+      const dest = path.join(dirDownloads, n === 1 ? base : base + ' (' + n + ')');
+      if (!fs.existsSync(dest) || !fs.statSync(dest).isDirectory()) continue;
+      const pacote = detectarJogoPacote(dest, d.name);
+      if (pacote && !pacote.tipo) {
+        d.state = 'concluido'; d.percent = 100; d.dest = dest; d.finished = d.finished || Date.now();
+        d.jogo = { plataforma: pacote.plataforma, sistema: pacote.sistema, emulador: pacote.emulador, nome: pacote.nome, tamanho: pacote.tamanho, outros: pacote.outros };
+        if (pacote.capa) d.img = pacote.capa;
+        d.msg = 'Jogo pronto em ' + caminhoBonito(dest) + ' — já estava descompactado, não precisa descompactar de novo. Aperte Abrir jogo pra jogar no ' + pacote.emulador + '. O arquivo compactado original continua em Downloads.';
+        log('ja descompactado (pasta ao lado): ' + d.name + ' -> ' + dest);
+        return true;
+      }
+      if (pacote && pacote.tipo) {
+        d.state = 'concluido'; d.percent = 100; d.dest = dest; d.finished = d.finished || Date.now();
+        d.jogo = { tipo: pacote.tipo, plataforma: pacote.plataforma, sistema: pacote.sistema, emulador: '', nome: pacote.nome, tamanho: pacote.tamanho, patchNome: pacote.patchNome, serial: pacote.serial, outros: pacote.outros };
+        if (pacote.capa) d.img = pacote.capa;
+        d.msg = pacote.tipo === 'patch'
+          ? 'É um patch, falta a ISO original: já estava descompactado em ' + caminhoBonito(dest) + ', não precisa descompactar de novo.'
+          : 'É a pasta do disco, falta a imagem: já estava descompactado em ' + caminhoBonito(dest) + ', não precisa descompactar de novo.';
+        log('ja descompactado (' + pacote.tipo + '): ' + d.name + ' -> ' + dest);
+        return true;
+      }
+    }
+    // jogo ja movido pra pasta do sistema (fluxo automatico/manual):
+    // casa pelo nome do compactado com a ROM que ja esta la
+    const achado = localizarJogoMovido(d);
+    if (achado) {
+      d.state = 'concluido'; d.percent = 100; d.finished = d.finished || Date.now();
+      adotarJogoMovido(d, achado);
+      d.msg = 'Jogo pronto em ' + caminhoBonito(achado.dest) + ' — já estava descompactado, não precisa descompactar de novo. Aperte Abrir jogo pra jogar no ' + achado.jogo.emulador + '. O arquivo compactado original continua em Downloads.';
+      return true;
+    }
+  } catch (e) { log('ja descompactado? ' + d.name + ': ' + e); }
+  return false;
 }
 setInterval(scanArchives, 15000);
 let arcBusy = false;
@@ -4861,7 +4917,7 @@ function localizarJogoMovido(d) {
       let nota = 0;
       if (tamEsp && a.size === tamEsp) nota += 100;
       if (nomeEsp && nomeArq === nomeEsp) nota += 80;
-      else if (nomeEsp && nomeArq && (nomeArq.includes(nomeEsp) || nomeEsp.includes(nomeArq))) nota += 50;
+      else if (nomeEsp && nomeArq && (nomeArq.includes(nomeEsp) || nomeEsp.includes(nomeArq))) nota += Math.min(nomeEsp.length, nomeArq.length) >= 12 ? 80 : 50;
       if (nota >= 80 && (!melhor || nota > melhor.nota)) melhor = { ...a, nota };
     }
     if (melhor && melhor.nota >= 180) break; // tamanho + nome: é ele
@@ -4935,7 +4991,7 @@ async function extractArchive(d, senha) {
   const exe = acha7z();
   if (!exe) { pass = null; return arcErro(d, 'O 7-Zip não está instalado neste PC: instale pela Stark Store e tente de novo'); }
   if (!d.file || !fs.existsSync(d.file)) { pass = null; return arcErro(d, 'O arquivo não está mais na pasta Downloads'); }
-  arcBusy = true;
+  arcBusy = true; d.cancelado = false;
   try {
     d.state = 'descompactando'; d.percent = 0; d.msg = 'Conferindo o conteúdo...'; dlSend();
     // -p sempre (vazia quando não tem): o 7-Zip nunca fica esperando senha
@@ -4985,6 +5041,11 @@ async function extractArchive(d, senha) {
     d.proc = null;
     if (!resultado.ok) {
       try { fs.rmSync(dest, { recursive: true, force: true }); } catch (e) {}
+      if (d.cancelado) { // jogador cancelou: volta pra compactado, sem erro nem duplicata parcial
+        d.state = 'compactado'; d.percent = 0; d.done = d.total;
+        d.msg = 'Descompactação cancelada. O arquivo compactado continua em Downloads.';
+        log('descompactacao cancelada pelo jogador: ' + d.name); dlSend(); return;
+      }
       const senhaErrada = senhaNecessaria || /password|senha|encrypted|wrong password|can not open encrypted/i.test(resultado.out || '');
       if (senhaErrada) return arcPedeSenha(d, !!pass);
       return arcErro(d, 'A descompactação não terminou (o arquivo pode estar incompleto). O original continua em Downloads');
@@ -5040,6 +5101,7 @@ async function extractArchive(d, senha) {
   } finally { pass = null; arcBusy = false; }
 }
 ipcMain.handle('dl:extract', (e, id) => { const d = downloads.get(id); if (d && d.kind === 'arc' && d.state !== 'descompactando') extractArchive(d); });
+ipcMain.handle('dl:cancelExtract', (e, id) => { const d = downloads.get(id); if (d && d.kind === 'arc' && d.state === 'descompactando') { d.cancelado = true; d.msg = 'Cancelando...'; dlSend(); if (d.proc) { try { d.proc.kill(); } catch (e2) {} } } });
 ipcMain.handle('dl:extractPass', (e, id, senha) => {
   const d = downloads.get(id);
   let pass = typeof senha === 'string' ? senha.slice(0, 256) : '';

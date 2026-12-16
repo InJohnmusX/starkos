@@ -2012,9 +2012,9 @@ function renderDownloads() {
         <div class="bar${d.kind === 'web' && d.state === 'baixando' ? ' indet' : ''}"><i style="width:${d.kind === 'web' && d.state === 'baixando' ? 30 : d.percent || 0}%"></i></div>
         <div class="dlinfo">${esc(dlInfo(d))}${d.total && d.state !== 'compactado' && d.state !== 'concluido' ? ' · ' + (d.percent || 0) + '%' : ''}</div>
       </div>
-      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `${d.jogo ? `<button class="round wide nav primary" data-dl="${esc(d.id)}" data-act="openGame">${d.jogo.tipo === 'patch' ? 'É um patch — falta a ISO' : d.jogo.tipo === 'pasta-disco' ? 'É a pasta do disco — falta a imagem' : 'Abrir jogo'}</button>` : ''}<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro' || d.state === 'senha') ? `
+      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `${d.jogo ? `<button class="round wide nav primary" data-dl="${esc(d.id)}" data-act="openGame">${d.jogo.tipo === 'patch' ? 'É um patch — falta a ISO' : d.jogo.tipo === 'pasta-disco' ? 'É a pasta do disco — falta a imagem' : 'Abrir jogo'}</button>` : ''}<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button><button class="round wide nav" data-dl="${esc(d.id)}" data-act="extract">Descompactar de novo</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro' || d.state === 'senha') ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="extract">${d.state === 'senha' ? 'Digitar senha' : 'Descompactar'}</button>
-        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'arc' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
+        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'arc' && d.state === 'descompactando' ? `<button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancelExtract">Cancelar</button>` : d.kind === 'arc' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
         <button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancel">Cancelar</button>`}
@@ -2050,6 +2050,7 @@ async function dlAction(id, act) {
   else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
   else if (act === 'hide') ST.dlHide(id);
   else if (act === 'extract') { const d = dls.find(x => x.id === id); if (d && d.state === 'senha') pedeSenhaArc(d, true); else { toast('Descompactando: acompanhe o progresso aqui'); ST.dlExtract(id); } }
+  else if (act === 'cancelExtract') { toast('Cancelando a descompactação...'); ST.dlCancelExtract(id); }
   else if (act === 'openDest') ST.dlOpenDest(id);
   else if (act === 'openGame') {
     const d = dls.find(x => x.id === id);
