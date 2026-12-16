@@ -258,3 +258,13 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   (6) Setter de ini por secao: chave ausente caia no fim do arquivo em
   secao errada (DisableShaderCache/EnableThreadPinning em [SPU2/Output]
   no gamesettings) e o PCSX2 ignorava.
+
+- Teste real 1.42.2 (Joao, 16/12 11:39) -> 1.42.3: magia/orbes/olhos/
+  pulo aprovados por ele; travamento resolvido. Armas nao max: nivel 2
+  nas magias e nivel 2 (maximo 3; Blades 5) e ganho 10000 nao cobria
+  custo acumulado; agora desbloqueio + nivel 3/5 + ganho 99999. Vida
+  infinita nova: HP float 0x302D18 (vizinho magia 1C/furia 20, lido
+  100/100/100 na RAM dele), congela 200, selo a testar ate dano real.
+  Olhos/penas: barra cresce ao salvar/reabrir (rotulado). Grafico:
+  margem medida (PCSX2 ~0,5 nucleo, GPU ~30% em 1.5x) -> 2x + AF4 so
+  no gamesettings SCUS-97399; global PS2 segue 1.5x.

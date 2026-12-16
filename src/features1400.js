@@ -958,7 +958,7 @@
 
   // Mod Menu God of War: cheats pnach (a testar na ISO dele) + galeria de trajes
   async function renderModGow(body) {
-    body.innerHTML = extraHead('Mod Menu — God of War', 'Cheats sem mexer na ISO. Dentro do jogo: aperte o botão do meio e abra a aba Mod Menu pra ligar/desligar na hora. Selo: a testar na sua versão dublada — só vira aprovado depois do seu teste. Ligar faz backup do save antes.') +
+    body.innerHTML = extraHead('Mod Menu — God of War', 'Cheats sem mexer na ISO. Dentro do jogo: aperte o botão do meio e abra a aba Mod Menu pra ligar/desligar na hora. Selo por item: aprovado só no que você já confirmou jogando; o resto segue a testar. Ligar faz backup do save antes.') +
       '<div class="f14rowbtns"></div><div class="f14list"><p class="muted">Carregando...</p></div>';
     bindExtraBack(body);
     const st = window.stark && stark.modGow ? await stark.modGow('estado') : null;
@@ -970,7 +970,7 @@
     btns.appendChild(navBtn('round wide small danger', 'Desligar tudo', () => { on = new Set(); aplicar(); }));
     list.innerHTML = '';
     st.cheats.forEach(c => {
-      const row = el('div', 'f14listrow', '<div class="f14listtx"><b>' + esc(c.nome) + '</b><span>' + (on.has(c.id) ? 'Ligado' : 'Desligado') + ' · ' + esc(c.efeito || '') + ' · selo: a testar' + (c.pendenteReiniciar ? ' · desliga de vez ao reiniciar o jogo' : '') + '</span></div>');
+      const row = el('div', 'f14listrow', '<div class="f14listtx"><b>' + esc(c.nome) + '</b><span>' + (on.has(c.id) ? 'Ligado' : 'Desligado') + ' · ' + esc(c.efeito || '') + ' · selo: ' + (c.selo || 'a testar') + (c.pendenteReiniciar ? ' · desliga de vez ao reiniciar o jogo' : '') + '</span></div>');
       row.appendChild(navBtn('pill small', on.has(c.id) ? 'Desligar' : 'Ligar', () => { on.has(c.id) ? on.delete(c.id) : on.add(c.id); aplicar(); }));
       list.appendChild(row);
     });

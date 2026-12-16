@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.2 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.2"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.3 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.3"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -479,10 +479,10 @@ const regras = [
   ['1.41.7 capa frente+verso: tile mostra so a frente (capa-frente.jpg), original intacto',
     () => /function capaSoFrente/.test(main) && /capa-frente\.jpg/.test(main) && /width \/ height < 1.25/.test(main)
       && /capaSoFrente\(capas\[0\]\.p\)/.test(main)],
-  ['1.41.7/1.42.2 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache, sem pinning/sync segurando, sem voltar pra 2x',
+  ['1.41.7/1.42.2 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache, sem pinning/sync segurando, sem voltar pra 2x global (2x so GoW 1.42.3)',
     () => /accurate_blending_unit', '0'/.test(main) && /CdvdPrecache', 'true'/.test(main)
       && /EnableThreadPinning', 'false'/.test(main) && /SyncToHostRefreshRate', 'false'/.test(main)
-      && !/upscale_multiplier', '2'/.test(main)],
+      && /upscale_multiplier', '1.5'/.test(main)],
   ['1.41.7 erro real do registro: fs.watch sem permissao nao vira Erro interno; fundo ao vivo sem corrida de hwnd',
     () => /w\.on\('error'/.test(main) && /vigiar pasta/.test(main) && /const hwnd = helperGame/.test(main)],
   ['1.41.7 varredura: cloak nao espera ensure pronto, coalesce pedidos, ensure nunca no meio do jogo',
@@ -520,11 +520,17 @@ const regras = [
   ['1.42.2 PCSX2 sem SDL Enhanced/RawInput (HidHide nao bloqueia RawInput; jogo mexia atras do Mod Menu)',
     () => /SDLControllerEnhancedMode', 'false'/.test(main) && /RawInput/.test(main)],
   ['1.42.2 orbes gastaveis em 0x302D28 e armas com investimento+ nivel (endereco copia nao mudava a tela)',
-    () => /20302D28 0000EA60/.test(main) && /2076D7DC 00002710/.test(main) && /0x00302D28/.test(main)],
+    () => /20302D28 0000EA60/.test(main) && /2076D7DC 0001869F/.test(main) && /0x00302D28/.test(main)],
   ['1.42.2 PCSX2 sem OSD de estatisticas e perfil por secao (chave nunca cai em secao errada)',
     () => /OsdShowSpeed/.test(main) && /OsdShowCPU/.test(main) && /setSecao/.test(main) && /secao errada/.test(main)],
   ['1.42.2 desempenho: sem vsync/sync 59Hz segurando Speed, MTVU ligado, EE normal, preload parcial',
     () => /SyncToHostRefreshRate', 'false'/.test(main) && /VsyncEnable', 'false'/.test(main) && /vuThread', 'true'/.test(main) && /EECycleSkip', '0'/.test(main) && /NominalScalar', '1'/.test(main)],
+  ['1.42.3 vida infinita no HP vizinho da magia; selo aprovado so no confirmado pelo Joao',
+    () => /20302D18 43480000/.test(main) && /Magia infinita.*'aprovado'/.test(main) && /Vida infinita.*'a testar'/.test(main) && /c\.selo \|\| 'a testar'/.test(f14)],
+  ['1.42.3 armas nivel maximo real (magias 3, Blades 5) + ganho alto + desbloqueio',
+    () => /2076D7F4 00000003/.test(main) && /2076D808 00000005/.test(main) && /2076D7DC 0001869F/.test(main)],
+  ['1.42.3 grafico 2x/AF4 so no God of War (gamesettings SCUS-97399), global segue 1.5x',
+    () => /SCUS-97399_/.test(main) && /upscale_multiplier', '2'/.test(main) && /upscale_multiplier', '1.5'/.test(main)],
 ];
 
 

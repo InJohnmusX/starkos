@@ -5293,7 +5293,13 @@ function perfilEmulador(emulador, emuExe) {
       setSecao(porRaiz(path.join('inis', 'PCSX2.ini')), pcsx2Perfil);
       // gamesettings/<serial>_<crc>.ini SOBRESREVE o perfil global: alinhar
       // as mesmas chaves (menos controle/PINE/cheats/tela cheia globais)
-      try { const gsDir = path.join(raiz, 'gamesettings'); for (const f of fs.readdirSync(gsDir)) if (/\.ini$/i.test(f)) setSecao(path.join(gsDir, f), pcsx2Perfil.filter(([, k]) => !['Deadzone', 'ButtonDeadzone', 'EnablePINE', 'PINESlot', 'EnableCheats', 'StartFullscreen', 'SDL', 'SDLControllerEnhancedMode', 'DInput', 'XInput'].includes(k))); } catch (e) {}
+      try { const gsDir = path.join(raiz, 'gamesettings'); for (const f of fs.readdirSync(gsDir)) if (/\.ini$/i.test(f)) {
+        setSecao(path.join(gsDir, f), pcsx2Perfil.filter(([, k]) => !['Deadzone', 'ButtonDeadzone', 'EnablePINE', 'PINESlot', 'EnableCheats', 'StartFullscreen', 'SDL', 'SDLControllerEnhancedMode', 'DInput', 'XInput'].includes(k)));
+        // God of War: margem medida no PC dele (Speed estavel, PCSX2 ~0,5
+        // nucleo, GPU ~30% em 1.5x) permite 2x + AF4 SO neste jogo; o
+        // perfil global dos outros PS2 continua 1.5x desempenho-primeiro.
+        if (/^SCUS-97399_/i.test(f)) setSecao(path.join(gsDir, f), [[GS, 'upscale_multiplier', '2'], [GS, 'MaxAnisotropy', '4']]);
+      } } catch (e) {}
       // Botao do meio e so do StarkOS: tira o Guide do Analog do PCSX2.
       try { const f = porRaiz(path.join('inis', 'PCSX2.ini')); const t = fs.readFileSync(f, 'utf8'); const t2 = t.replace(/^Analog\s*=.*Guide.*\r?\n/m, ''); if (t2 !== t) fs.writeFileSync(f, t2); } catch (e) {}
     }
@@ -5821,16 +5827,25 @@ async function diagInfo() {
 // SCUS-97399. O pnach continua gravado como reserva pra abertura do jogo.
 // Nada e baixado (sem ROM/BIOS/modelo de outro jogo); ISO intacta.
 const GOW_CHEATS = [
-  ['magia', 'Magia infinita', ['20302D1C 42C80000'], 'na hora'],
-  ['orbes', 'Orbes vermelhas no máximo', ['20302D28 0000EA60','2076D7D8 0000EA60'], 'na hora'],
-  ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018'], 'fica no save'],
-  ['penas', 'Penas de Fênix (magia maior)', ['00302D40 00000018'], 'fica no save'],
-  ['chaves', 'Chaves das Musas', ['00302D41 00000002'], 'fica no save'],
-  ['poderes', 'Todos os poderes/movimentos', ['10302D42 0000FFFF'], 'fica no save'],
-  ['tesouros', 'Desbloquear tesouros/extras', ['202A12C8 FFFFFFFF'], 'fica no save'],
-  ['combo', 'Combo no máximo', ['2076D650 0000270F'], 'na hora'],
-  ['pulo', 'Pulo duplo infinito', ['201E8E2C 00000000'], 'até fechar o jogo'],
-  ['armas', 'Armas/magias nível máximo', ['2076D7DC 00002710','2076D7E0 00002710','2076D7E4 00002710','2076D7E8 00002710','2076D7EC 00002710','2076D7F0 00002710','2076D7F4 00000002','2076D7F8 00000002','2076D7FC 00000002','2076D800 00000002','2076D804 00000002','2076D808 00000005'], 'fica no save']
+  // selo por item: aprovado so o que o Joao confirmou no teste real
+  // (1.42.2, 16/12 11:39: magia, orbes, olhos e pulo duplo). Vida
+  // infinita: HP float em 0x302D18, vizinho da magia (0x302D1C) e da
+  // furia (0x302D20) - lido 100/100/100 na RAM dele; congela em 200.
+  ['vida', 'Vida infinita', ['20302D18 43480000'], 'na hora', 'a testar'],
+  ['magia', 'Magia infinita', ['20302D1C 42C80000'], 'na hora', 'aprovado'],
+  ['orbes', 'Orbes vermelhas no máximo', ['20302D28 0000EA60','2076D7D8 0000EA60'], 'na hora', 'aprovado'],
+  ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018'], 'fica no save · a barra cresce ao salvar/reabrir', 'aprovado'],
+  ['penas', 'Penas de Fênix (magia maior)', ['00302D40 00000018'], 'fica no save · a barra cresce ao salvar/reabrir', 'a testar'],
+  ['chaves', 'Chaves das Musas', ['00302D41 00000002'], 'fica no save', 'a testar'],
+  ['poderes', 'Todos os poderes/movimentos', ['10302D42 0000FFFF'], 'fica no save', 'a testar'],
+  ['tesouros', 'Desbloquear tesouros/extras', ['202A12C8 FFFFFFFF'], 'fica no save · vale na tela de tesouros/novo jogo', 'a testar'],
+  ['combo', 'Combo no máximo', ['2076D650 0000270F'], 'na hora', 'a testar'],
+  ['pulo', 'Pulo duplo infinito', ['201E8E2C 00000000'], 'até fechar o jogo', 'aprovado'],
+  // Armas: nivel 2 nas magias era nivel 2 (maximo e 3; Blades maximo 5)
+  // e ganho 10000 nao cobria o custo total (Blades: 2250+3750+9000+...).
+  // Agora: desbloqueio (bitmask poderes) + nivel maximo real + ganho
+  // alto o bastante pra qualquer custo acumulado, nessa ordem.
+  ['armas', 'Armas/magias nível máximo', ['10302D42 0000FFFF','2076D7F4 00000003','2076D7F8 00000003','2076D7FC 00000003','2076D800 00000003','2076D804 00000003','2076D808 00000005','2076D7DC 0001869F','2076D7E0 0001869F','2076D7E4 0001869F','2076D7E8 0001869F','2076D7EC 0001869F','2076D7F0 0001869F'], 'fica no save · confira na tela de Poderes', 'a testar']
 ];
 const GOW_SKINS = [
   ['chef', 'Chef of War', 'oficial', 'Traje oficial do jogo. Orbes azuis x3.', 'linear-gradient(135deg,#f5f5f5,#c9a227)'],
@@ -5943,7 +5958,7 @@ function gowEstado(msg) {
   const st = gowModLoad(); const on = st.on || [];
   return {
     on, rodando: gowRodando(), pine: pineEstado, msg: msg || null,
-    cheats: GOW_CHEATS.map(([id, nome, , efeito]) => ({ id, nome, efeito, selo: 'a testar', pendenteReiniciar: gowBootOn.includes(id) && !on.includes(id) })),
+    cheats: GOW_CHEATS.map(([id, nome, , efeito, selo]) => ({ id, nome, efeito, selo: selo || 'a testar', pendenteReiniciar: gowBootOn.includes(id) && !on.includes(id) })),
     skins: GOW_SKINS.map(([id, nome, tipo, desc, bg]) => ({ id, nome, tipo, desc, bg, selo: 'a testar' }))
   };
 }
