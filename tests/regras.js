@@ -149,8 +149,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.3 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.3"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.4 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.4"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -221,6 +221,12 @@ const regras = [
       && /vigiaReligadas\.length < 5/.test(cmain) && /modoAtual\(\) !== 'starkos'/.test(cmain)
       && /intenc\.tipo === 'atualizacao'/.test(cmain) && /registrarQuedaVigia/.test(cmain)
       && /vigiaUltimaQueda/.test(cmain) && /vigiaUltimaQueda/.test(app) && !/vigiaStarted/.test(cmain)],
+  ['1.40.4 vigia sem loop: trava com retry e motivo gravado, duplicado nao e queda, backoff e pid sempre atualizado',
+    () => /vigia\.erro\.txt/.test(cmain) && /trava ocupada/.test(cmain) && /\$i -lt 20/.test(cmain)
+      && /vigiaProximaTentativa/.test(cmain) && /Math\.pow\(2, vigiaReligadas\.length - 1\)/.test(cmain)
+      && /nasceu < 15000 && vigiaAtivo\(\)/.test(cmain) && /uma queda por episodio/.test(cmain)
+      && /starkos\.pid sempre atualizado/.test(cmain) && /vigiaErro/.test(cmain)
+      && /estavel por 2 min/.test(cmain)],
   ['1.40.3 bluetooth honesto: pareado x conectado e pareamento pela tela do Windows, sem promessa interna',
     () => /Parear aparelho novo \(pelo Windows\)/.test(f14) && /O Windows exige a tela dele pra parear/.test(f14)
       && /Pareado e conectado agora/.test(f14) && /Pareado, mas não conectado/.test(f14)

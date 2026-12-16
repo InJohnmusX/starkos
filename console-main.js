@@ -31,9 +31,20 @@ const VIGIA_PS = String.raw`
 param([string]$Dir, [string]$Exe)
 $ErrorActionPreference = 'SilentlyContinue'
 # Um vigia por vez: quem segura o arquivo de trava é o vigia ativo.
-try {
-  $lock = [IO.File]::Open((Join-Path $Dir 'vigia.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-} catch { exit 0 }
+# 1.40.4: tenta por ~10 s antes de desistir (antivirus/backup/indexador pode
+# segurar o arquivo por um instante) e, se desistir, deixa o motivo gravado
+# em vigia.erro.txt. Antes era exit 0 silencioso em <0,2 s e o StarkOS
+# religava a cada 30 s num loop de "caiu/religando" sem vigia de verdade.
+$lock = $null; $lockErro = ''
+for ($i = 0; $i -lt 20 -and -not $lock; $i++) {
+  try { $lock = [IO.File]::Open((Join-Path $Dir 'vigia.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+  catch { $lockErro = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
+}
+if (-not $lock) {
+  try { Set-Content -Path (Join-Path $Dir 'vigia.erro.txt') -Value (([DateTime]::UtcNow.ToString('o')) + ' trava ocupada: ' + $lockErro) -Encoding UTF8 } catch {}
+  exit 0
+}
+try { Remove-Item (Join-Path $Dir 'vigia.erro.txt') -Force -ErrorAction SilentlyContinue } catch {}
 Set-Content -Path (Join-Path $Dir 'vigia.pid') -Value $PID -Encoding ASCII
 Set-Content -Path (Join-Path $Dir 'vigia.vivo') -Value ([DateTime]::UtcNow.ToString('o')) -Encoding ASCII
 $stateF = Join-Path $Dir 'recuperacao.json'
@@ -176,6 +187,8 @@ module.exports = function consoleMain(ctx) {
   let vigiaChild = null;
   let vigiaReligadas = [];
   let vigiaTimer = null;
+  let vigiaProximaTentativa = 0; // backoff: nao martelar spawn a cada 30 s
+  let vigiaEstavelDesde = 0;
   const modoAtual = () => {
     try { return fs.readFileSync(path.join(ud(), 'modo.txt'), 'utf8').trim() || 'windows'; }
     catch (e) { return 'windows'; }
@@ -193,11 +206,14 @@ module.exports = function consoleMain(ctx) {
     } catch (e) { return false; }
   }
   function registrarQuedaVigia(motivo) {
+    // 1.40.4: uma queda por episodio no registro/saude, sem spam a cada 30 s.
     const s = readState();
+    const anterior = s.vigiaUltimaQueda && Date.parse(s.vigiaUltimaQueda.em);
+    if (anterior && Date.now() - anterior < 60000) return;
     s.vigiaUltimaQueda = { em: new Date().toISOString(), motivo: String(motivo || 'o vigia parou sem avisar') };
     s.vigiaReligadas = (s.vigiaReligadas || 0) + 1;
     writeState(s);
-    log('vigia caiu (' + s.vigiaUltimaQueda.motivo + '); religando');
+    log('vigia caiu (' + s.vigiaUltimaQueda.motivo + '); religando com espera crescente');
   }
   function podeReligarVigia() {
     if (!IS_WIN || modoAtual() !== 'starkos') return false; // modo Windows manda
@@ -214,25 +230,41 @@ module.exports = function consoleMain(ctx) {
   }
   function startVigia() {
     if (!IS_WIN) return false;
+    // 1.40.4: starkos.pid sempre atualizado, mesmo com vigia ja ativo.
+    // Apos atualizar, o vigia antigo olhava o pid morto da versao anterior.
+    try { fs.writeFileSync(path.join(ud(), 'starkos.pid'), String(process.pid)); } catch (e) {}
     if (vigiaAtivo()) { agendaConferenciaVigia(); return true; }
-    if (!podeReligarVigia()) { agendaConferenciaVigia(); return false; }
+    if (Date.now() < vigiaProximaTentativa || !podeReligarVigia()) { agendaConferenciaVigia(); return false; }
     try {
-      fs.writeFileSync(path.join(ud(), 'starkos.pid'), String(process.pid));
       const ps1 = path.join(ud(), 'vigia.ps1');
       fs.writeFileSync(ps1, '\ufeff' + VIGIA_PS, 'utf8');
+      const nasceu = Date.now();
       const p = spawn('powershell.exe',
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, ud(), process.execPath],
         { windowsHide: true, detached: true, stdio: 'ignore' });
       vigiaChild = p;
       vigiaReligadas.push(Date.now());
+      // backoff: 30 s, 60 s, 120 s... teto 5 min entre tentativas falhas
+      vigiaProximaTentativa = Date.now() + Math.min(300000, 30000 * Math.pow(2, vigiaReligadas.length - 1));
       p.on('error', e => { if (vigiaChild === p) vigiaChild = null; log('vigia não iniciou: ' + e.message); });
       p.on('exit', (code) => {
         if (vigiaChild === p) vigiaChild = null;
-        // saída esperada (modo Windows/atualização) não é queda
-        if (modoAtual() === 'starkos' && podeReligarVigia()) registrarQuedaVigia('o processo do vigia encerrou (código ' + code + ')');
+        if (modoAtual() !== 'starkos') return; // saída esperada nao e queda
+        // saiu rapido mas outro vigia esta ativo (trava ocupada): duplicado,
+        // nao queda. Era o loop da 1.40.3: exit 0 a cada conferencia.
+        if (Date.now() - nasceu < 15000 && vigiaAtivo()) return;
+        let motivo = 'o processo do vigia encerrou (código ' + code + ')';
+        try {
+          const erro = fs.readFileSync(path.join(ud(), 'vigia.erro.txt'), 'utf8').trim();
+          if (erro) motivo = erro.replace(/^\S+\s+/, '');
+        } catch (e) {}
+        if (podeReligarVigia()) registrarQuedaVigia(motivo);
       });
       p.unref();
-      log('vigia de recuperação ligado (limite de ' + MAX_TENTATIVAS + ' tentativas em 10 min)');
+      // confere se o vigia novo assumiu de verdade (pid + batimento frescos)
+      setTimeout(() => {
+        if (vigiaAtivo()) { vigiaProximaTentativa = 0; log('vigia de recuperação ligado e confirmado (limite de ' + MAX_TENTATIVAS + ' tentativas em 10 min)'); }
+      }, 4000);
       agendaConferenciaVigia();
       return true;
     } catch (e) { log('vigia não iniciou: ' + e.message); agendaConferenciaVigia(); return false; }
@@ -241,7 +273,14 @@ module.exports = function consoleMain(ctx) {
     if (vigiaTimer || !IS_WIN) return;
     vigiaTimer = setInterval(() => {
       if (modoAtual() !== 'starkos') return;
-      if (!vigiaAtivo() && podeReligarVigia()) {
+      if (vigiaAtivo()) {
+        // estavel por 2 min: zera backoff/contador pra auto-cura futura
+        if (!vigiaEstavelDesde) vigiaEstavelDesde = Date.now();
+        else if (Date.now() - vigiaEstavelDesde > 120000) { vigiaReligadas = []; vigiaProximaTentativa = 0; }
+        return;
+      }
+      vigiaEstavelDesde = 0;
+      if (Date.now() >= vigiaProximaTentativa && podeReligarVigia()) {
         registrarQuedaVigia('sem batimento do vigia');
         startVigia();
       }
@@ -385,6 +424,7 @@ $reiniciar = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Windows
       shell: shell || 'explorer.exe (padrão do Windows)',
       shellStarkOS: !!shell && /starkos/i.test(shell),
       vigiaAtivo: vigiaAtivo(),
+      vigiaErro: (() => { try { return fs.readFileSync(path.join(ud(), 'vigia.erro.txt'), 'utf8').trim() || null; } catch (e) { return null; } })(),
       vigiaUltimaQueda: s.vigiaUltimaQueda || null,
       vigiaReligadas: s.vigiaReligadas || 0,
       tentativasRecentes: tentativas,
