@@ -1,7 +1,7 @@
 {
   "name": "starkos",
   "productName": "StarkOS",
-  "version": "1.40.0",
+  "version": "1.40.1",
   "description": "StarkOS - tela inicial estilo console",
   "author": "João",
   "main": "main.js",
@@ -21,6 +21,7 @@
     "files": [
       "main.js",
       "features-main.js",
+      "console-main.js",
       "preload.js",
       "webapp-preload.js",
       "estrelas.js",

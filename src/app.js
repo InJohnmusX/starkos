@@ -983,9 +983,26 @@ function restoreFocus() {
 }
 function confirmar(q, fn, txt) { setTimeout(() => modal(q, txt || '', [{ label: 'Sim', danger: true, fn }, { label: 'Não' }]), 0); }
 
+function menuVoltarWindows() {
+  modal('Voltar ao Windows 10 normal', 'O Windows normal volta com área de trabalho e barra de tarefas. Nada é apagado e o StarkOS continua instalado: é só abrir ele de novo pra voltar ao modo videogame.', [
+    { label: 'Só desta vez', fn: () => S.consoleWindows('uma-vez') },
+    { label: 'Windows normal também ao ligar o PC', fn: () => confirmar('Windows normal ao ligar?', () => S.consoleWindows('sempre'), 'Ao ligar, o PC abre no Windows 10 normal em vez do StarkOS. Dá pra desfazer em Ajustes > Sistema e permissões > Voltar ao modo StarkOS.') },
+    { label: 'Cancelar' }
+  ]);
+}
+function menuResgate(saude) {
+  const conta = saude && saude.contaResgate && saude.contaResgate.length ? saude.contaResgate.join(', ') : null;
+  const ponto = saude && saude.pontoRestauracao ? String(saude.pontoRestauracao) : null;
+  modal('Preparação de resgate',
+    'Conta de resgate: ' + (conta ? 'encontrei outra conta administradora (' + conta + ').' : 'não encontrei outra conta administradora além da sua.') + '\n' +
+    'Ponto de restauração: ' + (ponto ? 'último em ' + ponto + '.' : 'não consegui ler nenhum (pode precisar de permissão).') + '\n\n' +
+    'Pra deixar o PC seguro de verdade, fazemos juntos quando você estiver em casa: criar uma conta de resgate com Windows normal e senha sua, testar entrar nela e criar um ponto de restauração. O StarkOS não cria conta nem muda senha sozinho.\n\n' +
+    'Se um dia a tela travar: Ctrl+Alt+Del abre o Gerenciador de Tarefas; por ele dá pra abrir o explorer.exe e voltar ao Windows normal.',
+    [{ label: 'Entendi' }]);
+}
 function menuEnergia() {
   modal('Energia', '', [
-    { label: 'Ir para o Windows', fn: () => S.power('windows') },
+    { label: 'Voltar ao Windows 10 normal', fn: () => menuVoltarWindows() },
     { label: 'Reiniciar o PC', fn: () => confirmar('Reiniciar o PC?', () => S.power('reiniciar')) },
     { label: 'Desligar o PC', danger: true, fn: () => confirmar('Desligar o PC?', () => S.power('desligar')) },
     { label: 'Fechar o StarkOS', fn: () => S.power('sair') },
@@ -1186,8 +1203,8 @@ async function wifiConnect(n) {
   setCache.net = null; renderSetPanel(true);
 }
 async function loadSetInfo() {
-  const [auto, ver, uacFree, autoLog, adm, gh] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady(), S.ghGet()]);
-  setInfo = { auto, ver, uacFree, autoLog, adm, gh };
+  const [auto, ver, uacFree, autoLog, adm, gh, quiet] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady(), S.ghGet(), S.consoleQuiet ? S.consoleQuiet().catch(() => false) : false]);
+  setInfo = { auto, ver, uacFree, autoLog, adm, gh, quiet };
 }
 function setRows(cat) {
   const I = setInfo, yes = v => v ? 'Sim' : 'Não';
@@ -1234,6 +1251,10 @@ function setRows(cat) {
     ];
   }
   if (cat === 'sistema') return [
+    { t: 'Voltar ao Windows 10 normal', d: 'Área de trabalho e barra de tarefas de volta, sem apagar nada. O StarkOS continua instalado', v: '', fn: () => menuVoltarWindows() },
+    ...(!I.auto ? [{ t: 'Voltar ao modo StarkOS', d: 'O StarkOS volta a ser a tela inicial ao ligar o PC', v: '', fn: after(() => S.consoleWindows('starkos')) }] : []),
+    { t: 'Silenciar avisos do Windows', d: 'Some com os balõezinhos e dicas do Windows por cima do jogo e do StarkOS. Reversível: desligar aqui volta ao que era antes', v: yes(I.quiet), fn: after(async () => { const r = await S.consoleQuiet(!I.quiet); toast(r ? 'Avisos do Windows silenciados' : 'Avisos do Windows de volta'); }) },
+    { t: 'Preparação de resgate', d: 'Confere conta de resgate e ponto de restauração (só leitura; criar é junto com você, em casa)', v: '', fn: async () => { toast('Conferindo...'); menuResgate(await S.consoleHealth().catch(() => null)); } },
     { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows', v: yes(I.adm), fn: () => {
       if (I.adm) return after(() => S.adminRemove())();
       modal('Permitir uma vez', 'O Windows vai mostrar o aviso "Deseja permitir...".\nAperte Sim com o mouse (ou Alt + S no teclado).\nDepois disso, o StarkOS instala e desinstala sem perguntar de novo.', [
@@ -1259,7 +1280,15 @@ function setRows(cat) {
     const D = setCache.diag;
     if (!D) { loadDiag(); return [{ t: 'Lendo o diagnóstico...', d: 'Só um instante', v: '', fn: null }]; }
     const ultimoErro = D.lastError || D.ultimoErro || D.erro || D.error || '';
+    const saude = D.saude || {};
+    const livre = saude.espacoLivreBytes ? (saude.espacoLivreBytes / 1073741824).toFixed(1).replace('.', ',') + ' GB livres' : 'não consegui ler';
+    const winTxt = saude.windows ? ('Windows 10 ' + (saude.windows.versao || '') + (saude.windows.build ? ' (build ' + saude.windows.build + ')' : '') + (saude.windows.edicao ? ' · ' + saude.windows.edicao : '')) : 'não consegui ler';
     return [
+      { t: 'Saúde do sistema', d: 'Modo ' + (saude.modo === 'starkos' ? 'StarkOS (videogame)' : 'Windows normal') + ' · tela inicial: ' + (saude.shellStarkOS ? 'StarkOS' : 'Windows') + ' · vigia de recuperação ' + (saude.vigiaAtivo ? 'ligado' : 'desligado'), v: '', fn: null },
+      { t: 'Última recuperação', d: saude.ultimaRecuperacao ? new Date(saude.ultimaRecuperacao).toLocaleString('pt-BR') + (saude.tentativasRecentes ? ' · ' + saude.tentativasRecentes + ' tentativa(s) recente(s)' : '') : 'Nenhuma: o StarkOS não precisou ser reaberto pelo vigia', v: '', fn: null },
+      { t: 'Espaço e Windows', d: livre + ' · ' + winTxt, v: '', fn: null },
+      ...(saude.updateReiniciarPendente ? [{ t: 'Windows Update esperando reiniciar', d: 'O Windows baixou atualização e quer reiniciar. Reinicie pelo menu Energia quando não estiver jogando: o StarkOS não força reinício no meio do jogo nem desliga o Windows Update', v: 'Atenção', fn: null }] : []),
+      { t: 'Preparação de resgate', d: 'Conta de resgate: ' + (saude.contaResgate && saude.contaResgate.length ? saude.contaResgate.join(', ') : 'nenhuma outra encontrada') + ' · ponto de restauração: ' + (saude.pontoRestauracao || 'não consegui ler'), v: '', fn: () => menuResgate(saude) },
       { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: String(D.version || D.versao || I.ver || ''), fn: null },
       { t: 'Último erro', d: ultimoErro ? ((D.lastErrorWhen ? D.lastErrorWhen + ' · ' : '') + String(ultimoErro).replace(/\s+/g, ' ')).slice(0, 140) : 'Nenhum erro registrado', v: '', fn: ultimoErro ? () => modal('Último erro', String(ultimoErro), [{ label: 'OK' }]) : null },
       ...(D.sistema || D.system ? [{ t: 'Este PC', d: String(D.sistema || D.system).slice(0, 140), v: '', fn: null }] : []),

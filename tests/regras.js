@@ -2,7 +2,7 @@
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
-const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), pkg = R('package.json');
+const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), pkg = R('package.json');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
 const helper = (() => { const m = main.match(/const HELPER_PS = `([\s\S]*?)`;\n/); return m ? m[1] : ''; })();
@@ -148,10 +148,29 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.0 e build inclui o arquivo',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.0"/.test(pkg) && /features-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.1 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.1"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
+  ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
+    () => /MAX_TENTATIVAS = 3/.test(cmain) && /tent\.Count -ge 3/.test(cmain) && /modo -ne 'starkos'/.test(cmain)
+      && /RestaurarWindows/.test(cmain) && !/Stop-Process.*explorer/i.test(cmain) && /avisoPendente/.test(cmain)],
+  ['1.40.1 vigia: saida intencional (Windows/sair/desligar/atualizar) nao reabre o StarkOS',
+    () => /markIntentional/.test(main) && /intencional/.test(cmain) && /atualizacao/.test(cmain) && /clearIntentional/.test(main)],
+  ['1.40.1 voltar ao Windows 10 normal: botao visivel com confirmacao e caminho de volta ao StarkOS',
+    () => /Voltar ao Windows 10 normal/.test(app) && /menuVoltarWindows/.test(app) && /console:windows/.test(main)
+      && /Voltar ao modo StarkOS/.test(app) && /consoleWindows/.test(pre)],
+  ['1.40.1 emuladores: entrada duplicada dos Ajustes/Novidades removida, chip da Biblioteca mantido',
+    () => !/item\('Emuladores e ROMs'/.test(f14) && (f14.match(/Emuladores e ROMs/g) || []).length === 2
+      && /chip\('Emuladores e ROMs'/.test(f14) && /renderEmuladores/.test(f14)],
+  ['1.40.1 saude somente leitura: modo, shell, vigia, recuperacao, espaco, Windows e resgate sem criar conta',
+    () => /somenteLeitura: true/.test(cmain) && /console:health/.test(cmain) && /Saúde do sistema/.test(app)
+      && /Preparação de resgate/.test(app) && !/New-LocalUser|net user .*\/add/i.test(cmain)],
+  ['1.40.1 menos Windows: silenciar avisos so HKCU reversivel; update sem forcar reinicio',
+    () => /ToastEnabled/.test(cmain) && /quietPrev/.test(cmain) && !/HKLM\\\\SOFTWARE\\\\Policies/.test(cmain)
+      && /Windows Update esperando reiniciar/.test(app)],
+  ['1.40.1 atualizacao segura: registra de/para antes de instalar e confirma no inicio saudavel',
+    () => /beforeUpdate\(app\.getVersion\(\), updVer\)/.test(main) && /confirmStart/.test(cmain) && /atualizacao\.confirmada/.test(cmain)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

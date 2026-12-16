@@ -17,6 +17,7 @@ process.on('uncaughtException', err => {
 process.on('unhandledRejection', err => { log('ERRO (promessa): ' + (err && err.stack || err)); try { problem('Erro interno do StarkOS', err && err.stack || err); } catch (e) {} });
 
 let autoUpdater = null;
+let consoleApi = null; // integração console 1.40.1 (vigia/saúde), ligado no fim do arquivo
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
 
 let win, tray;
@@ -1418,7 +1419,7 @@ function onHelper(line) {
   }
   if (line === 'GAMERESTORE') { gameMinimized = false; log('jogo restaurado da minimização'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
-  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} quitting = true; app.relaunch(); app.exit(0); return; }
+  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} if (consoleApi) consoleApi.markIntentional('reiniciar-starkos'); quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
   if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
@@ -2030,6 +2031,7 @@ function bringToFront() {
   win.show(); win.setFullScreen(true); win.focus(); try { win.webContents.focus(); } catch (e) {}
 }
 function goStark() {
+  if (consoleApi) consoleApi.clearIntentional();
   windowsMode = false; setMode('starkos'); sendCmd('home'); sendCmd('hidetaskbar'); bringToFront();
   if (helperGame) sendCmd('homeprio|on'); // jogo aberto atrás: a tela inicial fica com a preferência (menu liso)
   // se o jogo não deixou a tela inicial aparecer, minimiza ele
@@ -2695,9 +2697,20 @@ ipcMain.handle('launch', async (e, item) => {
 });
 
 ipcMain.handle('power', (e, what) => {
+  if (consoleApi) consoleApi.markIntentional(what); // vigia não reabre em saída intencional
   if (what === 'desligar' || what === 'reiniciar') { sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
   else if (what === 'windows') { windowsMode = true; setMode('windows'); startWindows(); updateCursorWin(); win.minimize(); }
   else if (what === 'sair') { setMode('windows'); startWindows().then(() => setTimeout(() => app.quit(), 1500)); }
+});
+// Voltar ao Windows 10 normal: 'uma-vez' só sai agora; 'sempre' também desliga
+// o StarkOS como tela inicial ao ligar. O caminho de volta é 'starkos'.
+ipcMain.handle('console:windows', async (e, como) => {
+  if (consoleApi) consoleApi.markIntentional('windows');
+  if (como === 'starkos') { const c = cfgRead() || {}; c.autostart = true; cfgWrite(c); applyAuto(); goStark(); return 'starkos'; }
+  if (como === 'sempre') { const c = cfgRead() || {}; c.autostart = false; cfgWrite(c); applyAuto(); }
+  windowsMode = true; setMode('windows'); await startWindows(); updateCursorWin(); if (win) win.minimize();
+  log('voltou ao Windows 10 normal (' + (como === 'sempre' ? 'também ao ligar o PC' : 'só desta vez') + ')');
+  return 'windows';
 });
 ipcMain.handle('show', () => goStark());
 
@@ -4225,6 +4238,7 @@ function hideSplash() {
 }
 ipcMain.handle('update:install', () => {
   flushCfg();
+  if (consoleApi) consoleApi.beforeUpdate(app.getVersion(), updVer);
   quitting = true; sendCmd('poweroff'); // a barra do Windows não aparece durante a atualização
   showSplash('Atualizando o StarkOS...   não desligue o PC');
   setTimeout(() => autoUpdater && autoUpdater.quitAndInstall(true, true), 1500);
@@ -4267,6 +4281,7 @@ async function diagInfo() {
     lastError: erro ? erro.text : null,
     lastErrorWhen: erro ? erro.when : null,
     problemas: readJson(path.join(ud(), 'problemas.json'), []).slice(-5),
+    saude: consoleApi ? await consoleApi.health().catch(() => null) : null,
     logTail: sanitizeLog(registroTail(65536).split(/\r?\n/).filter(l => l.trim()).slice(-30).join('\n'))
   };
 }
@@ -4301,6 +4316,7 @@ ipcMain.handle('update:notes', async (e, version) => {
 });
 
 try { require('./features-main')({ ipcMain, app, dialog, shell, BrowserWindow, log, notice, getWin: () => win, sendCmd }); } catch (e) { log('novidades 1.40: ' + e.message); }
+try { consoleApi = require('./console-main')({ ipcMain, app, log, notice }); } catch (e) { log('integração console 1.40.1: ' + e.message); }
 
 // ===================== Começo =====================
 app.whenReady().then(() => {
@@ -4328,6 +4344,7 @@ app.whenReady().then(() => {
   steamGames().catch(() => {}).then(watchLib);
   if (ccGet().hud) setTimeout(() => setHud(true), 6000);
   createWin();
+  if (consoleApi) { consoleApi.startVigia(); win.webContents.once('did-finish-load', () => setTimeout(() => consoleApi.confirmStart(), 3000)); }
   win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });
   globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });
 

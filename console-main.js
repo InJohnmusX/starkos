@@ -1,0 +1,357 @@
+'use strict';
+/*
+ * StarkOS 1.40.1 — integração segura tipo videogame sobre o Windows 10.
+ *
+ * O que este módulo faz (tudo reversível, nada de debloat/serviço/HKLM novo):
+ *  - Vigia externo (PowerShell oculto): se o StarkOS fechar/travar no modo
+ *    StarkOS, reabre com limite de 3 tentativas em 10 min; se falhar de novo,
+ *    devolve o Explorer/barra de tarefas, grava modo=windows e deixa aviso
+ *    para o próximo início. Nunca mata o Explorer, nunca briga com o modo
+ *    Windows (modo.txt manda) e respeita saída intencional (Windows, sair,
+ *    desligar, reiniciar, atualizar).
+ *  - Saúde do sistema somente leitura para Ajustes > Diagnóstico.
+ *  - Silenciar avisos do Windows (HKCU, reversível, guarda o valor anterior).
+ *  - Registro de atualização: guarda de/para antes de instalar e confirma no
+ *    primeiro início saudável; se a versão nova não der sinal de vida, o
+ *    vigia restaura o Windows normal sem apagar dados (sem prometer rollback
+ *    de instalador, que o electron-updater não suporta).
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile, spawn } = require('child_process');
+
+const IS_WIN = process.platform === 'win32';
+const MAX_TENTATIVAS = 3;
+const JANELA_TENTATIVAS_MS = 10 * 60 * 1000;
+
+// ---------------------------------------------------------------- vigia (PS)
+// Sem crase nem ${} aqui dentro: o script vai literal para o arquivo .ps1.
+const VIGIA_PS = String.raw`
+param([string]$Dir, [string]$Exe)
+$ErrorActionPreference = 'SilentlyContinue'
+# Um vigia por vez: quem segura o arquivo de trava é o vigia ativo.
+try {
+  $lock = [IO.File]::Open((Join-Path $Dir 'vigia.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+} catch { exit 0 }
+Set-Content -Path (Join-Path $Dir 'vigia.pid') -Value $PID -Encoding ASCII
+$stateF = Join-Path $Dir 'recuperacao.json'
+function Read-State {
+  try { return (Get-Content $stateF -Raw | ConvertFrom-Json) } catch { return [pscustomobject]@{} }
+}
+function Write-State($s) {
+  try {
+    $tmp = $stateF + '.tmp'
+    ($s | ConvertTo-Json -Depth 6) | Set-Content -Path $tmp -Encoding UTF8
+    Move-Item -Path $tmp -Destination $stateF -Force
+  } catch {}
+}
+function Modo { try { return (Get-Content (Join-Path $Dir 'modo.txt') -Raw).Trim() } catch { return 'windows' } }
+function VivoIdade {
+  try { return ((Get-Date).ToUniversalTime() - (Get-Item (Join-Path $Dir 'vivo.txt')).LastWriteTimeUtc).TotalSeconds }
+  catch { return 99999 }
+}
+function StarkPid {
+  try { return [int](Get-Content (Join-Path $Dir 'starkos.pid') -Raw).Trim() } catch { return 0 }
+}
+function Vivo($pidAlvo) {
+  if ($pidAlvo -le 0) { return $false }
+  $p = Get-Process -Id $pidAlvo -ErrorAction SilentlyContinue
+  return ($null -ne $p)
+}
+function Saudavel { return ((Vivo (StarkPid)) -and ((VivoIdade) -lt 45)) }
+function RestaurarWindows($motivo) {
+  $s = Read-State
+  $s | Add-Member -NotePropertyName avisoPendente -NotePropertyValue $motivo -Force
+  $s | Add-Member -NotePropertyName ultimaRecuperacao -NotePropertyValue ([DateTime]::UtcNow.ToString('o')) -Force
+  Write-State $s
+  Set-Content -Path (Join-Path $Dir 'modo.txt') -Value 'windows' -Encoding ASCII
+  if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
+    Start-Process (Join-Path $env:WINDIR 'explorer.exe')
+  }
+}
+$saudavelDesde = $null
+while ($true) {
+  Start-Sleep -Seconds 3
+  $modo = Modo
+  $pidAtual = StarkPid
+  $vivoAgora = Vivo $pidAtual
+  if ($modo -ne 'starkos') {
+    # Modo Windows manda: o vigia não briga. Sem StarkOS aberto, ele encerra.
+    if (-not $vivoAgora) { exit 0 }
+    $saudavelDesde = $null
+    continue
+  }
+  $s = Read-State
+  $intenc = $null; $intencIdade = 99999
+  if ($s.intencional -and $s.intencional.em) {
+    try {
+      $intenc = [string]$s.intencional.tipo
+      $intencIdade = ((Get-Date).ToUniversalTime() - [DateTime]::Parse([string]$s.intencional.em).ToUniversalTime()).TotalSeconds
+    } catch {}
+  }
+  if ($intenc -eq 'atualizacao' -and $intencIdade -lt 600) {
+    # Instalando atualização: espera a versão nova dar sinal de vida.
+    if (Saudavel) {
+      $s.PSObject.Properties.Remove('intencional')
+      Write-State $s
+    }
+    continue
+  }
+  if ($intenc -eq 'reiniciar-starkos' -and $intencIdade -lt 120) { continue } // botão de emergência: espera o StarkOS novo
+  if ($intenc -and $intenc -ne 'atualizacao' -and $intencIdade -lt 300 -and -not $vivoAgora) { exit 0 }
+  if (Saudavel) {
+    if (-not $saudavelDesde) { $saudavelDesde = Get-Date }
+    elseif (((Get-Date) - $saudavelDesde).TotalSeconds -gt 120) {
+      # Dois minutos saudável: zera o contador de tentativas.
+      if ($s.tentativas -and @($s.tentativas).Count -gt 0) {
+        $s | Add-Member -NotePropertyName tentativas -NotePropertyValue @() -Force
+        Write-State $s
+      }
+      $saudavelDesde = Get-Date
+    }
+    continue
+  }
+  $saudavelDesde = $null
+  # Confirma antes de agir: PC acordando do sono ou reinício intencional do
+  # StarkOS (botão de emergência) não podem virar recuperação falsa.
+  Start-Sleep -Seconds 15
+  if ((Modo) -ne 'starkos') { continue }
+  if (Saudavel) { continue }
+  $s = Read-State
+  if ($s.intencional -and $s.intencional.tipo -eq 'atualizacao') { continue }
+  $agora = [DateTime]::UtcNow
+  $tent = @()
+  if ($s.tentativas) {
+    foreach ($t in @($s.tentativas)) {
+      try { if (($agora - [DateTime]::Parse([string]$t).ToUniversalTime()).TotalMilliseconds -lt 600000) { $tent += [string]$t } } catch {}
+    }
+  }
+  if ($tent.Count -ge 3) {
+    RestaurarWindows 'O StarkOS fechou ou travou algumas vezes seguidas, então voltei pro Windows normal pra você não ficar sem tela. Abra o StarkOS de novo quando quiser: nada foi apagado.'
+    exit 0
+  }
+  $tent += $agora.ToString('o')
+  $s | Add-Member -NotePropertyName tentativas -NotePropertyValue $tent -Force
+  $s | Add-Member -NotePropertyName ultimaRecuperacao -NotePropertyValue $agora.ToString('o') -Force
+  Write-State $s
+  $pidTravado = StarkPid
+  if (Vivo $pidTravado) {
+    # Só encerra o próprio StarkOS travado (confere o nome do processo).
+    $p = Get-Process -Id $pidTravado -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -match '^(StarkOS|electron)$') { Stop-Process -Id $pidTravado -Force }
+    Start-Sleep -Seconds 2
+  }
+  if ($Exe -and (Test-Path $Exe)) { Start-Process $Exe }
+  Start-Sleep -Seconds 20
+}
+`;
+
+module.exports = function consoleMain(ctx) {
+  ctx = ctx || {};
+  const app = ctx.app || require('electron').app;
+  const ipcMain = ctx.ipcMain || require('electron').ipcMain;
+  const log = ctx.log || (() => {});
+  const notice = ctx.notice || (() => {});
+  const ud = () => app.getPath('userData');
+  const stateFile = () => path.join(ud(), 'recuperacao.json');
+  const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) || {}; } catch (e) { return {}; } };
+  const writeState = s => {
+    try {
+      const tmp = stateFile() + '.tmp-' + process.pid;
+      fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+      fs.renameSync(tmp, stateFile());
+    } catch (e) { log('recuperação: não gravou estado: ' + e.message); }
+  };
+  const patchState = patch => { const s = readState(); Object.assign(s, patch); writeState(s); return s; };
+
+  // ---------------------------------------------------------- vigia
+  let vigiaStarted = false;
+  function startVigia() {
+    if (!IS_WIN || vigiaStarted) return false;
+    vigiaStarted = true;
+    try {
+      fs.writeFileSync(path.join(ud(), 'starkos.pid'), String(process.pid));
+      const ps1 = path.join(ud(), 'vigia.ps1');
+      fs.writeFileSync(ps1, '\ufeff' + VIGIA_PS, 'utf8');
+      const p = spawn('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, ud(), process.execPath],
+        { windowsHide: true, detached: true, stdio: 'ignore' });
+      p.unref();
+      log('vigia de recuperação ligado (limite de ' + MAX_TENTATIVAS + ' tentativas em 10 min)');
+      return true;
+    } catch (e) { log('vigia não iniciou: ' + e.message); return false; }
+  }
+  function vigiaAtivo() {
+    try {
+      const pid = parseInt(fs.readFileSync(path.join(ud(), 'vigia.pid'), 'utf8').trim(), 10);
+      if (!pid) return false;
+      process.kill(pid, 0);
+      return true;
+    } catch (e) { return false; }
+  }
+  // Saída intencional: o vigia não deve reabrir o StarkOS depois disso.
+  function markIntentional(tipo) {
+    patchState({ intencional: { tipo: String(tipo || 'sair'), em: new Date().toISOString() } });
+  }
+  // Chamado no início saudável: confirma atualização e mostra aviso pendente.
+  function confirmStart() {
+    const s = readState();
+    let mudou = false;
+    if (s.atualizacao && !s.atualizacao.confirmada && s.atualizacao.para === app.getVersion()) {
+      s.atualizacao.confirmada = true;
+      s.atualizacao.confirmadaEm = new Date().toISOString();
+      delete s.intencional;
+      mudou = true;
+      log('atualização confirmada: ' + s.atualizacao.de + ' -> ' + s.atualizacao.para);
+      setTimeout(() => notice('StarkOS atualizado', 'A versão ' + s.atualizacao.para + ' abriu direitinho. Se algo estranhar, Ajustes > Sistema tem o botão pra voltar ao Windows 10 normal.'), 4000);
+    } else if (s.intencional && s.intencional.tipo === 'atualizacao') {
+      delete s.intencional; mudou = true;
+    }
+    if (s.avisoPendente) {
+      const aviso = String(s.avisoPendente);
+      delete s.avisoPendente; mudou = true;
+      setTimeout(() => notice('Recuperação do StarkOS', aviso), 4000);
+    }
+    if (mudou) writeState(s);
+  }
+  // Antes de instalar atualização: guarda de/para. Sem rollback prometido.
+  function beforeUpdate(de, para) {
+    patchState({
+      atualizacao: { de: String(de || ''), para: String(para || ''), em: new Date().toISOString(), confirmada: false },
+      intencional: { tipo: 'atualizacao', em: new Date().toISOString() }
+    });
+    log('atualização preparada: ' + de + ' -> ' + para + ' (vigia espera o sinal de vida da versão nova)');
+  }
+
+  // ---------------------------------------------------------- registro (HKCU)
+  function regQuery(key, value) {
+    return new Promise(res => {
+      if (!IS_WIN) return res(null);
+      execFile('reg.exe', ['query', key, '/v', value], { windowsHide: true, timeout: 8000 }, (e, so) => {
+        if (e) return res(null);
+        const m = String(so).match(new RegExp(value + '\\s+REG_\\w+\\s+(.+)', 'i'));
+        res(m ? m[1].trim() : null);
+      });
+    });
+  }
+  function regSet(key, value, data) { // data null = apagar o valor (voltar ao padrão)
+    return new Promise(res => {
+      if (!IS_WIN) return res(false);
+      const args = data === null
+        ? ['delete', key, '/v', value, '/f']
+        : ['add', key, '/v', value, '/t', 'REG_DWORD', '/d', String(data), '/f'];
+      execFile('reg.exe', args, { windowsHide: true, timeout: 8000 }, e => res(!e));
+    });
+  }
+
+  // Silenciar avisos do Windows: só HKCU, guarda o anterior e restaura.
+  const QUIET_KEYS = [
+    ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications', 'ToastEnabled'],
+    ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings', 'NOC_GLOBAL_SETTING_ALLOW_TOASTS_ABOVE_LOCK'],
+    ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager', 'SubscribedContent-338393Enabled']
+  ];
+  async function quietState() {
+    const v = await regQuery(QUIET_KEYS[0][0], QUIET_KEYS[0][1]);
+    return v !== null && parseInt(v, 16) === 0;
+  }
+  async function setQuiet(on) {
+    const s = readState();
+    if (on) {
+      if (!s.quietPrev) {
+        s.quietPrev = {};
+        for (const [k, v] of QUIET_KEYS) s.quietPrev[k + '|' + v] = await regQuery(k, v);
+        writeState(s);
+      }
+      for (const [k, v] of QUIET_KEYS) await regSet(k, v, 0);
+      log('avisos do Windows silenciados (reversível nos Ajustes)');
+    } else {
+      const prev = s.quietPrev || {};
+      for (const [k, v] of QUIET_KEYS) {
+        const antes = prev[k + '|' + v];
+        await regSet(k, v, antes === null || antes === undefined ? null : parseInt(antes, 16));
+      }
+      delete s.quietPrev; writeState(s);
+      log('avisos do Windows restaurados ao valor anterior');
+    }
+    return quietState();
+  }
+
+  // ---------------------------------------------------------- saúde (leitura)
+  let healthCache = null, healthAt = 0;
+  function psJson(script, timeoutMs) {
+    return new Promise(res => {
+      if (!IS_WIN) return res(null);
+      const enc = Buffer.from(script, 'utf16le').toString('base64');
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc],
+        { windowsHide: true, timeout: timeoutMs || 20000, maxBuffer: 4e6 }, (e, so) => {
+          const lines = String(so || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+          for (let i = lines.length - 1; i >= 0; i--) {
+            if (lines[i][0] === '{') { try { return res(JSON.parse(lines[i])); } catch (err) {} }
+          }
+          res(null);
+        });
+    });
+  }
+  async function health() {
+    if (healthCache && Date.now() - healthAt < 60000) return healthCache;
+    const s = readState();
+    let modo = 'windows';
+    try { modo = fs.readFileSync(path.join(ud(), 'modo.txt'), 'utf8').trim() || 'windows'; } catch (e) {}
+    let livre = null;
+    try { const st = fs.statfsSync(ud()); livre = st.bavail * st.bsize; } catch (e) {}
+    const [shell, edicao, versaoWin, build, extra] = await Promise.all([
+      regQuery('HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon', 'Shell'),
+      regQuery('HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', 'EditionID'),
+      regQuery('HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', 'DisplayVersion'),
+      regQuery('HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', 'CurrentBuildNumber'),
+      psJson(String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$eu = $env:USERNAME
+$admins = @()
+try {
+  $grupo = Get-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-544').Name | ForEach-Object { ($_.Name -split '\\')[-1] }
+  $admins = @(Get-LocalUser | Where-Object { $_.Enabled -and $grupo -contains $_.Name -and $_.Name -ne $eu } | ForEach-Object { $_.Name })
+} catch {}
+$ponto = $null
+try { $p = Get-ComputerRestorePoint | Sort-Object SequenceNumber | Select-Object -Last 1; if ($p) { $ponto = [string]$p.CreationTime } } catch {}
+$reiniciar = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+[pscustomobject]@{ resgate = $admins; pontoRestauracao = $ponto; updateReiniciar = [bool]$reiniciar } | ConvertTo-Json -Compress
+`)
+    ]);
+    const tentativas = Array.isArray(s.tentativas)
+      ? s.tentativas.filter(t => Date.now() - Date.parse(t) < JANELA_TENTATIVAS_MS).length : 0;
+    healthCache = {
+      somenteLeitura: true,
+      modo,
+      shell: shell || 'explorer.exe (padrão do Windows)',
+      shellStarkOS: !!shell && /starkos/i.test(shell),
+      vigiaAtivo: vigiaAtivo(),
+      tentativasRecentes: tentativas,
+      ultimaRecuperacao: s.ultimaRecuperacao || null,
+      atualizacao: s.atualizacao || null,
+      espacoLivreBytes: livre,
+      windows: IS_WIN ? {
+        edicao: edicao || null, versao: versaoWin || null, build: build || null,
+        release: os.release(), arqu: os.arch()
+      } : null,
+      updateReiniciarPendente: extra ? !!extra.updateReiniciar : null,
+      contaResgate: extra && Array.isArray(extra.resgate) ? extra.resgate : null,
+      pontoRestauracao: extra ? (extra.pontoRestauracao || null) : null,
+      avisosSilenciados: await quietState()
+    };
+    healthAt = Date.now();
+    return healthCache;
+  }
+
+  ipcMain.handle('console:health', () => health().catch(e => { log('saúde: ' + e.message); return null; }));
+  ipcMain.handle('console:quiet', async (e, on) => {
+    if (on === undefined) return quietState();
+    const r = await setQuiet(!!on);
+    healthCache = null;
+    return r;
+  });
+
+  function clearIntentional() { const s = readState(); if (s.intencional) { delete s.intencional; writeState(s); } }
+  return { startVigia, vigiaAtivo, markIntentional, clearIntentional, confirmStart, beforeUpdate, health, quietState, setQuiet, MAX_TENTATIVAS };
+};

@@ -805,7 +805,7 @@
     if (extraPage === 'pcinfo') return renderPcInfo(body);
     if (extraPage === 'audio') return renderAudio(body);
     if (extraPage === 'colecoes') return renderColecoes(body);
-    body.innerHTML = extraHead('Novidades 1.40', 'Temas, coleções, emuladores, replay e mais. Tema e acessibilidade ficam nos Ajustes.') +
+    body.innerHTML = extraHead('Novidades 1.40', 'Temas, coleções, replay e mais. Tema e acessibilidade ficam nos Ajustes.') +
       '<div class="f14hub"></div>';
     const hub = body.querySelector('.f14hub');
     const item = (titulo, desc, fn) => {
@@ -813,7 +813,6 @@
       b.onclick = () => { sndOk(); fn(); };
       hub.appendChild(b);
     };
-    item('Emuladores e ROMs', cfg.romPastas.length ? cfg.romPastas.length + ' pasta(s) de ROMs' : 'Adicione a pasta onde ficam suas ROMs', () => openExtra('emuladores'));
     item('Lista de desejos', cfg.wishlist.length ? cfg.wishlist.length + ' jogo(s) — aviso se o preço cair' : 'Nenhum jogo ainda (adicione pela Stark Store)', () => openExtra('wishlist'));
     item('Coleções', cfg.colecoes.map(c => c.nome).join(' · '), () => openExtra('colecoes'));
     item('Teste de controle', 'Botões, analógicos, gatilhos e vibração ao vivo', () => openExtra('padtest'));
@@ -1577,11 +1576,10 @@
   }
   function rowsExtra() {
     return [
-      { t: 'Abrir as Novidades 1.40', d: 'Emuladores, lista de desejos, coleções, teste de controle e sobre este PC', v: '', fn: () => openExtra('menu') },
+      { t: 'Abrir as Novidades 1.40', d: 'Lista de desejos, coleções, teste de controle e sobre este PC', v: '', fn: () => openExtra('menu') },
       ...rowsTemaA11y(),
       ...rowsDescansoCards(),
       ...rowsReplayAgenda(),
-      { t: 'Emuladores e ROMs', d: cfg.romPastas.length ? cfg.romPastas.join(' · ') : 'Nenhuma pasta de ROMs ainda', v: 'Abrir', fn: () => openExtra('emuladores') },
       { t: 'Pasta de ROMs', d: 'Adiciona uma pasta pra procurar ROMs', v: '+ Pasta', fn: async () => {
         const r = await feat('pickFolder');
         const path = typeof r === 'string' ? r : r && (r.path || r.folder || r.dir);
@@ -1618,7 +1616,7 @@
           );
         } else if (cat === 'geral') {
           rows.push(
-            { t: 'Novidades 1.40', d: 'Tema, coleções, emuladores, replay, descanso e mais', v: 'Abrir', fn: () => { setCat = 'extra'; renderSettings(); } },
+            { t: 'Novidades 1.40', d: 'Tema, coleções, replay, descanso e mais', v: 'Abrir', fn: () => { setCat = 'extra'; renderSettings(); } },
             ...rowsReplayAgenda()
           );
         } else if (cat === 'sistema') {
