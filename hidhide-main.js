@@ -97,7 +97,9 @@ function init(opts) {
     if (!cli) return { ok: false, out: '', err: 'sem cli' };
     if (!precisaAdmin) {
       const r = await runDireto(args, timeout);
-      if (r.ok || !negado(r)) return r;
+      // 1.40.11: o CLI sem admin falha com stderr vazio ("Command failed"
+      // sem texto de acesso negado): qualquer falha direta tenta a tarefa.
+      if (r.ok) return r;
       precisaAdmin = true;
       log('hidhide: o programa do isolamento exige administrador; usando a permissão do StarkOS');
     }

@@ -242,11 +242,15 @@ module.exports = function consoleMain(ctx) {
       const nasceu = Date.now();
       // saida/erro do vigia vao para arquivo: antes era stdio 'ignore' e o
       // loop de queda nao tinha motivo nenhum (sem vigia.vivo, sem erro).
-      let vigiaOut = 'ignore';
-      try { vigiaOut = fs.openSync(path.join(ud(), 'vigia.saida.txt'), 'a'); } catch (e) {}
+      // 1.40.11: spawn detached com fd compartilhado morria na hora sem
+      // deixar saida; Start-Process oculto e o jeito provado no PC.
+      const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+      const cmd = 'Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ' +
+        q('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ps1 + '" "' + ud() + '" "' + process.execPath + '"');
+      const enc = Buffer.from(cmd, 'utf16le').toString('base64');
       const p = spawn('powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, ud(), process.execPath],
-        { windowsHide: true, detached: true, stdio: ['ignore', vigiaOut, vigiaOut] });
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', enc],
+        { windowsHide: true, stdio: 'ignore' });
       vigiaChild = p;
       vigiaReligadas.push(Date.now());
       // backoff: 30 s, 60 s, 120 s... teto 5 min entre tentativas falhas
@@ -254,6 +258,7 @@ module.exports = function consoleMain(ctx) {
       p.on('error', e => { if (vigiaChild === p) vigiaChild = null; log('vigia não iniciou: ' + e.message); });
       p.on('exit', (code) => {
         if (vigiaChild === p) vigiaChild = null;
+        return; // quem vigia e o processo filho; a conferencia de 30 s decide
         if (modoAtual() !== 'starkos') return; // saída esperada nao e queda
         // saiu rapido mas outro vigia esta ativo (trava ocupada): duplicado,
         // nao queda. Era o loop da 1.40.3: exit 0 a cada conferencia.

@@ -152,7 +152,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.10"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.11"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -368,6 +368,13 @@ const regras = [
   ['1.40.10 vigia: comentario PowerShell com # (nunca // executado como comando)',
     () => /\{ continue \} # botão de emergência/.test(cmain)
       && !/\{ continue \} \/\//.test(cmain)],
+
+  ['1.40.11 hidhide: falha direta sem texto de negado tambem tenta a tarefa de administrador',
+    () => /qualquer falha direta tenta a tarefa/.test(hid) && /if \(r\.ok\) return r;/.test(hid)
+      && !/if \(r\.ok \|\| !negado\(r\)\) return r;/.test(hid)],
+  ['1.40.11 vigia lancado via Start-Process oculto (spawn detached morria sem saida)',
+    () => /Start-Process powershell\.exe -WindowStyle Hidden/.test(cmain)
+      && !/detached: true, stdio: \['ignore', vigiaOut, vigiaOut\]/.test(cmain)],
 
 ];
 let falhas = 0;

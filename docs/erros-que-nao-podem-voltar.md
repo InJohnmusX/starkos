@@ -98,3 +98,7 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
 ## 1.40.10 (fila de administrador e vigia)
 - A tarefa StarkOS-Admin processava pedidos um por um esperando terminar: o ajudante de longa duração ocupava a fila e pedidos do HidHide nunca executavam. O despachante lança cada pedido em processo próprio sem esperar; o admin.ps1 é atualizado automaticamente em instalações existentes.
 - Comentário `//` dentro do PowerShell do vigia era executado como comando e matava o vigia segundos depois. Em script PowerShell, comentário é `#` (o `//` só vale no C# embutido).
+
+## 1.40.11 (HidHide tenta admin e vigia lançado direito)
+- O HidHideCLI sem administrador falha com stderr vazio; o StarkOS só tentava a tarefa se o erro dissesse "acesso negado", então nunca tentava. Qualquer falha direta agora tenta a tarefa de administrador.
+- O vigia lançado com spawn detached + fd compartilhado morria na hora sem saída; lançamento via Start-Process oculto, conferido pelo batimento.
