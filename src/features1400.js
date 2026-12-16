@@ -44,6 +44,7 @@
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const navBtn = (cls, label, fn) => { const b = el('button', cls + ' nav', esc(label)); b.onclick = fn; return b; };
   let cfgLoaded = false; // só salva depois que o cfg salvo foi lido (senão apaga o cfg do perfil)
+  let newsOpen = false; // tela cheia de notícias aberta (rolagem só vertical)
 
   // ---------- padrões no cfg (persistidos com save()) ----------
   function defaults() {
@@ -108,6 +109,24 @@
     if (!$('viewExtra')) {
       const sec = el('section', '', '<div id="extraBody"></div>'); sec.id = 'viewExtra'; sec.hidden = true;
       const main = $('main'); if (main) main.insertBefore(sec, $('hints'));
+    }
+    if (!$('newsView')) {
+      const nv = el('div', '',
+        '<div class="f14newshead"><div class="f14newstitle"><h2>Notícias</h2>' +
+        '<p id="newsSub"></p></div>' +
+        '<button class="pill small nav" id="newsBack">Voltar</button></div>' +
+        '<div id="newsScroll"><div id="newsList"></div></div>' +
+        '<div class="f14newshint">Analógico direito ou ↑ ↓ pra rolar · B pra voltar</div>');
+      nv.id = 'newsView'; nv.hidden = true;
+      nv.setAttribute('role', 'dialog'); nv.setAttribute('aria-label', 'Notícias');
+      document.body.appendChild(nv);
+      $('newsBack').onclick = () => { sndBack(); fecharNoticias(); };
+      // roda do mouse: só vertical, nunca de lado (nem com Shift)
+      $('newsScroll').addEventListener('wheel', e => {
+        e.preventDefault();
+        const passo = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * e.currentTarget.clientHeight : e.deltaY;
+        e.currentTarget.scrollTop += passo;
+      }, { passive: false });
     }
   }
 
@@ -772,6 +791,12 @@
     const origMove = move;
     move = function (dir) {
       try {
+        // notícias em tela cheia: ↑ ↓ rolam a lista; ← → não fazem nada
+        // (nunca rola de lado nem o foco escapa pra home atrás)
+        if (newsOpen && !(typeof modalOpen !== 'undefined' && modalOpen)) {
+          if (dir === 'up' || dir === 'down') rolaNoticias(dir === 'down' ? 1 : -1);
+          return;
+        }
         const f = focused;
         if (f && f.closest && f.closest('#extraCards') && !(typeof modalOpen !== 'undefined' && modalOpen)) {
           const btns = [...document.querySelectorAll('#extraCards .nav')].filter(e => e.offsetParent !== null);
@@ -795,6 +820,14 @@
     const origPress = press;
     press = function (btn) {
       try {
+        // notícias em tela cheia: B volta pra home (modal/ask abertos por cima
+        // continuam fechando primeiro, pelo fluxo normal); LB/RB não trocam
+        // de aba com a tela de notícias aberta.
+        if (newsOpen && !(typeof modalOpen !== 'undefined' && modalOpen) &&
+            (!($('ask')) || $('ask').hidden)) {
+          if (btn === 'b') { sndBack(); fecharNoticias(); return; }
+          if (btn === 'lb' || btn === 'rb') return;
+        }
         if ((btn === 'lb' || btn === 'rb') && replayState.on) {
           const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
           const p = pads[0];
@@ -1113,6 +1146,137 @@
     padTestT = setInterval(tick, 50);
   }
 
+  // ---------- notícias em tela cheia (overlay próprio, rolagem só vertical) ----------
+  let newsPadRaf = null, newsPadLast = 0;
+  const newsDataFmt = v => {
+    if (!v) return '';
+    const d = new Date(v);
+    if (isNaN(d)) return String(v);
+    try {
+      return d.toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return d.toLocaleString(); }
+  };
+  const newsFonteDe = (h, padrao) => {
+    if (h && (h.source || h.fonte)) return h.source || h.fonte;
+    try { return new URL(h.link || h.url).hostname.replace(/^www\./, ''); } catch (e) { return padrao || 'Notícias'; }
+  };
+  // capa desenhada quando a matéria não tem imagem: gradiente + inicial/fonte
+  function newsCapaDesenhada(fonte, titulo) {
+    const cores = [['#1d4ed8', '#0ea5e9'], ['#7c3aed', '#db2777'], ['#0f766e', '#22c55e'],
+      ['#b45309', '#ef4444'], ['#334155', '#64748b'], ['#9d174d', '#f59e0b']];
+    let h = 0; const s = String(fonte || titulo || '');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    const [c1, c2] = cores[h % cores.length];
+    const inicial = (String(fonte || titulo || 'N').trim()[0] || 'N').toUpperCase();
+    return '<div class="f14newscover" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' +
+      '<span class="f14newscoverletra">' + esc(inicial) + '</span>' +
+      '<span class="f14newscoversrc">' + esc(fonte || 'Notícias') + '</span></div>';
+  }
+  function abrirNoticias(headlines, fontePadrao) {
+    ensureDom();
+    const nv = $('newsView'), list = $('newsList'), scroll = $('newsScroll');
+    if (!nv || !list || !scroll || !headlines || !headlines.length) return;
+    $('newsSub').textContent = headlines.length + (headlines.length === 1 ? ' manchete' : ' manchetes') +
+      (fontePadrao ? ' · ' + fontePadrao : '');
+    list.innerHTML = headlines.map(h => {
+      const titulo = typeof h === 'string' ? h : (h.title || h.titulo || h.headline || '');
+      const link = typeof h === 'string' ? '' : (h.link || h.url || '');
+      const fonte = newsFonteDe(h, fontePadrao);
+      const data = typeof h === 'string' ? '' : newsDataFmt(h.date || h.pubDate || h.data);
+      const resumo = typeof h === 'string' ? '' : (h.summary || h.resumo || h.description || h.descricao || '');
+      const img = typeof h === 'string' ? '' : (h.image || h.imageUrl || h.img || h.thumbnail || '');
+      const imgOk = /^https?:\/\//i.test(img);
+      return '<article class="f14newsitem">' +
+        (imgOk ? '<img class="f14newsimg" src="' + esc(img) + '" alt="" loading="lazy" decoding="async" ' +
+          'data-fonte="' + esc(fonte) + '" data-titulo="' + esc(titulo) + '">'
+          : newsCapaDesenhada(fonte, titulo)) +
+        '<div class="f14newsbody">' +
+        '<p class="f14newsmeta">' + esc(fonte) + (data ? ' · ' + esc(data) : '') + '</p>' +
+        '<h3>' + esc(titulo) + '</h3>' +
+        (resumo ? '<p class="f14newsresumo">' + esc(resumo) + '</p>' : '') +
+        (link ? '<p class="f14newslink" title="' + esc(link) + '">' + esc(link) + '</p>' : '') +
+        '</div></article>';
+    }).join('');
+    // imagem que falha ao carregar vira a capa desenhada (nunca buraco quebrado)
+    list.querySelectorAll('img.f14newsimg').forEach(img => {
+      img.onerror = () => {
+        const tmp = el('div', '', newsCapaDesenhada(img.dataset.fonte, img.dataset.titulo));
+        if (img.parentNode) img.parentNode.replaceChild(tmp.firstChild, img);
+      };
+    });
+    nv.hidden = false;
+    newsOpen = true;
+    document.body.classList.add('f14-news-open');
+    scroll.scrollTop = 0;
+    scroll.scrollLeft = 0;
+    setFocus($('newsBack'), true);
+    newsPadStart();
+  }
+  function fecharNoticias() {
+    const nv = $('newsView');
+    if (nv) nv.hidden = true;
+    newsOpen = false;
+    document.body.classList.remove('f14-news-open');
+    newsPadStop();
+    // foco volta pro botão "Ver notícias" da home (ou pro Jogar, se ele sumiu)
+    const b = document.querySelector('#extraCards [data-f14="news"]');
+    setFocus(b && b.offsetParent !== null ? b : $('btnJogar'), true);
+  }
+  function rolaNoticias(sinal) {
+    const scroll = $('newsScroll');
+    if (!scroll) return;
+    const reduz = document.body.classList.contains('a11y-reduzir');
+    scroll.scrollBy({ top: sinal * Math.max(180, scroll.clientHeight * 0.5), left: 0,
+      behavior: reduz ? 'auto' : 'smooth' });
+    scroll.scrollLeft = 0;
+  }
+  // analógico DIREITO rola a lista (só o eixo Y; o X é ignorado de propósito).
+  // Com Cursor ligado, modal/ask aberto ou janela sem foco, não mexe em nada:
+  // o controle continua sendo do Cursor/menu/teclado como sempre foi.
+  function newsPadStart() {
+    newsPadStop();
+    newsPadLast = performance.now();
+    const tick = now => {
+      if (!newsOpen) { newsPadRaf = null; return; }
+      newsPadRaf = requestAnimationFrame(tick);
+      const dt = Math.min(50, now - newsPadLast);
+      newsPadLast = now;
+      try {
+        if (!document.hasFocus()) return;
+        if (typeof cursorMode !== 'undefined' && cursorMode) return;
+        if (typeof modalOpen !== 'undefined' && modalOpen) return;
+        if ($('ask') && !$('ask').hidden) return;
+        const p = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean)[0];
+        if (!p) return;
+        const y = p.axes[3] || 0; // eixo Y do analógico direito
+        const zona = 0.18;
+        if (Math.abs(y) <= zona) return;
+        const scroll = $('newsScroll');
+        if (!scroll) return;
+        const forca = (Math.abs(y) - zona) / (1 - zona);
+        scroll.scrollTop += Math.sign(y) * forca * forca * 1.9 * dt; // até ~1900 px/s
+        scroll.scrollLeft = 0;
+      } catch (e) {}
+    };
+    newsPadRaf = requestAnimationFrame(tick);
+  }
+  function newsPadStop() {
+    if (newsPadRaf) cancelAnimationFrame(newsPadRaf);
+    newsPadRaf = null;
+  }
+  // teclado: PageUp/PageDown/Home/End rolam a lista (setas já vão pelo move())
+  document.addEventListener('keydown', e => {
+    if (!newsOpen) return;
+    if (e.target && e.target.tagName === 'INPUT') return;
+    if (typeof modalOpen !== 'undefined' && modalOpen) return;
+    const scroll = $('newsScroll');
+    if (!scroll) return;
+    if (e.key === 'PageDown') { e.preventDefault(); rolaNoticias(1); }
+    else if (e.key === 'PageUp') { e.preventDefault(); rolaNoticias(-1); }
+    else if (e.key === 'Home') { e.preventDefault(); scroll.scrollTop = 0; }
+    else if (e.key === 'End') { e.preventDefault(); scroll.scrollTop = scroll.scrollHeight; }
+  });
+
   // ---------- 13) card de música + 14) clima/notícias em #extraCards ----------
   let cardsT = null, cardsBusy = false, climaCache = { at: 0, data: null }, newsCache = { at: 0, data: null };
   function scheduleCards() {
@@ -1130,11 +1294,16 @@
         feat('musicNow'),
         cfg.cards.clima && navigator.onLine
           ? (Date.now() - climaCache.at < 1800000 ? climaCache.data
-             : feat('weather', cfg.cards.cidade || '').then(r => { climaCache = { at: Date.now(), data: r }; return r; }))
+             // só guarda sucesso no cache: falha tenta de novo no próximo ciclo
+             : feat('weather', cfg.cards.cidade || '').then(r => {
+                 climaCache = { at: r && r.ok ? Date.now() : 0, data: r }; return r;
+               }))
           : null,
         cfg.cards.noticias && navigator.onLine
           ? (Date.now() - newsCache.at < 1800000 ? newsCache.data
-             : feat('news').then(r => { newsCache = { at: Date.now(), data: r }; return r; }))
+             : feat('news').then(r => {
+                 newsCache = { at: r && r.ok ? Date.now() : 0, data: r }; return r;
+               }))
           : null
       ]);
       if (view !== 'jogos') return;
@@ -1162,27 +1331,53 @@
         ? (clima.tempC != null ? clima.tempC : clima.temp != null ? clima.temp : clima.temperatura) : null;
       if (clima && (climaTemp != null || typeof clima === 'string')) {
         const temp = typeof clima === 'string' ? clima : Math.round(climaTemp) + '°';
-        const cidade = clima.city || clima.cidade || cfg.cards.cidade;
-        const card = el('div', 'f14card');
+        // local detectado: bairro, cidade quando o bairro veio; senão só a cidade
+        const bairro = clima.district || clima.bairro || '';
+        const cidade = clima.city || clima.cidade || cfg.cards.cidade || '';
+        const local = clima.local || clima.place ||
+          (bairro && cidade && bairro !== cidade ? bairro + ', ' + cidade : cidade || bairro);
+        const card = el('div', 'f14card f14clima');
         card.innerHTML = '<div class="f14cardtx"><small>Clima' +
-          (cidade ? ' · ' + esc(cidade) : '') + '</small>' +
-          '<b>' + esc(temp) + '</b><span>' + esc(clima.desc || clima.condicao || clima.descricao || clima.condition || '') + '</span></div>';
+          (local ? ' · ' + esc(local) : '') + '</small>' +
+          '<b>' + esc(temp) + '</b><span>' +
+          esc(clima.desc || clima.condicao || clima.descricao || clima.condition || '') +
+          (clima.approx || clima.locationSource === 'ip' ? ' · local aproximado pelo IP' : '') +
+          '</span></div>';
+        box.appendChild(card);
+      } else if (cfg.cards.clima) {
+        // ligado mas sem dado real: diz isso em vez de sumir/inventar temperatura
+        const card = el('div', 'f14card f14clima');
+        card.innerHTML = '<div class="f14cardtx"><small>Clima</small><b>Sem dados agora</b>' +
+          '<span>' + (navigator.onLine
+            ? 'Não deu pra buscar o clima (confira a cidade nos Ajustes)'
+            : 'Sem internet pra buscar o clima') + '</span></div>';
         box.appendChild(card);
       }
       const headlines = asList(news, ['items', 'list', 'noticias', 'headlines']);
       if (headlines && headlines.length) {
         const card = el('div', 'f14card f14news');
         const titulo = h => typeof h === 'string' ? h : (h.title || h.titulo || h.headline || '');
-        card.innerHTML = '<div class="f14cardtx"><small>Notícias</small>' +
+        card.innerHTML = '<div class="f14cardtx"><small>Notícias' +
+          (news && news.source ? ' · ' + esc(news.source) : '') + '</small>' +
           headlines.slice(0, 2).map(h => '<span class="f14headline">' + esc(titulo(h)) + '</span>').join('') + '</div>';
-        const b = navBtn('f14ctrl', 'Ver notícias', () => {
-          modal('Notícias', headlines.slice(0, 8).map(h => '• ' + titulo(h)).join('\n'), [{ label: 'OK' }]);
-        });
+        const b = navBtn('f14ctrl', 'Ver notícias', () => abrirNoticias(headlines, news && news.source));
         b.dataset.f14 = 'news';
+        card.appendChild(b);
+        box.appendChild(card);
+      } else if (cfg.cards.noticias) {
+        const card = el('div', 'f14card f14news');
+        card.innerHTML = '<div class="f14cardtx"><small>Notícias</small>' +
+          '<span class="f14headline">' + (navigator.onLine
+            ? 'Sem manchetes agora' : 'Sem internet pra buscar notícias') + '</span></div>';
+        const b = navBtn('f14ctrl', 'Tentar de novo', () => { newsCache.at = 0; renderCards(); });
+        b.dataset.f14 = 'news-retry';
         card.appendChild(b);
         box.appendChild(card);
       }
       box.hidden = !box.children.length;
+      // com cards extras, a home reserva espaço e compacta (nada sobre as
+      // estatísticas): a classe liga as regras em features1400.css
+      document.body.classList.toggle('f14-extra-cards', !!box.children.length);
       if (focoKey) { const f = box.querySelector('[data-f14="' + focoKey + '"]'); if (f) setFocus(f, true); }
     } catch (e) {}
     cardsBusy = false;
@@ -1498,7 +1693,7 @@
       { t: 'Card de clima na tela inicial', d: 'Mostra a temperatura junto dos cards (precisa de internet)', v: simNao(cfg.cards.clima), fn: () => {
         cfg.cards.clima = !cfg.cards.clima; salvar(); climaCache.at = 0; scheduleCards(); renderSetPanel(true);
       } },
-      { t: 'Cidade do clima', d: 'Deixe vazio pra tentar descobrir sozinho', v: cfg.cards.cidade || 'Automática', fn: async () => {
+      { t: 'Cidade do clima', d: 'Vazio = descobre pelo IP (bairro/cidade aproximados); preenchido = usa essa cidade', v: cfg.cards.cidade || 'Automática', fn: async () => {
         const c = await askText('Cidade do clima', cfg.cards.cidade || '');
         if (c != null) { cfg.cards.cidade = c; salvar(); climaCache.at = 0; scheduleCards(); renderSetPanel(true); }
       } },

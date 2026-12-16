@@ -197,28 +197,50 @@ public static class StarkHelper {
     foreach (var p in kill) { try { var pr = Process.GetProcessById((int)p); pr.Kill(); } catch {} }
     return kill.Count;
   }
+  // Console e programas da AMD NUNCA viram "jogo": a janela azul do
+  // PowerShell da tarefa de administrador era adotada e maximizada, e o
+  // overlay da AMD idem. ConsoleWindowClass pega qualquer console.
+  static readonly string[] NEVER_GAME = { "powershell", "pwsh", "cmd", "conhost", "starkosajudante", "amdow", "amdrssrcext", "amdrssserv", "amdrsserv", "radeonsoftware", "cncmd", "atieclxx" };
+  static bool NeverGame(uint pid, string cls) {
+    if (cls == "ConsoleWindowClass") return true;
+    string pn = PName(pid);
+    foreach (var x in NEVER_GAME) if (pn == x) return true;
+    return false;
+  }
   // avisos de programas (AMD, NVIDIA, Discord...) que aparecem por cima do StarkOS: escondidos e mostrados como aviso do StarkOS
-  static HashSet<long> popSeen = new HashSet<long>();
-  static readonly string[] POPUP_PROCS = { "radeonsoftware", "amdow", "amdrsserv", "amdrssrcext", "cncmd", "atieclxx", "amdsoftwareinstaller", "nvidia share", "nvsphelper64", "nvcontainer", "nvidia overlay", "discord", "onedrive", "widgets", "lghub", "icue", "razer synapse 3", "armourycrate", "afterburner", "rtss" };
+  static HashSet<long> popSeen = new HashSet<long>(); // só pro aviso/log sair 1x por janela; esconder, esconde toda vez que voltar
+  static readonly string[] POPUP_PROCS = { "radeonsoftware", "amdow", "amdrsserv", "amdrssserv", "amdrssrcext", "cncmd", "atieclxx", "amdsoftwareinstaller", "nvidia share", "nvsphelper64", "nvcontainer", "nvidia overlay", "discord", "onedrive", "widgets", "lghub", "icue", "razer synapse 3", "armourycrate", "afterburner", "rtss" };
+  // overlay da AMD pode vir grande (tela quase toda) e sem "sempre na frente":
+  // pra esses, sem exigir topmost nem teto de largura. Os outros conhecidos
+  // (Discord etc.) mantêm os gates, senão a janela principal deles sumia.
+  static readonly string[] POPUP_AMD = { "radeonsoftware", "amdow", "amdrsserv", "amdrssserv", "amdrssrcext", "cncmd", "atieclxx" };
   static void CatchPopups(uint keepPid) {
     EnumWindows((h, l) => {
       try {
         if (!IsWindowVisible(h)) return true;
-        long key = h.ToInt64(); if (popSeen.Contains(key)) return true;
         uint p; GetWindowThreadProcessId(h, out p); if (p == keepPid) return true;
-        int ex = GetWindowLong(h, -20); if ((ex & 0x8) == 0) return true; // só janelas "sempre na frente"
+        string pn = PName(p).ToLower();
+        bool known = false; foreach (var x in POPUP_PROCS) if (pn == x) { known = true; break; }
+        bool amd = false; foreach (var x in POPUP_AMD) if (pn == x) { amd = true; break; }
         RECT r; GetWindowRect(h, out r); int w = r.r - r.l, hh = r.b - r.t;
-        if (w < 60 || hh < 30 || w > GetSystemMetrics(0) * 6 / 10) return true; // aviso pequeno, não tela cheia
-        string pn = PName(p).ToLower(); bool known = false; foreach (var x in POPUP_PROCS) if (pn == x) { known = true; break; }
+        if (w < 60 || hh < 30) return true; // janelinha ajudante invisível na prática: não mexe
+        if (!amd) {
+          int ex = GetWindowLong(h, -20); if ((ex & 0x8) == 0) return true; // só janelas "sempre na frente"
+          if (w > GetSystemMetrics(0) * 6 / 10) return true; // aviso pequeno, não tela cheia
+        }
         // fora da lista: qualquer janelinha "sempre na frente" por cima do StarkOS também sai, menos as do Windows e as que pedem resposta
         if (!known) {
-          if (pn == "" || pn == "starkos" || pn == "explorer" || pn == "shellexperiencehost" || pn == "startmenuexperiencehost" || pn == "searchapp" || pn == "searchui" || pn == "textinputhost" || pn == "lockapp" || pn == "consent" || pn == "osk" || pn == "dwm" || pn == "csrss" || pn == "powershell" || pn == "starkosajudante" || pn.StartsWith("steam") || pn == "msedge") return true;
-          string c0 = Cls(h); if (c0 == "#32770") return true; // caixa de pergunta (OK / Sim / Não)
+          if (pn == "" || pn == "starkos" || pn == "explorer" || pn == "shellexperiencehost" || pn == "startmenuexperiencehost" || pn == "searchapp" || pn == "searchui" || pn == "textinputhost" || pn == "lockapp" || pn == "consent" || pn == "osk" || pn == "dwm" || pn == "csrss" || pn == "powershell" || pn == "pwsh" || pn == "cmd" || pn == "conhost" || pn == "starkosajudante" || pn.StartsWith("steam") || pn == "msedge") return true;
+          string c0 = Cls(h); if (c0 == "#32770" || c0 == "ConsoleWindowClass") return true; // caixa de pergunta (OK / Sim / Não) / console
           if (FindWindowEx(h, IntPtr.Zero, "Button", null) != IntPtr.Zero) return true;
         }
-        popSeen.Add(key); if (popSeen.Count > 500) popSeen.Clear();
-        ShowWindowAsync(h, 0);
-        string t = Title(h); Out("POPUP|" + pn + "|" + t.Replace("|", "-") + "|" + Cls(h) + "|" + w + "x" + hh + "|" + (known ? "1" : "0"));
+        ShowWindowAsync(h, 0); // voltou a aparecer? esconde de novo (popSeen não é permanente)
+        long key = h.ToInt64();
+        if (!popSeen.Contains(key)) {
+          if (popSeen.Count > 500) popSeen.Clear();
+          popSeen.Add(key);
+          string t = Title(h); Out("POPUP|" + pn + "|" + t.Replace("|", "-") + "|" + Cls(h) + "|" + w + "x" + hh + "|" + (known ? "1" : "0"));
+        }
       } catch {}
       return true;
     }, IntPtr.Zero);
@@ -305,6 +327,7 @@ public static class StarkHelper {
   static Dictionary<uint, bool> acCache = new Dictionary<uint, bool>();
   static bool IsAC(uint pid) { bool v; if (pid == 0) return false; if (acCache.TryGetValue(pid, out v)) return v; v = HasAntiCheat(pid); acCache[pid] = v; return v; }
   static bool IsGameProc(uint pid, string cls) {
+    if (NeverGame(pid, cls)) return false;
     if (IsWorkApp(pid)) { gameCache[pid] = false; return false; }
     bool g;
     if (gameCache.TryGetValue(pid, out g)) return g;
@@ -397,6 +420,7 @@ public static class StarkHelper {
   }
   static HashSet<IntPtr> fullAsked = new HashSet<IntPtr>();
   static void MakeFull(IntPtr h, bool game) {
+    { uint np; GetWindowThreadProcessId(h, out np); if (NeverGame(np, Cls(h))) return; } // console/AMD nunca maximiza como jogo
     if (IsHungAppWindow(h)) return; // janela travada: não mexe (senão o StarkOS esperaria junto)
     const int CAP = 0x00C00000, FRAME = 0x00040000, MAXB = 0x10000, MINB = 0x20000, SYS = 0x80000;
     { uint mp; GetWindowThreadProcessId(h, out mp);
@@ -628,8 +652,10 @@ public static class StarkHelper {
           if (!overlayMode || DateTime.UtcNow.Ticks - freezeSince > 30000000) freezeWant = 0; // o menu não veio pra frente em 3 s: não pausa
           else { uint fgp; GetWindowThreadProcessId(GetForegroundWindow(), out fgp); if (fgp == (uint)pid) { Freeze(freezeWant); freezeWant = 0; } }
         }
-        // a cada ~0,5 s, com a tela do StarkOS na frente: some com janelinhas de outros programas por cima dela
-        if (stark && tick % 16 == 0) { uint fgp2; GetWindowThreadProcessId(GetForegroundWindow(), out fgp2); if (fgp2 == (uint)pid) CatchPopups((uint)pid); }
+        // a cada ~0,5 s no modo StarkOS (sem exigir a tela inicial na frente:
+        // overlay da AMD aparece por cima do jogo/menu também): some com os
+        // avisos de outros programas e mostra como aviso do StarkOS
+        if (stark && tick % 16 == 0) CatchPopups((uint)pid);
         if (tick % 66 == 0 && stark) {
           RECT wa = new RECT(); SPIRect(0x30, 0, ref wa, 0);
           if (wa.b < GetSystemMetrics(1) || wa.t > 0 || wa.l > 0) FullWorkArea(true);
@@ -838,7 +864,13 @@ public static class StarkHelper {
         if (stark) {
           if (tick % 8 == 0) {
             IntPtr fg = GetForegroundWindow(); uint fp = 0; if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fp);
+            bool wasMine = mine; // a tela inicial estava na frente antes desta janela aparecer?
             mine = fp == (uint)pid;
+            if (!mine && fg != IntPtr.Zero && NeverGame(fp, Cls(fg))) {
+              // console/AMD na frente nunca vira jogo: se a tela inicial estava
+              // na frente, ela volta pra frente (o flash não rouba a tela)
+              if (wasMine && !overlayMode && !kbdMode) Front(me);
+            }
             // o menu do botão do meio (ou a tela inicial que acabou de ser pedida) TEM que ficar na frente:
             // se o jogo continuar na frente, o controle mexe nele por trás. Puxa de volta; se o jogo
             // não deixar de jeito nenhum (tela cheia exclusiva/anti-cheat, ex.: Marvel Rivals), em vez
@@ -878,7 +910,7 @@ public static class StarkHelper {
                   else { Front(me); Out("FRONT"); }
                 }
               }
-              else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && PName(fp) != "consent" && IsWindowVisible(fg)) { // consent = tela de permissão: nunca vira "jogo", nunca tela cheia
+              else if (c != "Windows.UI.Core.CoreWindow" && c != "MultitaskingViewFrame" && c != "ForegroundStaging" && c != "TaskSwitcherWnd" && c != "#32770" && c != "OSKMainClass" && PName(fp) != "consent" && !NeverGame(fp, c) && IsWindowVisible(fg)) { // consent = tela de permissão e console/AMD: nunca viram "jogo", nunca tela cheia
                 if (closedName != null && DateTime.UtcNow < closeUntil && fp != 0 && string.Equals(PName(fp), closedName, StringComparison.OrdinalIgnoreCase)) {
                   // o jogo que acabou de ser fechado tentou abrir de novo (a Steam fez isso): fecha de novo
                   KillTree(fp); Thread.Sleep(15); tick++; continue;
@@ -1119,7 +1151,7 @@ function qrProcInfo(pids) {
   const ids = [...new Set((pids || []).map(Number).filter(x => x > 0))];
   if (!ids.length) return Promise.resolve({});
   const cmd = 'foreach ($id in @(' + ids.join(',') + ')) { try { $p = Get-Process -Id $id -ErrorAction Stop; $c = \'\'; try { $c = $p.Path } catch {}; "$id|$($p.ProcessName)|$c" } catch {} }';
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true, timeout: 8000 }, (e, so) => {
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], { windowsHide: true, timeout: 8000 }, (e, so) => {
     const out = {};
     for (const l of String(so || '').split(/\r?\n/)) { const m = l.match(/^(\d+)\|([^|]*)\|(.*)$/); if (m) out[m[1]] = { name: m[2], path: m[3].trim() }; }
     r(out);
@@ -2164,7 +2196,7 @@ try {
 } catch { 'null' }
 `;
 function musicInfo() {
-  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from('[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + MUSIC_PS, 'utf16le').toString('base64')], { windowsHide: true, timeout: 12000, maxBuffer: 20e6 }, (e, so) => {
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from('[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + MUSIC_PS, 'utf16le').toString('base64')], { windowsHide: true, timeout: 12000, maxBuffer: 20e6 }, (e, so) => {
     try { const m = JSON.parse(String(so || '').trim() || 'null'); res(m && m.title ? m : null); } catch (er) { res(null); }
   }));
 }
@@ -2181,7 +2213,7 @@ function musicClose() {
   let cmd;
   if (/\.exe$/i.test(app0)) cmd = `Stop-Process -Name ${q(path.basename(app0, path.extname(app0)))} -Force -ErrorAction SilentlyContinue`;
   else { const fam = app0.split('!')[0].split('_')[0]; if (!fam) return; cmd = `Get-Process | Where-Object { $_.Path -and $_.Path -like ${q('*WindowsApps*' + fam + '*')} } | Stop-Process -Force -ErrorAction SilentlyContinue`; }
-  execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 20000 }, () => {});
+  execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 20000 }, () => {});
   notice('Música fechada', (m.title || '') + (m.artist ? ' · ' + m.artist : ''));
 }
 // um app abriu a área de trabalho do Windows sem o jogador pedir (ex.: Spotify): o ajudante esconde a barra
@@ -2430,7 +2462,7 @@ async function storeStartApps() {
   const v = await storeStartAppsRaw(); storeCache = { t: Date.now(), v }; return v;
 }
 function storeStartAppsRaw() {
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $loc = @{}; Get-AppxPackage | ForEach-Object { $loc[$_.PackageFamilyName] = [string]$_.InstallLocation }; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; AppID = $_.AppID; Loc = $loc[($_.AppID -split "!")[0]] } } | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $loc = @{}; Get-AppxPackage | ForEach-Object { $loc[$_.PackageFamilyName] = [string]$_.InstallLocation }; Get-StartApps | Where-Object { $_.AppID -like "*!*" } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; AppID = $_.AppID; Loc = $loc[($_.AppID -split "!")[0]] } } | ConvertTo-Json -Compress'], { windowsHide: true, timeout: 30000, maxBuffer: 5e6 }, (e, so) => {
     try {
       let j = JSON.parse(String(so || '').trim() || '[]'); if (!Array.isArray(j)) j = [j];
       // só esconde as peças do próprio Windows (calculadora, fotos, configurações...); o resto aparece
@@ -2731,7 +2763,7 @@ setInterval(async () => {
   if (!win || quitting || windowsMode) return;
   if (helperGame && !win.isFocused()) return; // jogando: nao gasta CPU com isso, confere quando voltar pra tela inicial
   // conferência leve (só a lista de nomes): a procura completa só roda se mudou alguma coisa
-  const sig = await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', 'Get-StartApps | ForEach-Object { $_.AppID }'], { windowsHide: true, timeout: 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || '').split(/\r?\n/).filter(x => x.includes('!')).sort().join('|'))));
+  const sig = await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', 'Get-StartApps | ForEach-Object { $_.AppID }'], { windowsHide: true, timeout: 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || '').split(/\r?\n/).filter(x => x.includes('!')).sort().join('|'))));
   if (storeSig !== null && sig && sig !== storeSig) { storeCache = null; libChanged(); }
   if (sig) storeSig = sig;
 }, 45000);
@@ -2797,7 +2829,7 @@ function clearGhosts(o) {
     dir = `$d = ${q(d)}`;
   }
   const cmd = `${dir}; $ps = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($d, 'OrdinalIgnoreCase') }); if ($ps.Count -gt 0 -and -not ($ps | Where-Object { $_.MainWindowHandle -ne 0 })) { $ps | Stop-Process -Force -ErrorAction SilentlyContinue; 'FECHOU ' + $ps.Count }`;
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true, timeout: 15000 }, (e, so) => {
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], { windowsHide: true, timeout: 15000 }, (e, so) => {
     if (/FECHOU/.test(String(so))) log('fechei partes escondidas que ficaram rodando: ' + String(so).trim());
     r();
   }));
@@ -2806,7 +2838,7 @@ function clearGhosts(o) {
 function activateStoreApp(aumid) {
   const cs = "$t=@'\nusing System; using System.Runtime.InteropServices;\n[ComImport, Guid(\"2e941141-7f97-4756-ba1d-9decde894a3d\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IStarkAAM { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int opts, out uint pid); }\n[ComImport, Guid(\"45BA127D-10A8-46EA-8AB7-56EA9078943C\")] public class StarkAAM {}\npublic static class StarkAct { public static string Go(string id) { uint p; int hr = ((IStarkAAM)new StarkAAM()).ActivateApplication(id, null, 0, out p); return hr == 0 ? \"OK \" + p : \"ERR \" + hr; } }\n'@; Add-Type -TypeDefinition $t; [StarkAct]::Go([Console]::In.ReadToEnd().Trim())";
   return new Promise(r => {
-    const c = execFile('powershell.exe', ['-NoProfile', '-Command', cs], { windowsHide: true, timeout: 30000 }, (e, so) => {
+    const c = execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cs], { windowsHide: true, timeout: 30000 }, (e, so) => {
       const ok = /^OK/m.test(String(so || ''));
       const pid = +((String(so || '').match(/^OK (\d+)/m) || [])[1] || 0);
       if (pid) for (const t of [800, 2000, 4000, 7000, 11000]) setTimeout(() => { if (!(win && win.isFocused()) && !(overlay && overlay.isVisible())) return; sendCmd('frontpid|' + pid); }, t);
@@ -2915,7 +2947,7 @@ ipcMain.handle('launch', async (e, item) => {
 
 ipcMain.handle('power', (e, what) => {
   if (consoleApi) consoleApi.markIntentional(what); // vigia não reabre em saída intencional
-  if (what === 'desligar' || what === 'reiniciar') { if (hidApi) hidApi.cloakOffNow(what); sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
+  if (what === 'desligar' || what === 'reiniciar') { if (hidApi) hidApi.cloakOffNow(what); sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0', { windowsHide: true }), 400); }
   else if (what === 'reiniciar-starkos') {
     if (hidApi) hidApi.cloakOffNow('reiniciar o StarkOS');
     if (consoleApi) consoleApi.markIntentional('reiniciar-starkos');
@@ -2997,46 +3029,128 @@ function Run-Job($f) {
     $tOut = $p.StandardOutput.ReadToEndAsync(); $tErr = $p.StandardError.ReadToEndAsync()
     $p.WaitForExit()
     Set-Content -Path $out -Value $tOut.Result -Encoding UTF8
-    Set-Content -Path ($out + '.err') -Value $tErr.Result -Encoding UTF8
+    Set-Content -Path (Join-Path $dir ($j.id + '.err')) -Value $tErr.Result -Encoding UTF8
     Set-Content -Path (Join-Path $dir ($j.id + '.done')) -Value $p.ExitCode
   } catch { Set-Content -Path (Join-Path $dir ($j.id + '.done')) -Value 1 }
 }
 if ($args[1]) { Run-Job $args[1]; exit 0 }
 foreach ($f in Get-ChildItem -Path $dir -Filter 'job-*.json' -ErrorAction SilentlyContinue) {
-  Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',('"' + $PSCommandPath + '"'),('"' + $dir + '"'),('"' + $f.FullName + '"')) -WindowStyle Hidden
+  # CreateNoWindow de verdade: Start-Process -WindowStyle Hidden ainda
+  # piscava o console azul na tela
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'powershell.exe'
+  $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $PSCommandPath + '" "' + $dir + '" "' + $f.FullName + '"'
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  [System.Diagnostics.Process]::Start($psi) | Out-Null
 }
 `;
+const adminVbsPath = () => path.join(adminDir(), 'admin.vbs');
+const wscriptExe = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+const powershellExe = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+// A ação da tarefa NÃO pode ser powershell.exe direto: mesmo com
+// -WindowStyle Hidden, o Agendador cria o console e ele pisca azul na tela
+// (e o ajudante ainda adotava a janela como jogo). Quem chama é o
+// wscript.exe (sem console), que roda o PowerShell com janela 0 (oculta,
+// sem criar console visível) e devolve o código de saída dele.
+function adminVbsText(ps1) {
+  const dq = x => '""' + String(x).replace(/"/g, '') + '""'; // dentro de string VBScript, aspas dobram; caminho do Windows não tem aspas
+  const cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + dq(ps1) + ' ' + dq(adminDir());
+  return [
+    "' StarkOS: chama o despachante de administrador sem piscar janela de console",
+    'Option Explicit',
+    'Dim sh, cmd, rc',
+    'Set sh = CreateObject("WScript.Shell")',
+    'cmd = "' + cmd + '"',
+    'rc = sh.Run(cmd, 0, True)',
+    'WScript.Quit rc',
+    ''
+  ].join('\r\n');
+}
 function ensureAdminScript() {
-  // atualiza o admin.ps1 em instalacoes existentes sem desligar/religar a opcao
+  // atualiza o admin.ps1/admin.vbs em instalacoes existentes sem desligar/religar a opcao
   try {
     fs.mkdirSync(adminDir(), { recursive: true });
     const ps1 = path.join(adminDir(), 'admin.ps1');
     const want = '\ufeff' + ADMIN_PS;
     let cur = null; try { cur = fs.readFileSync(ps1, 'utf8'); } catch (e) {}
     if (cur !== want) fs.writeFileSync(ps1, want, 'utf8');
+    const vbs = adminVbsPath(), wantVbs = adminVbsText(ps1);
+    let curVbs = null; try { curVbs = fs.readFileSync(vbs, 'utf8'); } catch (e) {}
+    if (curVbs !== wantVbs) fs.writeFileSync(vbs, wantVbs, 'utf8');
     return ps1;
   } catch (e) { return path.join(adminDir(), 'admin.ps1'); }
+}
+// script que (re)registra a tarefa já com a ação wscript; usado no ligar a
+// opção (com UAC) e na migração automática (pelo job elevado da tarefa atual)
+function adminRegisterPs() {
+  ensureAdminScript();
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  return `$a = New-ScheduledTaskAction -Execute ${q(wscriptExe())} -Argument ${q('//B //Nologo "' + adminVbsPath() + '"')}; $p = New-ScheduledTaskPrincipal -UserId ${q(os.userInfo().username)} -LogonType Interactive -RunLevel Highest; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Hours 6); Register-ScheduledTask -TaskName '${ADMIN_TASK}' -Action $a -Principal $p -Settings $s -Force`;
+}
+function adminTaskAction() {
+  // { exists, command }: command = executável da ação atual (null se o XML
+  // não deu pra ler sem elevação; exists vem da consulta simples)
+  return new Promise(res => {
+    execFile('schtasks.exe', ['/query', '/tn', ADMIN_TASK, '/xml'], { windowsHide: true, timeout: 8000, input: '' }, async (e, so) => {
+      const m = String(so || '').match(/<Command>([^<]+)<\/Command>/i);
+      if (!e && m) return res({ exists: true, command: m[1].trim() });
+      res({ exists: await adminReady(), command: null });
+    });
+  });
+}
+let adminMigracao = null;
+// Migração automática, sem religar a opção e sem criar tarefa que não existe:
+// tarefa antiga (ação powershell direto) vira ação wscript. Primeiro tenta
+// schtasks /change sem elevação; se o Windows recusar (tarefa com RunLevel
+// Highest), usa um job elevado da própria tarefa atual — um último flash —
+// que re-registra a tarefa. Os outros pedidos de administrador esperam a
+// migração (adminRun), então o flash não se repete a cada job.
+function migrarTarefaAdmin() {
+  if (adminMigracao) return adminMigracao;
+  adminMigracao = (async () => {
+    if (process.platform !== 'win32') return;
+    ensureAdminScript();
+    const marker = path.join(adminDir(), 'tarefa-wscript.ok');
+    const { exists, command } = await adminTaskAction();
+    if (!exists) { try { fs.unlinkSync(marker); } catch (e) {} return; } // opção desligada: não cria nada
+    if (command && /wscript(\.exe)?"?$/i.test(command)) { try { fs.writeFileSync(marker, '1'); } catch (e) {} return; }
+    if (!command && fs.existsSync(marker)) return; // XML ilegível, mas a migração já foi confirmada antes
+    log('admin: migrando a tarefa ' + ADMIN_TASK + ' pra wscript (acabar com a janela azul do PowerShell)');
+    const tr = '"' + wscriptExe() + '" //B //Nologo "' + adminVbsPath() + '"';
+    const mudou = await new Promise(r => execFile('schtasks.exe', ['/change', '/tn', ADMIN_TASK, '/tr', tr], { windowsHide: true, timeout: 8000, input: '' }, e => r(!e)));
+    if (mudou) {
+      const v = await adminTaskAction();
+      if (!v.command || /wscript/i.test(v.command)) { try { fs.writeFileSync(marker, '1'); } catch (e) {} log('admin: tarefa migrada pra wscript (schtasks /change, sem elevação)'); return; }
+    }
+    const enc = Buffer.from(adminRegisterPs(), 'utf16le').toString('base64');
+    const r = await adminRunWait(powershellExe(), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + enc, 30000, { direto: true }).catch(() => null);
+    if (r && r.ok) { try { fs.writeFileSync(marker, '1'); } catch (e) {} log('admin: tarefa migrada pra wscript (job elevado da tarefa antiga)'); }
+    else log('admin: não consegui migrar a tarefa pra wscript agora: ' + ((r && r.err) || 'sem resposta'));
+  })().catch(e => { try { log('admin: migração da tarefa falhou: ' + e.message); } catch (er) {} });
+  return adminMigracao;
 }
 function adminReady() { return new Promise(r => exec(`schtasks /query /tn ${ADMIN_TASK}`, { windowsHide: true }, e => r(!e))); }
 ipcMain.handle('admin:ready', () => adminReady());
 ipcMain.handle('admin:setup', async () => {
-  const ps1 = ensureAdminScript();
-  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
-  const reg = `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${q(`-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}" "${adminDir()}"`)}; $p = New-ScheduledTaskPrincipal -UserId ${q(os.userInfo().username)} -LogonType Interactive -RunLevel Highest; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Hours 6); Register-ScheduledTask -TaskName '${ADMIN_TASK}' -Action $a -Principal $p -Settings $s -Force`;
-  const enc = Buffer.from(reg, 'utf16le').toString('base64');
-  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','${enc}'`], { windowsHide: true }, () => r()));
+  const enc = Buffer.from(adminRegisterPs(), 'utf16le').toString('base64');
+  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-WindowStyle','Hidden','-EncodedCommand','${enc}'`], { windowsHide: true }, () => r()));
   bringToFront();
   const pronto = await adminReady();
+  if (pronto) { try { fs.writeFileSync(path.join(adminDir(), 'tarefa-wscript.ok'), '1'); } catch (e) {} }
   if (pronto) { sendCmd('uacnormal'); if (hidApi) hidApi.ensure(); } // permissão dada: isolamento e tela de permissão clicável tentam de novo na hora
   return pronto;
 });
 ipcMain.handle('admin:remove', async () => {
-  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', `Start-Process schtasks -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/delete','/tn','${ADMIN_TASK}','/f'`], { windowsHide: true }, () => r()));
+  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Start-Process schtasks -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/delete','/tn','${ADMIN_TASK}','/f'`], { windowsHide: true }, () => r()));
+  try { fs.unlinkSync(path.join(adminDir(), 'tarefa-wscript.ok')); } catch (e) {}
   bringToFront();
   return adminReady();
 });
 let jobN = 0;
-async function adminRun(exe, args) {
+async function adminRun(exe, args, opts) {
+  // espera a migração da tarefa (se estiver rolando) pra não piscar a janela
+  // azul a cada job; o job da própria migração passa direto (opts.direto)
+  if (adminMigracao && !(opts && opts.direto)) await Promise.race([adminMigracao, new Promise(r => setTimeout(r, 25000))]);
   if (!(await adminReady())) return null;
   ensureAdminScript();
   const id = 'j' + Date.now() + '-' + (jobN++);
@@ -3047,15 +3161,15 @@ async function adminRun(exe, args) {
 // roda como administrador e ESPERA o resultado (saída + código), pra quem
 // precisa da resposta: isolamento do controle (HidHideCLI exige admin) e a
 // tela de permissão clicável. Sem a tarefa ligada, devolve null.
-async function adminRunWait(exe, args, timeout) {
-  const id = await adminRun(exe, args);
+async function adminRunWait(exe, args, timeout, opts) {
+  const id = await adminRun(exe, args, opts);
   if (!id) return null;
   const limite = Date.now() + (timeout || 15000);
   while (Date.now() < limite) {
     const done = adminFile(id, '.done');
     if (done != null) {
-      const out = adminFile(id, '.log') || '', err = adminFile(id, '.err') || '';
-      for (const ext of ['.done', '.log', '.err', '.pid']) { try { fs.unlinkSync(path.join(adminDir(), id + ext)); } catch (e) {} }
+      const out = adminFile(id, '.log') || '', err = adminFile(id, '.err') || adminFile(id, '.log.err') || ''; // .log.err = nome antigo, de despachante velho
+      for (const ext of ['.done', '.log', '.err', '.log.err', '.pid']) { try { fs.unlinkSync(path.join(adminDir(), id + ext)); } catch (e) {} }
       return { ok: String(done).trim() === '0', out, err: err || (String(done).trim() === '0' ? '' : 'código ' + String(done).trim()) };
     }
     await new Promise(r => setTimeout(r, 120));
@@ -3139,14 +3253,14 @@ function cleanPs1() {
 }
 const PS_EXE = () => path.join(process.env.SystemRoot || 'C:' + String.fromCharCode(92) + 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 ipcMain.handle('clean:scan', () => new Promise(r => {
-  execFile(PS_EXE(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cleanPs1(), 'scan', 'x', '0'], { windowsHide: true, timeout: 240000, maxBuffer: 5e6 }, (e, so, se) => {
+  execFile(PS_EXE(), ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', cleanPs1(), 'scan', 'x', '0'], { windowsHide: true, timeout: 240000, maxBuffer: 5e6 }, (e, so, se) => {
     try { const t = String(so || ''); r(JSON.parse(t.slice(t.indexOf('{')))); } catch (er) { log('limpeza: não deu pra procurar: ' + String(e && e.message || '').slice(0, 200) + ' ' + String(se || '').slice(0, 300)); r(null); }
   });
 }));
 ipcMain.handle('clean:run', async (e, recycle) => {
   const ps1 = cleanPs1();
   const freedOf = t => +((String(t || '').match(/FREED (\d+)/) || [])[1] || 0);
-  const local = new Promise(r => execFile(PS_EXE(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, 'clean', 'user', recycle ? '1' : '0'], { windowsHide: true, timeout: 600000 }, (er, so) => r(freedOf(so))));
+  const local = new Promise(r => execFile(PS_EXE(), ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', ps1, 'clean', 'user', recycle ? '1' : '0'], { windowsHide: true, timeout: 600000 }, (er, so) => r(freedOf(so))));
   let admin = 0, hasAdmin = await adminReady();
   if (hasAdmin) {
     const id = await adminRun(PS_EXE(), `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}" clean admin 0`);
@@ -3237,7 +3351,7 @@ function loginName() {
 ipcMain.handle('autologon:who', () => loginName());
 function protect(pw) {
   return new Promise(r => {
-    const c = execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b, $null, 'CurrentUser'))"], { windowsHide: true, timeout: 30000 }, (e, so) => r(e ? null : String(so).trim()));
+    const c = execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', "Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b, $null, 'CurrentUser'))"], { windowsHide: true, timeout: 30000 }, (e, so) => r(e ? null : String(so).trim()));
     c.stdin.end(Buffer.from(String(pw), 'utf8').toString('base64'));
   });
 }
@@ -3245,7 +3359,7 @@ function protect(pw) {
 function checkLogin(users, pw) {
   return new Promise(r => {
     const ps = "$t=@'\nusing System; using System.Runtime.InteropServices;\npublic class StarkLogon { [DllImport(\"advapi32.dll\", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool LogonUser(string u, string d, string p, int t, int pr, out IntPtr h); [DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h); }\n'@; Add-Type -TypeDefinition $t; $in=[Console]::In.ReadToEnd().Trim().Split(' '); $pw=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($in[0])); for($i=1;$i -lt $in.Length;$i++){ $u=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($in[$i])); $p=$u.Split('|'); $h=[IntPtr]::Zero; $d=$null; if($p[1]){$d=$p[1]}; if([StarkLogon]::LogonUser($p[0],$d,$pw,2,0,[ref]$h)){ [StarkLogon]::CloseHandle($h) | Out-Null; Write-Output ('OK '+($i-1)); exit 0 } }; Write-Output 'NO'";
-    const c = execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 40000 }, (e, so) => { const m = String(so || '').match(/OK (\d+)/); r(m ? +m[1] : -1); });
+    const c = execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: true, timeout: 40000 }, (e, so) => { const m = String(so || '').match(/OK (\d+)/); r(m ? +m[1] : -1); });
     const b = x => Buffer.from(String(x), 'utf8').toString('base64');
     c.stdin.end([b(pw), ...users.map(u => b(u.user + '|' + (u.domain || '')))].join(' '));
   });
@@ -3299,7 +3413,7 @@ ipcMain.handle('autologon:set', async (e, on, pw) => {
 function runPs(cmd, timeout) {
   // vai codificado: aspas e quebras de linha chegam inteiras no PowerShell
   const enc = Buffer.from('[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + cmd, 'utf16le').toString('base64');
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], { windowsHide: true, timeout: timeout || 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || ''))));
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { windowsHide: true, timeout: timeout || 20000, maxBuffer: 5e6 }, (e, so) => r(String(so || ''))));
 }
 function runNetsh(args) {
   return new Promise(r => execFile('netsh', args, { windowsHide: true, timeout: 15000, encoding: 'latin1' }, (e, so) => r(String(so || ''))));
@@ -3417,7 +3531,7 @@ async function uninstallEntries() {
 function uninstallEntriesRaw() {
   return new Promise(res => {
     const ps = "$k='HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.UninstallString } | Select-Object DisplayName,UninstallString,InstallLocation,DisplayIcon | ConvertTo-Json -Compress";
-    execFile('powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps], { windowsHide: true, maxBuffer: 20e6, timeout: 30000 }, (e, so) => {
+    execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps], { windowsHide: true, maxBuffer: 20e6, timeout: 30000 }, (e, so) => {
       try { const j = JSON.parse(so); res(Array.isArray(j) ? j : [j]); } catch (er) { res([]); }
     });
   });
@@ -3435,7 +3549,7 @@ ipcMain.handle('uninstall', async (e, item) => {
     }
     if (item.id.startsWith('uwp:')) { // app da Microsoft Store
       const fam = item.id.slice(4).replace(/'/g, '');
-      execFile('powershell.exe', ['-NoProfile', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -like '${fam}*' } | Remove-AppxPackage`], { windowsHide: true, timeout: 120000 }, () => {});
+      execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -like '${fam}*' } | Remove-AppxPackage`], { windowsHide: true, timeout: 120000 }, () => {});
       return 'silencioso';
     }
     if (item.id.startsWith('epic:') && item.installLocation) {
@@ -3460,7 +3574,7 @@ ipcMain.handle('uninstall', async (e, item) => {
       if (dir) { offeredDirs.add(dir); return 'pasta|' + dir; }
       // jogos do app Xbox / Microsoft Store com outro nome no Windows
       const fam = await appxByName(item.name);
-      if (fam) { execFile('powershell.exe', ['-NoProfile', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq '${fam.replace(/'/g, '')}' } | Remove-AppxPackage`], { windowsHide: true, timeout: 300000 }, () => {}); return 'silencioso'; }
+      if (fam) { execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', `Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq '${fam.replace(/'/g, '')}' } | Remove-AppxPackage`], { windowsHide: true, timeout: 300000 }, () => {}); return 'silencioso'; }
       return 'nada';
     }
     if (await adminReady()) {
@@ -3492,7 +3606,7 @@ ipcMain.handle('uninstall:mcjava', async (e, keepWorlds) => {
   const low = mc.toLowerCase() + path.sep;
   const del = keepWorlds ? ['versions', 'libraries', 'assets', 'runtime', 'bin', 'natives', 'logs', 'crash-reports', 'webcache2', 'launcher_log.txt'].map(x => path.join(mc, x)) : [mc];
   const cmd = `Get-Process javaw, java -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.ToLower().StartsWith(${q(low)}) } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1; ` + del.map(d => `Remove-Item -LiteralPath ${q(d)} -Recurse -Force -ErrorAction SilentlyContinue`).join('; ');
-  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 300000 }, () => r()));
+  await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 300000 }, () => r()));
   const left = fs.existsSync(path.join(mc, 'versions'));
   log('desinstalar Minecraft Java (' + (keepWorlds ? 'guardando mundos' : 'tudo') + '): ' + (left ? 'sobrou algo' : 'ok'));
   libChanged && libChanged();
@@ -3532,7 +3646,7 @@ function findFolder(name) {
 }
 function appxByName(name) {
   const n = normN(name); if (n.length < 4) return Promise.resolve(null);
-  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-Command', 'Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable -and $_.SignatureKind -ne \'System\' } | ForEach-Object { $_.Name + \'|\' + $_.PackageFamilyName }'], { windowsHide: true, timeout: 30000 }, (e, so) => {
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', 'Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable -and $_.SignatureKind -ne \'System\' } | ForEach-Object { $_.Name + \'|\' + $_.PackageFamilyName }'], { windowsHide: true, timeout: 30000 }, (e, so) => {
     for (const l of String(so || '').split(/\r?\n/)) { const [nm, fam] = l.trim().split('|'); if (!fam) continue; const d = normN(nm.split('.').pop()); if (d && (d === n || (d.length >= 6 && (d.includes(n) || n.includes(d))))) return res(fam); }
     res(null);
   }));
@@ -3560,7 +3674,7 @@ ipcMain.handle('uninstall:folder', async (e, item, dir) => {
   if (await adminReady()) {
     const id = await adminRun(path.join(process.env.SystemRoot || 'C:' + String.fromCharCode(92) + 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), '-NoProfile -WindowStyle Hidden -EncodedCommand ' + enc);
     for (let i = 0; i < 300 && id; i++) { await new Promise(r => setTimeout(r, 1000)); if (adminFile(id, '.done') != null) break; }
-  } else await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-EncodedCommand', enc], { windowsHide: true, timeout: 300000 }, () => r()));
+  } else await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { windowsHide: true, timeout: 300000 }, () => r()));
   // apaga os atalhos que apontavam pra pasta (assim ele sai da lista)
   const cache = readJson(iconFile(), {});
   for (const f in cache) { const t = String((cache[f] || {}).t || '').toLowerCase(); if (t.startsWith(low) && /\.(lnk|url)$/i.test(f)) { try { fs.unlinkSync(f); } catch (er) {} } }
@@ -3910,9 +4024,17 @@ function wingetSearch1(term, source) {
 
 // ===================== Downloads =====================
 const downloads = new Map();
-const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; delete o.senha; return o; };
+const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; delete o.senha; delete o.romFile; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
-function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd' && d.kind !== 'arc').map(pub)); }
+// guarda os downloads em andamento e os pacotes já descompactados (pra aba
+// Concluídos e o botão Abrir jogo continuarem lá ao reabrir o StarkOS)
+function dlSave() {
+  const todos = [...downloads.values()];
+  const pacotes = todos.filter(d => d.kind === 'arc' && d.state === 'concluido')
+    .sort((a, b) => (b.finished || 0) - (a.finished || 0)).slice(0, 20);
+  const andamento = todos.filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd' && d.kind !== 'arc');
+  writeJson(path.join(ud(), 'downloads.json'), [...andamento, ...pacotes].map(pub));
+}
 // a tela inicial achou um app novo: se ele estava na lista de downloads (instalador que não avisou que terminou), conclui
 ipcMain.handle('dl:seen', (e, names) => {
   const n = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
@@ -3934,7 +4056,7 @@ function dlDone(d) {
   libChanged();
   storeCache = null; regCache = null; // instalou algo novo: a próxima procura olha tudo de novo
   d.state = 'concluido'; d.percent = 100; d.finished = Date.now();
-  notice('Download concluído', d.name + ' já está na tela inicial', d.img);
+  notice('Download concluído', d.name + (d.total ? ' · ' + fmtBytes(d.total) : '') + ' — já está na tela inicial', d.img);
   estrelas.event('store');
   win && win.webContents.send('dl-done', pub(d));
   downloads.delete(d.id); // some da lista na hora
@@ -4247,7 +4369,7 @@ setInterval(() => {
       // o navegador terminou e renomeou o arquivo? (senão o download foi cancelado)
       const base = path.basename(d.final || '');
       const fin = (fs.readdirSync(dir).map(f => path.join(dir, f)).filter(f => { try { return !PART.test(f) && fs.statSync(f).mtimeMs > Date.now() - 15000; } catch (e) { return false; } })[0]) || (d.final && fs.existsSync(d.final) ? d.final : null);
-      if (fin) { d.name = path.basename(fin); d.state = 'concluido'; d.percent = 100; d.finished = Date.now(); notice('Download concluído', d.name + ' está na pasta Downloads'); }
+      if (fin) { d.name = path.basename(fin); d.state = 'concluido'; d.percent = 100; d.finished = Date.now(); try { d.total = fs.statSync(fin).size; d.done = d.total; } catch (e) {} notice('Download concluído', d.name + (d.total ? ' · ' + fmtBytes(d.total) : '') + ' · pasta Downloads' + (ARC_EXT.test(d.name) ? ' — aba Downloads > Descompactar' : '')); }
       else downloads.delete(id);
       changed = true;
     }
@@ -4306,7 +4428,7 @@ function startStoreDl() {
           const fam = famFull.split('_')[0].split('.').pop().replace(/UWP$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
           const prev = downloads.get(id);
           if (st === 'concluido' && prev && prev.state !== 'concluido') { storeCache = null; libChanged(); }
-          if (st === 'concluido' && prev && prev.state !== 'concluido') notice('Download concluído', (prev.name || fam) + ' já está na tela inicial');
+          if (st === 'concluido' && prev && prev.state !== 'concluido') notice('Download concluído', (prev.name || fam) + ((x.total || prev.total) ? ' · ' + fmtBytes(x.total || prev.total) : '') + ' — já está na tela inicial');
           if (st === 'concluido' && !prev) continue;
           extSet(id, { kind: 'ms', name: (known && known[0]) || fam || 'App da Microsoft Store', src: 'Microsoft Store', img: '', state: st, done: x.done || 0, total: x.total || 0, percent: Math.round(x.pct || 0), msg: st === 'erro' ? 'A Microsoft Store não conseguiu terminar' : '' });
         }
@@ -4481,6 +4603,215 @@ function arcPedeSenha(d, errada) {
   log('descompactar ' + d.name + (errada ? ': senha errada, pedindo de novo' : ': arquivo com senha, pedindo na tela'));
   dlSend();
 }
+// ---- Jogo dentro do pacote descompactado: detectar plataforma, achar o
+// emulador e abrir direto em tela cheia ("Abrir jogo" na aba Downloads).
+// Tudo continua junto na pasta do pacote (mod, capas, saves, .cue/.bin):
+// nada é movido, separado ou apagado, e executável/mod do pacote NUNCA roda
+// — só o emulador conhecido, sem shell, com a ROM validada dentro da pasta.
+const fmtBytes = b => !b ? '' : b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : b >= 1048576 ? Math.round(b / 1048576) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const dentroDe = (filho, pai) => {
+  const rel = path.relative(path.resolve(pai), path.resolve(filho));
+  return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
+};
+const EMU_EXE = { // emulador -> nomes de .exe aceitos (whitelist)
+  'PCSX2': ['pcsx2-qt.exe', 'pcsx2.exe'],
+  'PPSSPP': ['ppssppwindows64.exe', 'ppssppwindows.exe'],
+  'Dolphin': ['dolphin.exe'],
+  'mGBA': ['mgba.exe'],
+  'RetroArch': ['retroarch.exe']
+};
+const pastaJogosStark = () => path.join(app.getPath('documents'), 'Jogos StarkOS');
+const pastaBiosStark = () => path.join(pastaJogosStark(), 'BIOS');
+// lista arquivos de uma pasta sem seguir link simbólico e sem sair dela
+function listarPacote(raiz, max) {
+  const out = [], pilha = [{ dir: raiz, d: 0 }];
+  while (pilha.length && out.length < (max || 20000)) {
+    const { dir, d } = pilha.pop();
+    let itens; try { itens = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
+    for (const it of itens) {
+      if (it.isSymbolicLink()) continue;
+      const p = path.join(dir, it.name);
+      if (it.isDirectory()) { if (d < 6) pilha.push({ dir: p, d: d + 1 }); continue; }
+      if (!it.isFile()) continue;
+      try { out.push({ p, nome: it.name, rel: path.relative(raiz, p), size: fs.statSync(p).size }); } catch (e) {}
+    }
+  }
+  return out;
+}
+// ISO pode ser PS2, PSP ou GameCube/Wii: desambigua pelo conteúdo (magic do
+// disco GC/Wii e marcadores ISO9660 no começo), depois nome/pasta, depois
+// tamanho (UMD do PSP tem no máximo ~1,8 GB; disco GC/Wii tem tamanho fixo).
+function farejaIso(file, size, dica) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(Math.min(size, 8 * 1048576));
+    fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
+    const magic = (off, bytes) => bytes.every((b, i) => buf[off + i] === b);
+    if (magic(0x1c, [0xc2, 0x33, 0x9f, 0x3d]) || magic(0x18, [0x5d, 0x1c, 0x9e, 0xa3])) return 'gcwii';
+    const txt = buf.toString('latin1').toUpperCase();
+    if (txt.includes('PSP_GAME') || txt.includes('UMD_DATA.BIN') || txt.includes('PSP GAME')) return 'psp';
+    if (txt.includes('SYSTEM.CNF') && /(SLUS|SCUS|SLES|SCES|SLPS|SCPS|SLPM|SCAJ|SLKA)[_ ]?\d/.test(txt)) return 'ps2';
+    if (txt.includes('SYSTEM.CNF')) return 'ps2';
+  } catch (e) {}
+  if (/\bpsp\b|playstation portable/i.test(dica)) return 'psp';
+  if (/\bps2\b|playstation ?2/i.test(dica)) return 'ps2';
+  if (/gamecube|game cube|\bwii\b|\bgc\b/i.test(dica)) return 'gcwii';
+  if (size === 1459978240 || size === 4699979776 || size === 8511160320) return 'gcwii';
+  return size > 2 * 1073741824 ? 'ps2' : 'psp'; // sem marcador: UMD não passa de ~1,8 GB
+}
+const PLATAFORMA = {
+  ps2: { sistema: 'PlayStation 2', emulador: 'PCSX2' },
+  psp: { sistema: 'PSP', emulador: 'PPSSPP' },
+  gcwii: { sistema: 'GameCube/Wii', emulador: 'Dolphin' },
+  gba: { sistema: 'Game Boy Advance', emulador: 'mGBA' },
+  gb: { sistema: 'Game Boy', emulador: 'mGBA' },
+  retro: { sistema: 'Retrô', emulador: 'RetroArch' }
+};
+// acha o jogo principal do pacote + capa; devolve null se não parece jogo
+function detectarJogoPacote(dest, nomePacote) {
+  const arquivos = listarPacote(dest);
+  if (!arquivos.length) return null;
+  const temCue = new Set(arquivos.filter(a => /\.cue$/i.test(a.nome)).map(a => a.p.replace(/\.cue$/i, '').toLowerCase()));
+  const candidatos = [];
+  for (const a of arquivos) {
+    const ext = path.extname(a.nome).toLowerCase().slice(1);
+    const dica = nomePacote + ' ' + a.rel;
+    let plat = null, pontos = 0;
+    if (ext === 'cso' || ext === 'pbp') { plat = 'psp'; pontos = 100; }
+    else if (['wbfs', 'rvz', 'gcm', 'gcz', 'wad'].includes(ext)) { plat = 'gcwii'; pontos = 100; }
+    else if (ext === 'gba') { plat = 'gba'; pontos = 100; }
+    else if (ext === 'gb' || ext === 'gbc') { plat = 'gb'; pontos = 100; }
+    else if (['nes', 'fds', 'smc', 'sfc', 'nds', 'n64', 'z64', 'v64', 'md', 'gen', 'smd', 'gg', 'sms', 'pce'].includes(ext)) { plat = 'retro'; pontos = 100; }
+    else if (ext === 'chd') { plat = /\bpsp\b/i.test(dica) ? 'psp' : 'ps2'; pontos = 90; }
+    else if (ext === 'iso' || ext === 'img') { plat = farejaIso(a.p, a.size, dica); pontos = 90; }
+    else if (ext === 'cue') { plat = /\bps2\b|playstation ?2/i.test(dica) ? 'ps2' : 'retro'; pontos = 80; }
+    else if (ext === 'bin' && a.size > 10 * 1048576 && !temCue.has(a.p.replace(/\.bin$/i, '').toLowerCase())) { plat = 'retro'; pontos = 40; }
+    if (plat) candidatos.push({ ...a, plat, pontos });
+  }
+  if (!candidatos.length) {
+    // Pacote só com .xdelta é PATCH (ex.: tradução), não o jogo: sem a ISO
+    // original ele não abre em emulador nenhum. Devolve tipo 'patch' pra
+    // tela explicar isso em vez de fingir que é jogo ou não mostrar nada.
+    // O StarkOS não executa DeltaPatcher/exe do pacote nem baixa ISO.
+    const patches = arquivos.filter(a => /\.xdelta$/i.test(a.nome)).sort((x, y) => y.size - x.size);
+    if (!patches.length) return null;
+    const capasP = arquivos.filter(a => /\.(jpe?g|png|webp)$/i.test(a.nome) && a.size >= 15000 && a.size <= 12 * 1048576)
+      .sort((x, y) => y.size - x.size);
+    return {
+      tipo: 'patch', plataforma: 'patch', sistema: 'Patch — falta a ISO original', emulador: '',
+      nome: path.basename(patches[0].nome, path.extname(patches[0].nome)).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim() || patches[0].nome,
+      patchNome: patches[0].nome, tamanho: patches[0].size,
+      capa: capasP.length ? pathToFileURL(capasP[0].p).href : '',
+      outros: arquivos.length - 1, varios: patches.length
+    };
+  }
+  candidatos.sort((x, y) => y.pontos - x.pontos || y.size - x.size);
+  const rom = candidatos[0];
+  // capa/foto do pacote: nome de capa ganha; senão a maior imagem razoável
+  const capas = arquivos.filter(a => /\.(jpe?g|png|webp)$/i.test(a.nome) && a.size >= 15000 && a.size <= 12 * 1048576)
+    .map(a => ({ ...a, nota: (/cover|capa|box|front|poster|artwork|thumb/i.test(a.nome) ? 1e12 : 0) + Math.min(a.size, 4 * 1048576) }))
+    .sort((x, y) => y.nota - x.nota);
+  const info = PLATAFORMA[rom.plat];
+  return {
+    plataforma: rom.plat, sistema: info.sistema, emulador: info.emulador,
+    nome: path.basename(rom.nome, path.extname(rom.nome)).replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim() || rom.nome,
+    romFile: rom.p, romNome: rom.nome, tamanho: rom.size,
+    capa: capas.length ? pathToFileURL(capas[0].p).href : '',
+    outros: arquivos.length - 1, // mod/capas/saves/.cue/.bin: ficam juntos na pasta
+    varios: candidatos.length
+  };
+}
+// procura o emulador onde eles ficam (AppData\Local\Emuladores) e, como
+// reserva, nas pastas de programas; só .exe da whitelist, sem seguir link
+function acharEmulador(nome) {
+  const exes = EMU_EXE[nome] || [];
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const raizes = [
+    { dir: path.join(local, 'Emuladores'), prof: 3 },
+    { dir: local, prof: 2 },
+    { dir: process.env.ProgramFiles || 'C:\\Program Files', prof: 2 },
+    { dir: process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', prof: 2 }
+  ];
+  for (const { dir, prof } of raizes) {
+    if (!fs.existsSync(dir)) continue;
+    const pilha = [{ dir, d: 0 }]; let vistos = 0;
+    while (pilha.length && vistos < 20000) {
+      const cur = pilha.pop();
+      let itens; try { itens = fs.readdirSync(cur.dir, { withFileTypes: true }); } catch (e) { continue; }
+      for (const it of itens) {
+        vistos++;
+        if (it.isSymbolicLink()) continue;
+        if (it.isFile() && exes.includes(it.name.toLowerCase())) return path.join(cur.dir, it.name);
+        if (it.isDirectory() && cur.d < prof && !/^(node_modules|\.git|cache|temp|tmp)$/i.test(it.name)) pilha.push({ dir: path.join(cur.dir, it.name), d: cur.d + 1 });
+      }
+    }
+  }
+  return null;
+}
+// BIOS do PS2: a do João fica em Documentos\Jogos StarkOS\BIOS (nunca
+// baixamos BIOS). Também aceita a que já estiver na pasta do próprio PCSX2.
+function temBiosPs2(emuExe) {
+  const valida = dir => {
+    try {
+      return fs.readdirSync(dir).some(f => {
+        if (!/\.(bin|rom|nvm)$/i.test(f) && !/bios/i.test(f)) return false;
+        try { const st = fs.statSync(path.join(dir, f)); return st.isFile() && st.size >= 512 * 1024; } catch (e) { return false; }
+      });
+    } catch (e) { return false; }
+  };
+  if (valida(pastaBiosStark())) return true;
+  if (emuExe && valida(path.join(path.dirname(emuExe), 'bios'))) return true;
+  if (valida(path.join(app.getPath('documents'), 'PCSX2', 'bios'))) return true;
+  return false;
+}
+const RETRO_CORES = {
+  nes: 'fceumm_libretro.dll', fds: 'fceumm_libretro.dll', smc: 'snes9x_libretro.dll', sfc: 'snes9x_libretro.dll',
+  gb: 'mgba_libretro.dll', gbc: 'mgba_libretro.dll', gba: 'mgba_libretro.dll', nds: 'melonds_libretro.dll',
+  n64: 'mupen64plus_next_libretro.dll', z64: 'mupen64plus_next_libretro.dll', v64: 'mupen64plus_next_libretro.dll',
+  md: 'genesis_plus_gx_libretro.dll', gen: 'genesis_plus_gx_libretro.dll', smd: 'genesis_plus_gx_libretro.dll',
+  gg: 'genesis_plus_gx_libretro.dll', sms: 'genesis_plus_gx_libretro.dll', pce: 'mednafen_pce_fast_libretro.dll',
+  cue: 'pcsx_rearmed_libretro.dll', bin: 'pcsx_rearmed_libretro.dll'
+};
+// "Abrir jogo": revalida tudo na hora (pasta dentro de Downloads, ROM dentro
+// da pasta do pacote, emulador da whitelist) e abre em tela cheia, sem shell
+function abrirJogoPacote(d) {
+  if (!d || d.kind !== 'arc' || d.state !== 'concluido' || !d.dest) return { ok: false, msg: 'Este item ainda não foi descompactado.' };
+  const dest = path.resolve(d.dest);
+  if (!dentroDe(dest, app.getPath('downloads')) || !fs.existsSync(dest)) return { ok: false, msg: 'A pasta do jogo não está mais em Downloads.' };
+  const jogo = detectarJogoPacote(dest, d.name);
+  if (jogo && jogo.tipo === 'patch') return { ok: false, erro: 'patch-sem-iso', msg: 'É um patch, falta a ISO original.\n\nO arquivo ' + jogo.patchNome + ' é só a alteração (ex.: tradução) — ele não é o jogo e não abre em emulador.\n\nPra jogar: pegue a ISO original do jogo (a que você já tem), aplique este patch nela com um programa de patch (ex.: DeltaPatcher), gerando uma ISO nova, e coloque a ISO nova nesta pasta ou na pasta do sistema em Documentos\\Jogos StarkOS. Aí o botão Abrir jogo funciona.\n\nO StarkOS não executa o DeltaPatcher nem baixa a ISO. O patch continua em Downloads\\' + path.basename(dest) + '.' };
+  if (!jogo || !dentroDe(jogo.romFile, dest)) return { ok: false, msg: 'Não achei um jogo conhecido dentro desta pasta. Ela continua em Downloads\\' + path.basename(dest) + '.' };
+  const emu = acharEmulador(jogo.emulador);
+  if (!emu) return { ok: false, erro: 'sem-emulador', msg: 'O emulador ' + jogo.emulador + ' não foi encontrado em AppData\\Local\\Emuladores. Instale/configure ele e aperte Abrir jogo de novo — o jogo continua em Downloads\\' + path.basename(dest) + '.' };
+  if (jogo.plataforma === 'ps2' && !temBiosPs2(emu)) {
+    try { fs.mkdirSync(pastaBiosStark(), { recursive: true }); } catch (e) {} // pasta pronta pra ele só colar o arquivo
+    return { ok: false, erro: 'sem-bios', msg: 'Falta a BIOS do PlayStation 2, então não abri o PCSX2 pra não cair numa tela confusa.\n\nColoque o arquivo da sua BIOS (o .bin que você já tem) nesta pasta:\nDocumentos\\Jogos StarkOS\\BIOS\n\nDepois aperte Abrir jogo de novo. O jogo continua descompactado em Downloads\\' + path.basename(dest) + '.' };
+  }
+  const rom = jogo.romFile;
+  let args;
+  if (jogo.emulador === 'PCSX2') args = ['-fullscreen', rom];
+  else if (jogo.emulador === 'PPSSPP') args = ['--fullscreen', rom];
+  else if (jogo.emulador === 'Dolphin') args = ['-b', '-C', 'Dolphin.Display.Fullscreen=True', '-e', rom];
+  else if (jogo.emulador === 'mGBA') args = ['-f', rom];
+  else { // RetroArch: tela cheia + core da extensão, se o core estiver instalado
+    const coreNome = RETRO_CORES[path.extname(rom).toLowerCase().slice(1)];
+    const core = coreNome && [path.join(path.dirname(emu), 'cores', coreNome), path.join(path.dirname(emu), coreNome)].find(f => fs.existsSync(f));
+    args = core ? ['-f', '-L', core, rom] : ['-f', rom];
+  }
+  try {
+    pendingLaunch = { id: 'emu:' + jogo.plataforma + ':' + jogo.nome, name: jogo.nome, kind: 'game', at: Date.now() };
+    if (!qrFind(pendingLaunch.id)) { qrCreate({ id: pendingLaunch.id, name: jogo.nome, target: emu }); qrSend(); }
+    sendCmd('launch|game');
+    const child = spawn(emu, args, { detached: true, shell: false, stdio: 'ignore', cwd: path.dirname(emu), windowsHide: false });
+    child.on('error', e => log('abrir jogo ' + jogo.nome + ': ' + e));
+    child.unref();
+    log('abrindo jogo descompactado: ' + jogo.nome + ' (' + jogo.sistema + ') no ' + jogo.emulador);
+    return { ok: true, nome: jogo.nome, emulador: jogo.emulador, sistema: jogo.sistema };
+  } catch (e) {
+    log('abrir jogo ' + jogo.nome + ': ' + e);
+    return { ok: false, msg: 'Não deu pra abrir o ' + jogo.emulador + ' agora. O jogo continua em Downloads\\' + path.basename(dest) + '.' };
+  }
+}
 async function extractArchive(d, senha) {
   // senha só nesta variável local, nunca guardada no item/config/log
   let pass = typeof senha === 'string' && senha ? senha.slice(0, 256) : null;
@@ -4543,10 +4874,30 @@ async function extractArchive(d, senha) {
       return arcErro(d, 'A descompactação não terminou (o arquivo pode estar incompleto). O original continua em Downloads');
     }
     d.state = 'concluido'; d.percent = 100; d.dest = dest; d.finished = Date.now(); d.senhaErro = false;
-    d.msg = 'Pronto! Está em Downloads\\' + path.basename(dest) + (jogo ? ' — parece jogo: coloque na pasta do sistema em Documentos\\Jogos StarkOS' : '');
-    log('descompactado: ' + d.name + ' -> ' + dest + ' (' + qtd + ' arquivo(s))');
-    notice('Descompactado', d.msg);
-    dlSend();
+    // jogo no pacote? detecta plataforma/capa e libera o botão "Abrir jogo";
+    // mod, capas, saves e .cue/.bin ficam juntos na mesma pasta, sem separar
+    let pacote = null;
+    try { pacote = detectarJogoPacote(dest, d.name); } catch (e) { log('detectar jogo de ' + d.name + ': ' + e); }
+    if (pacote && pacote.tipo === 'patch') {
+      d.jogo = { tipo: 'patch', plataforma: 'patch', sistema: pacote.sistema, emulador: '', nome: pacote.nome, tamanho: pacote.tamanho, patchNome: pacote.patchNome, outros: pacote.outros };
+      if (pacote.capa) d.img = pacote.capa;
+      d.msg = 'É um patch, falta a ISO original: o ' + pacote.patchNome + ' (' + fmtBytes(pacote.tamanho) + ') é só a alteração (ex.: tradução), não é o jogo. Aplique ele na ISO original que você já tem (ex.: com o DeltaPatcher), gerando uma ISO nova — aí dá pra abrir. O StarkOS não executa o DeltaPatcher nem baixa a ISO. Está em Downloads\\' + path.basename(dest) + '.';
+    } else if (pacote) {
+      d.jogo = { plataforma: pacote.plataforma, sistema: pacote.sistema, emulador: pacote.emulador, nome: pacote.nome, tamanho: pacote.tamanho, outros: pacote.outros };
+      if (pacote.capa) d.img = pacote.capa;
+      d.msg = 'Pronto! Jogo de ' + pacote.sistema + ' (' + fmtBytes(pacote.tamanho) + ') em Downloads\\' + path.basename(dest) +
+        (pacote.outros ? ' — os ' + pacote.outros + ' arquivo(s) do pacote (mod, capas, saves) ficaram juntos na mesma pasta' : '') +
+        '. Aperte Abrir jogo pra jogar no ' + pacote.emulador + '.';
+    } else {
+      d.jogo = null;
+      d.msg = 'Pronto! Está em Downloads\\' + path.basename(dest) + (jogo ? ' — parece jogo: coloque na pasta do sistema em Documentos\\Jogos StarkOS' : '');
+    }
+    log('descompactado: ' + d.name + ' -> ' + dest + ' (' + qtd + ' arquivo(s))' + (pacote ? (pacote.tipo === 'patch' ? ' patch xdelta (falta a ISO original)' : ' jogo ' + pacote.sistema + '/' + pacote.emulador) : ''));
+    if (pacote && pacote.tipo === 'patch') notice('É um patch, falta a ISO original', pacote.patchNome + ' · ' + fmtBytes(pacote.tamanho) + ' · Downloads\\' + path.basename(dest) + ' — aplique na ISO original pra gerar a ISO nova', d.img || '');
+    else notice(pacote ? 'Jogo pronto pra jogar' : 'Descompactado',
+      (pacote ? pacote.nome : d.name) + ' · ' + fmtBytes(pacote ? pacote.tamanho : d.total) + ' · Downloads\\' + path.basename(dest) +
+      (pacote ? ' — aba Downloads > Abrir jogo (' + pacote.emulador + ')' : ''), d.img || '');
+    dlSave(); dlSend();
   } finally { pass = null; arcBusy = false; }
 }
 ipcMain.handle('dl:extract', (e, id) => { const d = downloads.get(id); if (d && d.kind === 'arc' && d.state !== 'descompactando') extractArchive(d); });
@@ -4556,11 +4907,30 @@ ipcMain.handle('dl:extractPass', (e, id, senha) => {
   if (d && d.kind === 'arc' && d.state !== 'descompactando' && pass) extractArchive(d, pass);
   pass = null; // não guarda: a tentativa vive só dentro de extractArchive
 });
-ipcMain.handle('dl:openDest', (e, id) => { const d = downloads.get(id); if (d && d.dest) shell.openPath(d.dest); });
+ipcMain.handle('dl:openDest', (e, id) => { const d = downloads.get(id); if (d && d.dest && dentroDe(d.dest, app.getPath('downloads'))) shell.openPath(d.dest); });
+ipcMain.handle('dl:openGame', (e, id) => abrirJogoPacote(downloads.get(id)));
+ipcMain.handle('dl:openBios', () => { try { fs.mkdirSync(pastaBiosStark(), { recursive: true }); } catch (e) {} shell.openPath(pastaBiosStark()); });
 
 function dlRestore() {
   for (const d of readJson(path.join(ud(), 'downloads.json'), [])) {
     if (d.kind === 'app' && d.state !== 'concluido') d.state = 'pausado';
+    // pacote descompactado só volta se a pasta ainda estiver em Downloads
+    if (d.kind === 'arc' && (!d.dest || !dentroDe(d.dest, app.getPath('downloads')) || !fs.existsSync(d.dest))) continue;
+    if (d.kind === 'arc' && d.state === 'concluido' && !d.jogo) {
+      // pacote descompactado antes desta detecção (ex.: patch .xdelta):
+      // reconhece agora pra tela mostrar o botão/mensagem certa
+      try {
+        const pacote = detectarJogoPacote(path.resolve(d.dest), d.name);
+        if (pacote && pacote.tipo === 'patch') {
+          d.jogo = { tipo: 'patch', plataforma: 'patch', sistema: pacote.sistema, emulador: '', nome: pacote.nome, tamanho: pacote.tamanho, patchNome: pacote.patchNome, outros: pacote.outros };
+          if (pacote.capa && !d.img) d.img = pacote.capa;
+          d.msg = 'É um patch, falta a ISO original: o ' + pacote.patchNome + ' é só a alteração (ex.: tradução), não é o jogo. Aplique ele na ISO original que você já tem (ex.: com o DeltaPatcher), gerando uma ISO nova — aí dá pra abrir. Está em Downloads\\' + path.basename(d.dest) + '.';
+        } else if (pacote) {
+          d.jogo = { plataforma: pacote.plataforma, sistema: pacote.sistema, emulador: pacote.emulador, nome: pacote.nome, tamanho: pacote.tamanho, outros: pacote.outros };
+          if (pacote.capa && !d.img) d.img = pacote.capa;
+        }
+      } catch (e) {}
+    }
     downloads.set(d.id, d);
   }
 }
@@ -4851,6 +5221,7 @@ ipcMain.handle('update:notes', async (e, version) => {
 
 try { require('./features-main')({ ipcMain, app, dialog, shell, BrowserWindow, log, notice, getWin: () => win, sendCmd }); } catch (e) { log('novidades 1.40: ' + e.message); }
 try { consoleApi = require('./console-main')({ ipcMain, app, log, notice }); } catch (e) { log('integração console 1.40.1: ' + e.message); }
+try { migrarTarefaAdmin(); } catch (e) { log('admin: migração da tarefa não iniciou: ' + e.message); }
 try {
   hidApi = require('./hidhide-main').init({
     log,

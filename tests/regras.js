@@ -152,7 +152,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.11"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.0"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -375,6 +375,39 @@ const regras = [
   ['1.40.11 vigia lancado via Start-Process oculto (spawn detached morria sem saida)',
     () => /Start-Process powershell\.exe -WindowStyle Hidden/.test(cmain)
       && !/detached: true, stdio: \['ignore', vigiaOut, vigiaOut\]/.test(cmain)],
+
+  ['versao: ultimo numero no maximo 9 (depois de x.y.9 vem x.(y+1).0, nunca x.y.10)',
+    () => { const m = pkg.match(/"version":\s*"(\d+)\.(\d+)\.(\d+)"/); return !!m && +m[3] <= 9; }],
+
+  ['1.41.0 noticias tela cheia: imagem grande, fonte/data, rolagem so vertical, nada cortado, B volta',
+    () => /newsView/.test(f14) && /overflow-x:hidden/.test(f14css) && /overflow-y:auto/.test(f14css)
+      && /media:content/.test(fmain) && /og:image/.test(fmain) && /enclosure/.test(fmain)],
+  ['1.41.0 clima real: IP automatico com bairro quando der, manual mantido, sem log de coordenada',
+    () => /ipapi\.co/.test(fmain) && /bigdatacloud/.test(fmain) && /district|bairro/.test(fmain) && /open-meteo/.test(fmain)],
+  ['1.41.0 cards extras nao sobrepoem estatisticas (espaco reservado no fluxo)',
+    () => /f14-extra-cards/.test(f14) && /f14-extra-cards/.test(f14css)],
+  ['1.41.0 downloads em secoes Baixando agora/Concluidos e Abrir jogo no emulador certo',
+    () => /Baixando agora/.test(app) && /Conclu/.test(app) && /Abrir jogo/.test(app)
+      && /dl:openGame/.test(main) && /sem-bios|sem BIOS|BIOS/.test(main) && /PCSX2|pcsx2/.test(main)],
+
+  ['1.41.0 janela azul: tarefa admin via wscript oculto (nunca powershell direto, que pisca console), migracao automatica',
+    () => /admin\.vbs/.test(main) && /wscript\.exe/.test(main) && /migrarTarefaAdmin/.test(main)
+      && !/New-ScheduledTaskAction -Execute 'powershell\.exe'/.test(main)],
+  ['1.41.0 janela azul: ensure HidHide sem duplicar (guarda in-flight, cache 5min, um job so)',
+    () => /in-?flight|ensurePromise|ensureEmAndamento/i.test(hid) && /300000/.test(hid)],
+  ['1.41.0 ajudante nunca adota console nem overlay AMD como jogo; toast Radeon escondido e aviso inteiro',
+    () => /NeverGame/.test(helper) && /ConsoleWindowClass/.test(helper) && /amdow/.test(helper) && /CatchPopups/.test(helper)],
+  ['1.41.0 spawn oculto: todo spawn/execFile de powershell com WindowStyle Hidden e windowsHide',
+    () => [main, cmain, fmain, hid, smain].every(src => {
+      const linhas = src.split('\n');
+      return linhas.every((l, i) => {
+        if (!/(spawn|execFile)\(/.test(l) || !/powershell|PS_EXE|powershellExe|psExe/.test(l)) return true;
+        const bloco = linhas.slice(i, i + 3).join(' ');
+        return /WindowStyle',?\s*'Hidden'|WindowStyle Hidden/.test(bloco) && /windowsHide: true/.test(bloco);
+      });
+    })],
+  ['1.41.0 patch xdelta nao e jogo: mensagem clara falta ISO original, sem executar exe',
+    () => /xdelta/.test(main) && /patch-sem-iso/.test(main) && /falta a ISO/.test(app)],
 
 ];
 let falhas = 0;

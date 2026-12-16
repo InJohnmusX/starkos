@@ -72,6 +72,8 @@ function init(opts) {
   let devices = 0;
   let lastEnsure = 0;
   let lastEnsureTry = 0;
+  let ensurePromise = null; // ensure em andamento: quem pedir de novo espera o mesmo (nada de enfileirar ensure atrás de ensure)
+  let cachedEsconder = null; // caminhos de controle do último ensure: com eles, conferir+escrever+verificar vai num job só
   let offTimer = null;
   let chain = Promise.resolve();
   let erroAvisado = false;
@@ -117,16 +119,95 @@ function init(opts) {
     }
     return { ok: false, out: '', err: 'sem administrador: ligue "Instalar e desinstalar sem perguntar" nos Ajustes' };
   }
+  // Várias chamadas ao HidHideCLI num job de administrador SÓ: um script
+  // PowerShell elevado roda o CLI uma vez por conjunto de argumentos e
+  // devolve saída+código de cada um com marcadores. Antes o ensure eram 3
+  // jobs (3 disparos da tarefa); agora, no caminho normal, é 1. A lista de
+  // liberados continua sendo só StarkOS+ajudante: o script só chama o CLI
+  // com os argumentos que o ensure montou, nada além disso.
+  const psExe = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  async function runBatch(sets) {
+    if (!cli) return sets.map(() => ({ ok: false, out: '', err: 'sem cli' }));
+    if (!precisaAdmin) {
+      const rs = [];
+      let falhou = false;
+      for (const args of sets) { const r = await runDireto(args); rs.push(r); if (!r.ok) { falhou = true; break; } }
+      if (!falhou) return rs;
+      precisaAdmin = true;
+      log('hidhide: o programa do isolamento exige administrador; usando a permissão do StarkOS');
+    }
+    if (adminRun) {
+      const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+      const linhas = [
+        "$ErrorActionPreference = 'Continue'",
+        '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+        '$OutputEncoding = [Text.Encoding]::UTF8',
+        '$cli = ' + q(cli),
+        '$sets = @()'
+      ];
+      for (const args of sets) linhas.push('$sets += ,@(' + args.map(q).join(',') + ')');
+      linhas.push(
+        'for ($i = 0; $i -lt $sets.Count; $i++) {',
+        "  Write-Output ('===STARK' + $i + '===')",
+        '  $s = $sets[$i]',
+        '  $out = & $cli @s 2>&1',
+        '  $rc = $LASTEXITCODE; if ($null -eq $rc) { $rc = 1 }',
+        '  foreach ($l in @($out)) { Write-Output ([string]$l) }',
+        "  Write-Output ('===RC' + $i + '=' + $rc + '===')",
+        '}'
+      );
+      const enc = Buffer.from(linhas.join('\n'), 'utf16le').toString('base64');
+      const r = await adminRun(psExe(), '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + enc, 30000).catch(() => null);
+      if (r) {
+        const rs = sets.map((_, i) => {
+          const m = String(r.out || '').match(new RegExp('===STARK' + i + '===\\r?\\n([\\s\\S]*?)===RC' + i + '=(\\d+)==='));
+          if (!m) return null;
+          const out = m[1].replace(/\r?\n$/, '');
+          const ok = m[2] === '0';
+          return { ok, out, err: ok ? '' : out };
+        });
+        if (rs.every(Boolean)) {
+          if (rs.some(x => !x.ok && negado(x))) motivo = 'sem-admin';
+          return rs;
+        }
+        log('hidhide: resposta do job de administrador não deu pra ler; tratando como falha');
+        return sets.map(() => ({ ok: false, out: '', err: (r.err || 'resposta ilegível do job de administrador').slice(0, 200) }));
+      }
+    }
+    motivo = 'sem-admin';
+    if (!semAdminAvisado) {
+      semAdminAvisado = true;
+      avisaCalmo('Falta um passo pro isolamento do controle', 'Ligue "Instalar e desinstalar sem perguntar" em Ajustes > Sistema e permissões (confirma uma vez). Aí o jogo para de enxergar o controle com o menu ou o teclado abertos.');
+    }
+    return sets.map(() => ({ ok: false, out: '', err: 'sem administrador: ligue "Instalar e desinstalar sem perguntar" nos Ajustes' }));
+  }
   // Uma chamada ao HidHide por vez: só um programa pode abrir o aparelho
   // dele de cada vez, e chamadas atropeladas falhariam à toa.
   function fila(fn) { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; }
 
+  const writeArgs = esconder => {
+    const args = ['--inv-off'];
+    if (starkExe) args.push('--app-reg', starkExe);
+    if (helperExe) args.push('--app-reg', helperExe);
+    for (const d of esconder) args.push('--dev-hide', d);
+    return args;
+  };
+  const STATE_ARGS = ['--inv-state', '--cloak-state', '--app-list', '--dev-list'];
   async function ensureInner() {
     lastEnsureTry = Date.now();
     if (!cli) { ready = false; motivo = 'sem-hidhide'; return status(); }
     // Controles de jogo presentes agora (o de verdade; virtual de outro
     // programa, tipo ViGEm, fica fora: esconder ele quebraria quem usa).
-    const gaming = await run(['--dev-gaming']);
+    // Com a lista de controles do ensure anterior em cache, listar +
+    // escrever + conferir vai num job de administrador só; se o controle
+    // mudou, escreve/confere de novo com a lista nova (aí são 2 jobs, raro).
+    let gaming, w = null, st = null, esconderUsado = null;
+    if (cachedEsconder && cachedEsconder.length) {
+      esconderUsado = cachedEsconder;
+      [gaming, w, st] = await runBatch([['--dev-gaming'], writeArgs(cachedEsconder), STATE_ARGS]);
+    } else {
+      gaming = await run(['--dev-gaming']);
+    }
     let esconder = [];
     if (gaming.ok) {
       try {
@@ -151,20 +232,21 @@ function init(opts) {
     esconder = [...new Set(esconder)];
     devices = esconder.length;
 
-    // Acrescenta (sem apagar nada de ninguém): modo normal, só o StarkOS e
-    // o ajudante próprio liberados, controles de jogo escondidos.
-    const args = ['--inv-off'];
-    if (starkExe) args.push('--app-reg', starkExe);
-    if (helperExe) args.push('--app-reg', helperExe);
-    for (const d of esconder) args.push('--dev-hide', d);
-    const w = await run(args);
+    const mesmaLista = esconderUsado && esconderUsado.length === esconder.length && esconder.every(d => esconderUsado.includes(d));
+    if (!mesmaLista) {
+      // Acrescenta (sem apagar nada de ninguém): modo normal, só o StarkOS e
+      // o ajudante próprio liberados, controles de jogo escondidos.
+      // Escrever + conferir num job só.
+      [w, st] = await runBatch([writeArgs(esconder), STATE_ARGS]);
+      esconderUsado = esconder;
+    }
     if (!w.ok) {
       ready = false; if (motivo !== 'sem-admin') motivo = 'erro';
       log('hidhide: não consegui preparar o isolamento: ' + w.err.slice(0, 200));
       return status();
     }
     // Confere o que ficou gravado antes de confiar.
-    const st = await run(['--inv-state', '--cloak-state', '--app-list', '--dev-list']);
+    cachedEsconder = esconder;
     if (!st.ok) { ready = false; if (motivo !== 'sem-admin') motivo = 'erro'; log('hidhide: não consegui conferir o isolamento: ' + st.err.slice(0, 200)); return status(); }
     const linhas = st.out.split(/\r?\n/);
     if (/--cloak-on/.test(st.out)) actual = true; else if (/--cloak-off/.test(st.out)) actual = false;
@@ -200,13 +282,22 @@ function init(opts) {
     log('hidhide: isolamento pronto (' + devices + ' caminho(s) de controle escondido(s); liberados só StarkOS e ajudante)');
     return status();
   }
-  function ensure() { return fila(ensureInner); }
+  function ensure() {
+    if (ensurePromise) return ensurePromise; // já tem um rodando/na fila: espera ele, não enfileira outro
+    const p = fila(ensureInner);
+    ensurePromise = p;
+    const limpar = () => { if (ensurePromise === p) ensurePromise = null; };
+    p.then(limpar, limpar);
+    return p;
+  }
 
   async function applyInner() {
     if (!cli) return status();
     // Menu/teclado pediram: confere as listas se estão velhas ou se ainda
     // não ficaram prontas (ex.: ajudante acabou de subir no executável).
-    if (desired && !emergency && helperKind() === 'exe' && (Date.now() - lastEnsure > 15000 || (!ready && Date.now() - lastEnsureTry > 5000))) await ensureInner();
+    // cache de 5 min quando já está pronto (antes era 15 s: job atrás de
+    // job); não-pronto tenta de novo no máximo a cada 30 s ao abrir o menu
+    if (desired && !emergency && helperKind() === 'exe' && (ready ? Date.now() - lastEnsure > 300000 : Date.now() - lastEnsureTry > 30000)) await ensureInner();
     const quer2 = desired && ready && !emergency && helperKind() === 'exe';
     if (desired && !quer2) log('hidhide: menu/teclado pediram isolamento, mas ele não está pronto (' + motivo + ')');
     if (quer2 === actual) return status();
@@ -268,13 +359,13 @@ function init(opts) {
   if (cli) {
     // Abertura: prepara as listas e mostra o controle (se um fechamento
     // brusco deixou o cloak ligado, ele não continua escondido).
-    fila(async () => { await ensureInner(); desired = false; await applyInner(); });
+    ensure().then(() => { if (!menuOuTecladoAberto()) desired = false; apply(); });
     // Vigia: cloak ligado fora de menu/teclado desliga; pedido de esconder
     // que falhou tenta de novo; controle novo entra na lista escondida.
     setInterval(() => {
       if (actual === true && !desired && !menuOuTecladoAberto()) { log('hidhide: cloak sobrou ligado fora do menu/teclado; desligando'); apply(); }
       else if (desired && ready && actual !== true && menuOuTecladoAberto()) apply();
-      else if (!desired && Date.now() - lastEnsure > 60000 && (ready || Date.now() - lastEnsureTry > 300000)) ensure(); // falhando, tenta de novo só depois de 5 min
+      else if (!desired && Date.now() - lastEnsureTry > 300000) ensure(); // confere de novo só depois de 5 min (pronto ou falhando): controle novo entra, sem job a cada minuto
     }, 4000);
   } else {
     log('hidhide: não instalado neste PC; menu/teclado seguem como antes');

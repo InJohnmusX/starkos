@@ -66,7 +66,7 @@ function run(file, args, timeoutMs) {
 function powershell(script, timeoutMs) {
   if (!IS_WIN) return Promise.resolve({ ok: false, stdout: '', stderr: '', error: 'so-windows' });
   const enc = Buffer.from(String(script), 'utf16le').toString('base64');
-  return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], timeoutMs || 15000);
+  return run('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], timeoutMs || 15000);
 }
 // última linha JSON do stdout (PowerShell às vezes cospe aviso antes)
 function lastJson(stdout) {
@@ -78,29 +78,52 @@ function lastJson(stdout) {
   }
   return null;
 }
-// GET http/https com redirect e timeout (sem dependência, sem gzip)
-function fetchText(url, timeoutMs, redirects) {
+// GET http/https com redirect e timeout (sem dependência, sem gzip).
+// opts.maxBytes limita o tamanho; opts.stopAtHead resolve assim que o </head>
+// chega (pra ler og:image sem baixar a matéria inteira).
+function fetchText(url, timeoutMs, redirects, opts) {
+  opts = opts || {};
+  const maxBytes = opts.maxBytes || 4 * 1024 * 1024;
   return new Promise((resolve, reject) => {
     let u;
     try { u = new URL(url); } catch (e) { return reject(e); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return reject(new Error('protocolo-invalido'));
     const lib = u.protocol === 'http:' ? http : https;
+    let settled = false;
+    const done = (fn, v) => { if (!settled) { settled = true; fn(v); } };
     const req = lib.get(u, {
-      headers: { 'User-Agent': 'StarkOS/1.40', Accept: 'application/json,text/xml,text/plain,*/*', 'Accept-Encoding': 'identity' }
+      headers: { 'User-Agent': 'StarkOS/1.40', Accept: 'application/json,text/xml,text/html,text/plain,*/*', 'Accept-Encoding': 'identity' }
     }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && (redirects || 0) < 5) {
         res.resume();
-        return resolve(fetchText(new URL(res.headers.location, u).href, timeoutMs, (redirects || 0) + 1));
+        return done(resolve, fetchText(new URL(res.headers.location, u).href, timeoutMs, (redirects || 0) + 1, opts));
       }
       const chunks = []; let size = 0;
-      res.on('data', c => { size += c.length; if (size > 4 * 1024 * 1024) { req.destroy(new Error('resposta-grande')); return; } chunks.push(c); });
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        if (res.statusCode >= 200 && res.statusCode < 300) resolve(text);
-        else reject(new Error('http-' + res.statusCode));
+      const textSoFar = () => Buffer.concat(chunks).toString('utf8');
+      res.on('data', c => {
+        size += c.length;
+        if (size > maxBytes) {
+          // no modo head, o que já veio basta; senão é resposta grande demais
+          if (opts.stopAtHead && res.statusCode >= 200 && res.statusCode < 300) {
+            done(resolve, textSoFar());
+            req.destroy();
+          } else req.destroy(new Error('resposta-grande'));
+          return;
+        }
+        chunks.push(c);
+        if (opts.stopAtHead && /<\/head\s*>/i.test(textSoFar())) {
+          done(resolve, textSoFar());
+          req.destroy();
+        }
       });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) done(resolve, textSoFar());
+        else done(reject, new Error('http-' + res.statusCode));
+      });
+      res.on('error', e => done(reject, e));
     });
     req.setTimeout(timeoutMs || 10000, () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
+    req.on('error', e => done(reject, e));
   });
 }
 const fetchJson = async (url, timeoutMs) => JSON.parse(await fetchText(url, timeoutMs));
@@ -890,8 +913,14 @@ module.exports = function registerFeatures(ctx) {
     '$session = $mgr.GetCurrentSession()',
     'if (-not $session) { [pscustomobject]@{ ok=$false; reason="sem-sessao" } | ConvertTo-Json -Compress; exit 0 }'
   ].join('\n');
+  // cache curto + dedupe: o card de música pede de novo a cada render e
+  // cada pedido era um PowerShell novo piscando/consumindo à toa
+  let musicCache = { at: 0, data: null }, musicInFlight = null;
   handle('feat:musicNow', async () => {
     if (!IS_WIN) return { ok: false, error: 'so-windows' };
+    if (musicCache.data && Date.now() - musicCache.at < 8000) return musicCache.data;
+    if (musicInFlight) return musicInFlight;
+    musicInFlight = (async () => {
     const script = MUSIC_PS_HEAD + '\n' + [
       '$props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])',
       '$info = $session.GetPlaybackInfo()',
@@ -909,6 +938,9 @@ module.exports = function registerFeatures(ctx) {
       app: j.app || null, status: j.status || null,
       playing: /playing/i.test(String(j.status || ''))
     };
+    })().then(data => { musicCache = { at: Date.now(), data }; return data; })
+      .finally(() => { musicInFlight = null; });
+    return musicInFlight;
   });
   handle('feat:musicControl', async (event, action) => {
     if (!IS_WIN) return { ok: false, error: 'so-windows' };
@@ -924,6 +956,7 @@ module.exports = function registerFeatures(ctx) {
     const r = await powershell(script, 15000);
     const j = lastJson(r.stdout);
     if (!j) return { ok: false, error: r.error || 'sem-resposta' };
+    if (j.ok) musicCache = { at: 0, data: null }; // tocou/pausou: próximo musicNow lê de verdade
     return j.ok ? { ok: true, action: String(action).toLowerCase() } : { ok: false, reason: 'recusado-pelo-app' };
   });
 
@@ -937,7 +970,57 @@ module.exports = function registerFeatures(ctx) {
     85: 'Pancadas de neve', 86: 'Pancadas de neve', 95: 'Tempestade',
     96: 'Tempestade com granizo', 99: 'Tempestade com granizo'
   };
+  // Clima real: cidade manual (geocoding Open-Meteo) ou automática pelo IP
+  // (ipapi.co -> ip-api.com, sem chave), com geocodificação reversa gratuita
+  // (BigDataCloud, sem chave) pra tentar bairro/distrito. Localização por IP
+  // é aproximada: o retorno marca approx:true e nenhum log leva lat/lon.
   const weatherCache = new Map();
+  const numOrNull = v => (typeof v === 'number' && isFinite(v) ? v : null);
+  const txtOrNull = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  async function placeFromIp() {
+    // 1) ipapi.co (https, sem chave): cidade/região/país + lat/lon
+    try {
+      const ip = await fetchJson('https://ipapi.co/json/', 6000);
+      const lat = numOrNull(ip && ip.latitude), lon = numOrNull(ip && ip.longitude);
+      if (lat != null && lon != null && !ip.error) {
+        return {
+          city: txtOrNull(ip.city), region: txtOrNull(ip.region),
+          country: txtOrNull(ip.country_name), district: txtOrNull(ip.district), lat, lon
+        };
+      }
+    } catch (e) { /* tenta o próximo serviço */ }
+    // 2) ip-api.com (o plano gratuito é http; fields=district às vezes traz bairro)
+    const ip2 = await fetchJson(
+      'http://ip-api.com/json/?fields=status,country,regionName,city,district,lat,lon', 6000);
+    const lat2 = numOrNull(ip2 && ip2.lat), lon2 = numOrNull(ip2 && ip2.lon);
+    if (!ip2 || ip2.status !== 'success' || lat2 == null || lon2 == null) return null;
+    return {
+      city: txtOrNull(ip2.city), region: txtOrNull(ip2.regionName),
+      country: txtOrNull(ip2.country), district: txtOrNull(ip2.district), lat: lat2, lon: lon2
+    };
+  }
+  async function reversePlace(lat, lon) {
+    // BigDataCloud client-side: sem chave. locality costuma ser o bairro no
+    // Brasil; localityInfo.administrative traz a hierarquia (bairro/distrito).
+    const j = await fetchJson('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' +
+      encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) + '&localityLanguage=pt', 5000);
+    if (!j || typeof j !== 'object') return null;
+    const city = txtOrNull(j.city);
+    const region = txtOrNull(j.principalSubdivision);
+    let district = null;
+    const admin = j.localityInfo && Array.isArray(j.localityInfo.administrative)
+      ? j.localityInfo.administrative : [];
+    const cand = admin
+      .filter(a => a && txtOrNull(a.name) && txtOrNull(a.name) !== city &&
+        /bairro|distrito|sub[úu]rbio|suburb|neighbou?rhood|quarter/i.test(String(a.description || '')))
+      .sort((a, b) => (b.order || 0) - (a.order || 0))[0];
+    if (cand) district = txtOrNull(cand.name);
+    if (!district) {
+      const loc = txtOrNull(j.locality);
+      if (loc && loc !== city && loc !== region) district = loc;
+    }
+    return { city, region, country: txtOrNull(j.countryName), district };
+  }
   handle('feat:weather', async (event, city) => {
     const key = String(city || '').trim().toLowerCase() || 'auto';
     const c = weatherCache.get(key);
@@ -948,13 +1031,27 @@ module.exports = function registerFeatures(ctx) {
         encodeURIComponent(String(city).trim()) + '&count=1&language=pt&format=json', 10000);
       const hit = g && g.results && g.results[0];
       if (!hit) return { ok: false, error: 'cidade-nao-encontrada' };
-      place = { city: hit.name, region: hit.admin1 || null, country: hit.country || null, lat: hit.latitude, lon: hit.longitude };
+      place = {
+        city: hit.name, region: hit.admin1 || null, country: hit.country || null,
+        district: null, lat: hit.latitude, lon: hit.longitude,
+        locationSource: 'manual', approx: false
+      };
     } else {
-      const ip = await fetchJson('https://ipapi.co/json/', 10000); // localização aproximada pelo IP
-      if (!ip || typeof ip.latitude !== 'number' || typeof ip.longitude !== 'number') {
-        return { ok: false, error: 'sem-localizacao' };
-      }
-      place = { city: ip.city || null, region: ip.region || null, country: ip.country_name || null, lat: ip.latitude, lon: ip.longitude };
+      const byIp = await placeFromIp().catch(() => null);
+      if (!byIp) return { ok: false, error: 'sem-localizacao' };
+      place = { ...byIp, locationSource: 'ip', approx: true };
+      // bairro/cidade pelo ponto do IP (aproximado): se a reversa falhar ou
+      // não trouxer bairro, fica só a cidade do IP, sem inventar bairro.
+      try {
+        const rev = await reversePlace(place.lat, place.lon);
+        if (rev) {
+          if (!place.district && rev.district) place.district = rev.district;
+          if (!place.city && rev.city) place.city = rev.city;
+          if (!place.region && rev.region) place.region = rev.region;
+          if (!place.country && rev.country) place.country = rev.country;
+        }
+      } catch (e) { /* sem reversa: cidade do IP já basta */ }
+      if (place.district && place.city && place.district === place.city) place.district = null;
     }
     const f = await fetchJson('https://api.open-meteo.com/v1/forecast?latitude=' + place.lat +
       '&longitude=' + place.lon +
@@ -974,8 +1071,17 @@ module.exports = function registerFeatures(ctx) {
         rainChance: f.daily.precipitation_probability_max ? f.daily.precipitation_probability_max[i] : null
       }));
     }
+    const local = place.district && place.city && place.district !== place.city
+      ? place.district + ', ' + place.city
+      : (place.city || place.district || null);
     const data = {
-      ok: true, ...place,
+      ok: true,
+      city: place.city || null, region: place.region || null, country: place.country || null,
+      district: place.district || null, bairro: place.district || null,
+      place: local, local,
+      locationSource: place.locationSource, approx: !!place.approx,
+      // coordenadas arredondadas (~1 km): o renderer não precisa de precisão
+      lat: Math.round(place.lat * 100) / 100, lon: Math.round(place.lon * 100) / 100,
       tempC: cur.temperature_2m != null ? cur.temperature_2m : null,
       feelsC: cur.apparent_temperature != null ? cur.apparent_temperature : null,
       humidity: cur.relative_humidity_2m != null ? cur.relative_humidity_2m : null,
@@ -989,7 +1095,99 @@ module.exports = function registerFeatures(ctx) {
     return data;
   });
 
+  // Notícias: RSS com imagem (media:content/enclosure/media:thumbnail/img do
+  // texto) e, quando o feed não traz imagem, og:image da matéria (timeout
+  // curto, em lotes, com cache). Sem imagem nenhuma, image:null e a tela
+  // desenha uma capa própria — nunca uma imagem inventada de outro lugar.
   let newsCache = null;
+  const ogImageCache = new Map(); // link -> { at, ttl, image }
+  const attrOf = (tag, name) => {
+    const m = String(tag || '').match(new RegExp(name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i'));
+    return m ? decodeEntities(m[1] != null ? m[1] : m[2]) : null;
+  };
+  function cleanImageUrl(raw, base) {
+    if (!raw) return null;
+    let s = decodeEntities(String(raw)).trim();
+    if (!s || /^data:/i.test(s)) return null;
+    if (s.startsWith('//')) s = 'https:' + s;
+    try {
+      const u = new URL(s, base || undefined);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+      if (/(?:^|[/_-])(?:1x1|spacer|pixel|blank|transparent)(?:[/_.-]|$)/i.test(u.pathname)) return null;
+      return u.href;
+    } catch (e) { return null; }
+  }
+  function rssImage(block, textHtml, base) {
+    // media:content: prefere medium/type de imagem e a maior largura
+    let best = null, bestScore = -1;
+    for (const m of String(block).matchAll(/<media:content\b[^>]*>/gi)) {
+      const tag = m[0];
+      const type = attrOf(tag, 'type') || '';
+      const medium = attrOf(tag, 'medium') || '';
+      if ((type && !/^image\//i.test(type)) || (medium && medium !== 'image')) continue;
+      const url = cleanImageUrl(attrOf(tag, 'url'), base);
+      if (!url) continue;
+      const score = (/^image\//i.test(type) || medium === 'image' ? 100000 : 0) +
+        (parseInt(attrOf(tag, 'width'), 10) || 0);
+      if (score > bestScore) { bestScore = score; best = url; }
+    }
+    if (best) return { url: best, width: bestScore % 100000 || null };
+    for (const m of String(block).matchAll(/<enclosure\b[^>]*>/gi)) {
+      const type = attrOf(m[0], 'type') || '';
+      const url = cleanImageUrl(attrOf(m[0], 'url'), base);
+      if (url && (/^image\//i.test(type) || /\.(?:jpe?g|png|webp|gif|avif)(?:\?|$)/i.test(url))) {
+        return { url, width: parseInt(attrOf(m[0], 'width'), 10) || null };
+      }
+    }
+    for (const m of String(block).matchAll(/<media:thumbnail\b[^>]*>/gi)) {
+      const url = cleanImageUrl(attrOf(m[0], 'url'), base);
+      if (url) return { url, width: parseInt(attrOf(m[0], 'width'), 10) || null };
+    }
+    const itunes = String(block).match(/<itunes:image\b[^>]*>/i);
+    if (itunes) {
+      const url = cleanImageUrl(attrOf(itunes[0], 'href'), base);
+      if (url) return { url, width: null };
+    }
+    const imgTag = String(block).match(/<image\b[^>]*>([\s\S]*?)<\/image>/i);
+    if (imgTag) {
+      const inner = imgTag[1].match(/<url[^>]*>([\s\S]*?)<\/url>/i);
+      const url = cleanImageUrl(inner ? inner[1] : imgTag[1], base);
+      if (url) return { url, width: null };
+    }
+    // <img> dentro da descrição/conteúdo (pode vir escapado ou em CDATA)
+    const html = decodeEntities(String(textHtml || ''));
+    for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+      const srcset = attrOf(m[0], 'srcset');
+      const first = srcset ? srcset.split(',')[0].trim().split(/\s+/)[0] : null;
+      const url = cleanImageUrl(attrOf(m[0], 'src') || attrOf(m[0], 'data-src') || first, base);
+      if (url) return { url, width: parseInt(attrOf(m[0], 'width'), 10) || null };
+    }
+    return null;
+  }
+  async function ogImage(link) {
+    const hit = ogImageCache.get(link);
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.image;
+    let image = null;
+    try {
+      const html = await fetchText(link, 4000, 0, { maxBytes: 384 * 1024, stopAtHead: true });
+      const head = html.split(/<\/head\s*>/i)[0];
+      for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
+        const key = (attrOf(m[0], 'property') || attrOf(m[0], 'name') || '').toLowerCase();
+        if (key === 'og:image' || key === 'og:image:url' || key === 'og:image:secure_url' ||
+            key === 'twitter:image' || key === 'twitter:image:src') {
+          image = cleanImageUrl(attrOf(m[0], 'content'), link);
+          if (image) break;
+        }
+      }
+      if (!image) {
+        const rel = head.match(/<link\b[^>]*rel\s*=\s*["']image_src["'][^>]*>/i);
+        if (rel) image = cleanImageUrl(attrOf(rel[0], 'href'), link);
+      }
+    } catch (e) { image = null; } // matéria lenta/bloqueada: capa desenhada na tela
+    if (ogImageCache.size > 200) ogImageCache.clear();
+    ogImageCache.set(link, { at: Date.now(), ttl: image ? 6 * 60 * MIN : 30 * MIN, image });
+    return image;
+  }
   handle('feat:news', async () => {
     if (newsCache && Date.now() - newsCache.at < 30 * MIN) return { ...newsCache.data, cached: true };
     const feeds = [
@@ -999,7 +1197,7 @@ module.exports = function registerFeatures(ctx) {
     let lastError = null;
     for (const feed of feeds) {
       try {
-        const xml = await fetchText(feed.url, 12000);
+        const xml = await fetchText(feed.url, 9000);
         const items = [];
         for (const m of xml.matchAll(/<item[\s>]([\s\S]*?)<\/item>/gi)) {
           const block = m[1];
@@ -1007,17 +1205,36 @@ module.exports = function registerFeatures(ctx) {
             const mm = block.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i'));
             return mm ? decodeEntities(mm[1]) : null;
           };
-          const title = pick('title');
-          const link = pick('link');
+          const title = stripTags(pick('title') || '');
+          const link = (pick('link') || '').trim();
           if (!title || !link || !/^https?:\/\//i.test(link)) continue;
+          const description = pick('description') || '';
+          const content = pick('content:encoded') || '';
+          const summary = (stripTags(description) || stripTags(content)).slice(0, 700) || null;
+          const img = rssImage(block, description + '\n' + content, link);
           items.push({
             title, link,
-            date: pick('pubDate') || null,
-            summary: stripTags(pick('description') || '').slice(0, 240) || null
+            source: stripTags(pick('source') || '') || feed.source,
+            date: pick('pubDate') || pick('dc:date') || null,
+            summary,
+            image: img ? img.url : null,
+            imageWidth: img ? img.width : null
           });
           if (items.length >= 20) break;
         }
         if (!items.length) throw new Error('rss-vazio');
+        // og:image pra quem ficou sem imagem — e pra quem só tem imagem
+        // pequena no feed (ex.: thumbnail de 240px borra na tela cheia);
+        // se o og falhar, a imagem pequena do feed continua valendo.
+        const precisaOg = items
+          .filter(it => !it.image || (it.imageWidth && it.imageWidth < 640)).slice(0, 18);
+        for (let i = 0; i < precisaOg.length; i += 6) {
+          await Promise.all(precisaOg.slice(i, i + 6).map(async it => {
+            const og = await ogImage(it.link);
+            if (og) { it.image = og; it.imageWidth = null; }
+          }));
+        }
+        items.forEach(it => { it.imageUrl = it.image; });
         const data = { ok: true, source: feed.source, items, list: items, at: Date.now(), cached: false };
         newsCache = { at: Date.now(), data };
         return data;

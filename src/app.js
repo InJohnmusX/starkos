@@ -2004,22 +2004,30 @@ function renderDownloads() {
     return;
   }
   const keep = focused && focused.dataset.dl ? focused.dataset.dl + focused.dataset.act : null;
-  box.innerHTML = dls.map(d => `
+  const linha = d => `
     <div class="dlrow">
-      <div class="dlpic" style="background-image:url('${esc(d.img || '')}')"></div>
+      ${d.img ? `<div class="dlpic" style="background-image:url('${esc(d.img)}')"></div>` : `<div class="dlpic semcapa" aria-hidden="true">${d.jogo || d.kind === 'arc' ? ICON.pad : ICON.dl}</div>`}
       <div class="dlmid">
-        <div class="dlname">${esc(d.name)} <small>${esc(STATE_TXT[d.state] || '')}${d.src ? ' · ' + esc(d.src) : ''}</small></div>
+        <div class="dlname">${esc(d.jogo ? d.jogo.nome : d.name)} <small>${esc(d.jogo ? d.jogo.sistema + (d.jogo.emulador ? ' · ' + d.jogo.emulador : '') : STATE_TXT[d.state] || '')}${d.src && !d.jogo ? ' · ' + esc(d.src) : ''}</small></div>
         <div class="bar${d.kind === 'web' && d.state === 'baixando' ? ' indet' : ''}"><i style="width:${d.kind === 'web' && d.state === 'baixando' ? 30 : d.percent || 0}%"></i></div>
         <div class="dlinfo">${esc(dlInfo(d))}${d.total && d.state !== 'compactado' && d.state !== 'concluido' ? ' · ' + (d.percent || 0) + '%' : ''}</div>
       </div>
-      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro' || d.state === 'senha') ? `
+      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `${d.jogo ? `<button class="round wide nav primary" data-dl="${esc(d.id)}" data-act="openGame">${d.jogo.tipo === 'patch' ? 'É um patch — falta a ISO' : 'Abrir jogo'}</button>` : ''}<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro' || d.state === 'senha') ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="extract">${d.state === 'senha' ? 'Digitar senha' : 'Descompactar'}</button>
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'arc' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
         <button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancel">Cancelar</button>`}
       </div>
-    </div>`).join('');
+    </div>`;
+  // seções: o que está acontecendo agora, o que espera descompactar e o pronto
+  const secoes = [
+    ['Baixando agora', dls.filter(d => d.state !== 'concluido' && d.state !== 'compactado')],
+    ['Prontos pra descompactar', dls.filter(d => d.state === 'compactado')],
+    ['Concluídos', dls.filter(d => d.state === 'concluido')]
+  ];
+  box.innerHTML = secoes.filter(([, itens]) => itens.length)
+    .map(([titulo, itens]) => `<h3 class="dlsec">${titulo} <small>${itens.length}</small></h3>` + itens.map(linha).join('')).join('');
   box.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => dlAction(b.dataset.dl, b.dataset.act));
   if (keep) { const k = [...box.querySelectorAll('[data-dl]')].find(b => b.dataset.dl + b.dataset.act === keep); if (k) setFocus(k, true); else if (!focused || !focused.isConnected) setFocus(box.querySelector('.nav') || $('btnDlClear'), true); }
 }
@@ -2043,6 +2051,22 @@ async function dlAction(id, act) {
   else if (act === 'hide') ST.dlHide(id);
   else if (act === 'extract') { const d = dls.find(x => x.id === id); if (d && d.state === 'senha') pedeSenhaArc(d, true); else { toast('Descompactando: acompanhe o progresso aqui'); ST.dlExtract(id); } }
   else if (act === 'openDest') ST.dlOpenDest(id);
+  else if (act === 'openGame') {
+    const d = dls.find(x => x.id === id);
+    const patch = d && d.jogo && d.jogo.tipo === 'patch';
+    if (!patch) toast('Preparando ' + ((d && d.jogo && d.jogo.nome) || 'o jogo') + (d && d.jogo && d.jogo.emulador ? ' no ' + d.jogo.emulador : '') + '...');
+    const r = await ST.dlOpenGame(id).catch(() => null); // revalida: se a ISO nova já entrou na pasta, abre o jogo
+    if (r && r.ok) { sndOk(); toast(r.nome + ' abrindo no ' + r.emulador + ' em tela cheia', { tipo: 'ok' }); }
+    else if (r && r.erro === 'patch-sem-iso') modal('É um patch, falta a ISO original', r.msg, [
+      { label: 'Abrir a pasta do patch', fn: () => ST.dlOpenDest(id) },
+      { label: 'Entendi' }
+    ], d && d.img);
+    else if (r && r.erro === 'sem-bios') modal('Falta a BIOS do PlayStation 2', r.msg, [
+      { label: 'Abrir a pasta da BIOS', fn: () => ST.dlOpenBios() },
+      { label: 'Entendi' }
+    ], d && d.img);
+    else modal('Não deu pra abrir o jogo', (r && r.msg) || 'Tente de novo daqui a pouco.', [{ label: 'Entendi' }], d && d.img);
+  }
   else if (act === 'install') S.installUpdate();
 }
 // Tela que aparece ao começar um download
@@ -2070,7 +2094,25 @@ $('dsExit').onclick = () => { sndBack(); hideDlScreen(); };
 $('dsPause').onclick = () => { const d = dls.find(x => x.id === dsId); if (d) dlAction(d.id, d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'); };
 $('dsCancel').onclick = () => { const id = dsId; hideDlScreen(); confirmar('Cancelar o download?', () => ST.dlCancel(id)); };
 
-ST.onDownloads(list => { const precisa = list.find(d => d.kind === 'arc' && d.state === 'senha'); if (precisa) pedeSenhaArc(precisa, false); dlsCarregou = true; dlsErro = false; dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons(); });
+let dlEstadosAnt = new Map();
+ST.onDownloads(list => {
+  const precisa = list.find(d => d.kind === 'arc' && d.state === 'senha'); if (precisa) pedeSenhaArc(precisa, false);
+  // acabou de descompactar um jogo e ele está nesta tela: oferece abrir na
+  // hora, com capa (fora daqui, o aviso do canto já mostra nome/tamanho/destino)
+  const pronto = list.find(d => d.kind === 'arc' && d.state === 'concluido' && d.jogo && dlEstadosAnt.get(d.id) === 'descompactando');
+  dlEstadosAnt = new Map(list.map(d => [d.id, d.state]));
+  dlsCarregou = true; dlsErro = false; dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons();
+  if (pronto && view === 'downloads' && !modalOpen) {
+    sndOk();
+    if (pronto.jogo.tipo === 'patch') modal('É um patch, falta a ISO original',
+      (pronto.jogo.patchNome || pronto.jogo.nome) + '\n' + fmtB(pronto.jogo.tamanho) + ' · Downloads\\' + String(pronto.dest || '').split(/[\\/]/).pop() +
+      '\nIsso é só a alteração (ex.: tradução), não é o jogo. Aplique na ISO original que você já tem (ex.: com o DeltaPatcher), gerando uma ISO nova — aí dá pra abrir. O StarkOS não executa o DeltaPatcher nem baixa a ISO.',
+      [{ label: 'Abrir a pasta do patch', fn: () => ST.dlOpenDest(pronto.id) }, { label: 'Entendi' }], pronto.img || null);
+    else modal('Jogo pronto pra jogar!', pronto.jogo.nome + '\n' + pronto.jogo.sistema + ' · ' + fmtB(pronto.jogo.tamanho) + ' · Downloads\\' + String(pronto.dest || '').split(/[\\/]/).pop() +
+      (pronto.jogo.outros ? '\nOs ' + pronto.jogo.outros + ' arquivo(s) do pacote (mod, capas, saves) ficaram juntos na mesma pasta.' : ''),
+      [{ label: 'Abrir jogo', fn: () => dlAction(pronto.id, 'openGame') }, { label: 'Agora não' }], pronto.img || null);
+  }
+});
 function carregaDownloads() { ST.dlList().then(l => { dls = Array.isArray(l) ? l : []; dlsCarregou = true; renderDownloads(); }).catch(() => { dlsErro = true; renderDownloads(); }); }
 ST.onDlDone(async d => {
   toast(d.name + ' terminou de baixar!');

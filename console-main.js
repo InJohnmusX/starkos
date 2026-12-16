@@ -394,7 +394,7 @@ module.exports = function consoleMain(ctx) {
     return new Promise(res => {
       if (!IS_WIN) return res(null);
       const enc = Buffer.from(script, 'utf16le').toString('base64');
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc],
+      execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc],
         { windowsHide: true, timeout: timeoutMs || 20000, maxBuffer: 4e6 }, (e, so) => {
           const lines = String(so || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
           for (let i = lines.length - 1; i >= 0; i--) {

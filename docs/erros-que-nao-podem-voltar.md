@@ -102,3 +102,13 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
 ## 1.40.11 (HidHide tenta admin e vigia lançado direito)
 - O HidHideCLI sem administrador falha com stderr vazio; o StarkOS só tentava a tarefa se o erro dissesse "acesso negado", então nunca tentava. Qualquer falha direta agora tenta a tarefa de administrador.
 - O vigia lançado com spawn detached + fd compartilhado morria na hora sem saída; lançamento via Start-Process oculto, conferido pelo batimento.
+
+## Versionamento (regra do João, 2026-12-16)
+- O último número da versão NUNCA passa de 9: depois de x.y.9 vem x.(y+1).0 (ex.: 1.40.9 → 1.41.0, nunca 1.40.10/1.40.11 de novo). Regra de teste confere patch <= 9 no package.json.
+
+## 1.41.0 (notícias com imagem, clima do bairro, downloads em seções, Abrir jogo)
+- Notícias: "Ver notícias" abre tela cheia com imagem grande (RSS media/enclosure ou og:image com timeout/cache; sem imagem capa desenhada), fonte/data/resumo/link; rolagem SÓ vertical (analógico direito/dpad), overflow-x hidden, nada cortado; B volta.
+- Clima: automático por IP com bairro via geocodificação reversa gratuita quando der (honesto: aproximado, só cidade se não der), cidade manual mantida, sem log de coordenada. Cards extras reservam espaço no fluxo e nunca sobrepõem as estatísticas.
+- Downloads em seções (Baixando agora / Prontos pra descompactar / Concluídos), notificação com capa/nome/tamanho/destino. "Abrir jogo" detecta a plataforma pelo conteúdo e abre no emulador certo em tela cheia; pacote inteiro (mod/capas/saves/cue+bin) fica junto na mesma pasta; sem BIOS de PS2, mensagem clara onde colocar a BIOS dele, sem abrir o PCSX2 confuso. Patch .xdelta NÃO é jogo: mensagem "falta a ISO original", nunca executar exe do pacote nem baixar ISO/BIOS.
+- Janela azul tela cheia (2026-12-16): era o PowerShell da tarefa StarkOS-Admin — ação powershell.exe com -WindowStyle Hidden sem CREATE_NO_WINDOW pisca o console azul, e o ajudante adotava o PS como "jogo" e maximizava; jobs a cada ~68s pelo ensure do HidHide sem guarda. Correção: tarefa via wscript.exe oculto (migração automática sem religar a opção), ensure com guarda in-flight/cache 5min/um job, ajudante nunca adota console (powershell/cmd/conhost/ConsoleWindowClass) nem overlay AMD como jogo. Todo spawn de PowerShell com -WindowStyle Hidden + windowsHide (regra de teste varre).
+- Toast "RADEON SOFTWARE" atrás dos tiles: overlay AMD (amdow, Alt+R) detectando a home fullscreen; CatchPopups agora esconde conhecido AMD sem gate de foreground/topmost/largura e o aviso do StarkOS aparece inteiro por cima. Reversível no AMD Software: desligar In-Game Overlay/hotkey Alt+R. Home nunca vira topmost permanente.

@@ -100,6 +100,13 @@ body.islive #shade{display:block;background:linear-gradient(90deg,rgba(4,9,26,.8
 .dlname small{font-size:14px;font-weight:400;color:#9fb6ff;margin-left:10px}
 .dlinfo{font-size:15px;color:#c9d5f5;margin-top:8px}
 .dlact{display:flex;gap:12px}
+.dlsec{font-size:17px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#9fb6ff;margin:14px 4px 0}
+.dlsec:first-child{margin-top:0}
+.dlsec small{background:rgba(120,170,255,.22);color:#dbe7ff;border-radius:999px;padding:1px 10px;font-size:13px;margin-left:6px;vertical-align:2px}
+.dlpic.semcapa{display:flex;align-items:center;justify-content:center;color:#8fb0ff;background:linear-gradient(135deg,#1b2a55,#101d42)}
+.dlpic.semcapa svg{width:44px;height:44px}
+.round.wide.primary{background:#fff;color:#0a1530;border-color:#fff}
+.round.wide.primary.focus{box-shadow:0 0 0 4px #3d6bff,0 0 24px 6px rgba(120,170,255,.55)!important}
 .bar{height:8px;border-radius:4px;background:#0b1636;overflow:hidden;margin-top:10px}
 .bar i{display:block;height:100%;background:#fff;border-radius:4px;transition:width .5s}
 .bar.big{height:12px;border-radius:6px}

@@ -127,12 +127,29 @@ body[data-tema="claro"] .f14chip.on{background:#101c3d;color:#fff}
   border:1px solid var(--f14-border);border-radius:12px;padding:8px 14px 8px 8px;font-size:16px}
 .f14achitem img{width:36px;height:36px;border-radius:8px;object-fit:cover}
 
-/* ---------- 13/14) cards extras ---------- */
-#extraCards{display:flex;gap:14px;margin-top:14px}
+/* ---------- 13/14) cards extras ----------
+   Os cards ficam no fluxo da home (nada de absolute): com cards extras a
+   home reserva mais espaço embaixo pras estatísticas (#stats, absoluto no
+   style.css) e compacta hero/cards de atividade, então nada se sobrepõe. */
+#extraCards{display:flex;gap:14px;margin-top:12px;flex:none;min-width:0;max-width:100%}
 #extraCards:empty,#extraCards[hidden]{display:none}
-.f14card{flex:1;min-width:0;display:flex;align-items:center;gap:16px;
+body.f14-extra-cards #viewJogos{padding-bottom:134px}
+body.f14-extra-cards #hero{margin-top:1.2vh}
+body.f14-extra-cards #heroSub{margin:8px 0 16px}
+body.f14-extra-cards #activity{margin-bottom:0}
+body.f14-extra-cards .actcard{height:clamp(100px,14vh,140px)}
+.f14card{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:16px;
   background:var(--f14-panel);border:1px solid var(--f14-border);border-radius:18px;
-  padding:14px 18px;min-height:86px;color:var(--f14-text)}
+  padding:12px 18px;min-height:78px;color:var(--f14-text);overflow:hidden}
+@media (max-height:820px){
+  body.f14-extra-cards #viewJogos{padding-bottom:116px}
+  body.f14-extra-cards .actcard{height:94px}
+  .f14card{min-height:66px;padding:10px 14px}
+}
+@media (max-width:1150px){
+  .f14ctrl{padding:8px 12px;font-size:13px}
+  .f14card{gap:10px}
+}
 .f14card img{width:58px;height:58px;border-radius:12px;object-fit:cover;flex:none}
 .f14cardtx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .f14cardtx small{font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--f14-muted)}
@@ -199,3 +216,56 @@ body[data-tema="claro"] .f14chip.on{background:#101c3d;color:#fff}
 .f14stickarea::after{top:50%;left:8%;right:8%;height:1px}
 .f14stickarea i{position:absolute;width:26px;height:26px;border-radius:50%;background:#fff;
   transform:translate(-50%,-50%);box-shadow:0 2px 10px rgba(0,0,0,.5);z-index:1}
+
+/* ---------- notícias em tela cheia ----------
+   Overlay fixo abaixo do modal/toast; a lista rola SÓ na vertical
+   (overflow-x:hidden em tudo, largura máxima centralizada, nada cortado). */
+#newsView{position:fixed;inset:0;z-index:19;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,rgba(4,9,26,.55),rgba(4,9,26,.88)),var(--f14-bg);
+  color:var(--f14-text);overflow:hidden;padding:3.4vh 4.4vw 2.4vh}
+#newsView[hidden]{display:none}
+.f14newshead{flex:none;width:100%;max-width:1180px;margin:0 auto;
+  display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+.f14newstitle{min-width:0}
+.f14newstitle h2{margin:0;font-size:38px;line-height:1.1}
+.f14newstitle p{margin:6px 0 0;font-size:16px;color:var(--f14-muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#newsBack{flex:none}
+#newsScroll{flex:1;min-height:0;width:100%;max-width:1180px;margin:22px auto 0;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:rgba(150,175,235,.55) transparent;padding-right:6px}
+#newsScroll::-webkit-scrollbar{width:8px}
+#newsScroll::-webkit-scrollbar-thumb{background:rgba(150,175,235,.55);border-radius:4px}
+#newsScroll::-webkit-scrollbar-track{background:transparent}
+#newsList{display:flex;flex-direction:column;gap:22px;padding-bottom:44px;max-width:100%}
+.f14newsitem{background:var(--f14-panel);border:1px solid var(--f14-border);
+  border-radius:20px;overflow:hidden;max-width:100%}
+.f14newsimg{display:block;width:100%;max-width:100%;height:clamp(220px,38vh,420px);
+  object-fit:cover;background:var(--f14-panel2)}
+.f14newscover{width:100%;max-width:100%;height:clamp(220px,38vh,420px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#fff}
+.f14newscoverletra{font-size:110px;font-weight:800;line-height:1;opacity:.92;
+  text-shadow:0 6px 30px rgba(0,0,0,.45)}
+.f14newscoversrc{font-size:17px;font-weight:700;letter-spacing:2px;text-transform:uppercase;opacity:.9}
+.f14newsbody{padding:24px 30px 28px;min-width:0}
+.f14newsmeta{margin:0 0 10px;font-size:14px;font-weight:700;letter-spacing:1.2px;
+  text-transform:uppercase;color:var(--f14-muted)}
+.f14newsbody h3{margin:0;font-size:30px;line-height:1.25;overflow-wrap:break-word}
+.f14newsresumo{margin:14px 0 0;font-size:19px;line-height:1.55;color:var(--f14-text);
+  opacity:.92;overflow-wrap:break-word}
+.f14newslink{margin:16px 0 0;font-size:15px;color:var(--f14-accent);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.f14newshint{flex:none;width:100%;max-width:1180px;margin:14px auto 0;text-align:right;
+  font-size:15px;color:var(--f14-muted)}
+body.a11y-fonte1 .f14newsbody h3{font-size:34px}
+body.a11y-fonte1 .f14newsresumo{font-size:21px}
+body.a11y-fonte2 .f14newsbody h3{font-size:38px}
+body.a11y-fonte2 .f14newsresumo{font-size:24px}
+@media (max-height:820px){
+  .f14newstitle h2{font-size:30px}
+  .f14newsimg,.f14newscover{height:clamp(170px,32vh,300px)}
+  .f14newscoverletra{font-size:80px}
+  .f14newsbody{padding:18px 22px 22px}
+  .f14newsbody h3{font-size:25px}
+  .f14newsresumo{font-size:17px}
+}
