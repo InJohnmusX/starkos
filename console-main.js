@@ -112,7 +112,7 @@ while ($true) {
     }
     continue
   }
-  if ($intenc -eq 'reiniciar-starkos' -and $intencIdade -lt 120) { continue } // botão de emergência: espera o StarkOS novo
+  if ($intenc -eq 'reiniciar-starkos' -and $intencIdade -lt 120) { continue } # botão de emergência: espera o StarkOS novo
   if ($intenc -and $intenc -ne 'atualizacao' -and $intencIdade -lt 300 -and -not $vivoAgora) { exit 0 }
   if (Saudavel) {
     if (-not $saudavelDesde) { $saudavelDesde = Get-Date }

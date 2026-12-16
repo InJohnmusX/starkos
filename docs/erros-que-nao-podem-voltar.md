@@ -94,3 +94,7 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
 ## Descompactar com senha (Downloads)
 - Arquivo compactado com senha NÃO é recusado nem manda pro 7-Zip: o StarkOS pede a senha na própria tela, no teclado do controle (mascarado, Ver/Esconder, B cancela, OK confirma). Senha errada avisa e pede de novo sem travar; certa descompacta com o progresso de sempre. Cancelar deixa o botão "Digitar senha" na linha.
 - A senha vive só na memória da tentativa: nunca em config, registro/log, downloads.json ou fora do PC; limpa da tela e da variável depois do uso. O 7-Zip sempre recebe `-p` (vazia quando não tem senha) e stdin fechado, pra nunca ficar pendurado esperando digitação num terminal escondido.
+
+## 1.40.10 (fila de administrador e vigia)
+- A tarefa StarkOS-Admin processava pedidos um por um esperando terminar: o ajudante de longa duração ocupava a fila e pedidos do HidHide nunca executavam. O despachante lança cada pedido em processo próprio sem esperar; o admin.ps1 é atualizado automaticamente em instalações existentes.
+- Comentário `//` dentro do PowerShell do vigia era executado como comando e matava o vigia segundos depois. Em script PowerShell, comentário é `#` (o `//` só vale no C# embutido).

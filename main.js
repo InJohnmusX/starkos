@@ -2974,27 +2974,53 @@ ipcMain.handle('game:close', async () => {
 const ADMIN_TASK = 'StarkOS-Admin';
 const adminDir = () => path.join(ud(), 'admin');
 const ADMIN_PS = `
+# 1.40.10: despachante NAO espera cada pedido. Antes ele processava um por
+# um com WaitForExit: o ajudante (longa duracao) ocupava a fila e os pedidos
+# do HidHide nunca executavam. Agora cada pedido roda em processo proprio.
 $dir = $args[0]
-foreach ($f in Get-ChildItem -Path $dir -Filter 'job-*.json' -ErrorAction SilentlyContinue) {
-  $j = Get-Content -Raw -Encoding UTF8 $f.FullName | ConvertFrom-Json
-  Remove-Item $f.FullName -Force
-  if ($j.exe -notin @('winget', 'msiexec.exe') -and -not (Test-Path $j.exe)) { continue }
+function Run-Job($f) {
+  $j = Get-Content -Raw -Encoding UTF8 $f | ConvertFrom-Json
+  Remove-Item $f -Force -ErrorAction SilentlyContinue
+  if ($j.kill) { Stop-Process -Id $j.kill -Force -ErrorAction SilentlyContinue; return }
+  if ($j.exe -notin @('winget', 'msiexec.exe') -and -not (Test-Path $j.exe)) {
+    Set-Content -Path (Join-Path $dir ($j.id + '.done')) -Value 1; return
+  }
   $out = Join-Path $dir ($j.id + '.log')
   try {
-    if ($j.kill) { Stop-Process -Id $j.kill -Force -ErrorAction SilentlyContinue; continue }
-    $p = Start-Process -FilePath $j.exe -ArgumentList $j.args -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError ($out + '.err')
+    # .NET direto: Start-Process com Redirect devolve ExitCode vazio
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $j.exe; $psi.Arguments = [string]$j.args
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
     Set-Content -Path (Join-Path $dir ($j.id + '.pid')) -Value $p.Id
+    $tOut = $p.StandardOutput.ReadToEndAsync(); $tErr = $p.StandardError.ReadToEndAsync()
     $p.WaitForExit()
+    Set-Content -Path $out -Value $tOut.Result -Encoding UTF8
+    Set-Content -Path ($out + '.err') -Value $tErr.Result -Encoding UTF8
     Set-Content -Path (Join-Path $dir ($j.id + '.done')) -Value $p.ExitCode
   } catch { Set-Content -Path (Join-Path $dir ($j.id + '.done')) -Value 1 }
 }
+if ($args[1]) { Run-Job $args[1]; exit 0 }
+foreach ($f in Get-ChildItem -Path $dir -Filter 'job-*.json' -ErrorAction SilentlyContinue) {
+  Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',('"' + $PSCommandPath + '"'),('"' + $dir + '"'),('"' + $f.FullName + '"')) -WindowStyle Hidden
+}
 `;
+function ensureAdminScript() {
+  // atualiza o admin.ps1 em instalacoes existentes sem desligar/religar a opcao
+  try {
+    fs.mkdirSync(adminDir(), { recursive: true });
+    const ps1 = path.join(adminDir(), 'admin.ps1');
+    const want = '\ufeff' + ADMIN_PS;
+    let cur = null; try { cur = fs.readFileSync(ps1, 'utf8'); } catch (e) {}
+    if (cur !== want) fs.writeFileSync(ps1, want, 'utf8');
+    return ps1;
+  } catch (e) { return path.join(adminDir(), 'admin.ps1'); }
+}
 function adminReady() { return new Promise(r => exec(`schtasks /query /tn ${ADMIN_TASK}`, { windowsHide: true }, e => r(!e))); }
 ipcMain.handle('admin:ready', () => adminReady());
 ipcMain.handle('admin:setup', async () => {
-  fs.mkdirSync(adminDir(), { recursive: true });
-  const ps1 = path.join(adminDir(), 'admin.ps1');
-  fs.writeFileSync(ps1, '\ufeff' + ADMIN_PS, 'utf8');
+  const ps1 = ensureAdminScript();
   const q = x => "'" + String(x).replace(/'/g, "''") + "'";
   const reg = `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${q(`-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}" "${adminDir()}"`)}; $p = New-ScheduledTaskPrincipal -UserId ${q(os.userInfo().username)} -LogonType Interactive -RunLevel Highest; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Hours 6); Register-ScheduledTask -TaskName '${ADMIN_TASK}' -Action $a -Principal $p -Settings $s -Force`;
   const enc = Buffer.from(reg, 'utf16le').toString('base64');
@@ -3012,7 +3038,7 @@ ipcMain.handle('admin:remove', async () => {
 let jobN = 0;
 async function adminRun(exe, args) {
   if (!(await adminReady())) return null;
-  fs.mkdirSync(adminDir(), { recursive: true });
+  ensureAdminScript();
   const id = 'j' + Date.now() + '-' + (jobN++);
   fs.writeFileSync(path.join(adminDir(), 'job-' + id + '.json'), JSON.stringify({ id, exe, args }));
   exec(`schtasks /run /tn ${ADMIN_TASK}`, { windowsHide: true });

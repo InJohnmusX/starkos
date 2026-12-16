@@ -152,7 +152,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.9"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.10"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -360,6 +360,15 @@ const regras = [
       && /what === 'reiniciar-starkos'/.test(main) && /markIntentional\('reiniciar-starkos'\)/.test(main)
       && /showCover\(\{ stage: 'reiniciando'/.test(main)
       && /Voltar ao Windows 10 normal/.test(app) && /intencional/.test(cmain)],
+  ['1.40.10 fila admin nao bloqueia: despachante lanca cada pedido em processo proprio, script atualiza sem religar opcao',
+    () => /function Run-Job/.test(main) && /if \(\$args\[1\]\) \{ Run-Job/.test(main)
+      && /Start-Process -FilePath 'powershell\.exe'[\s\S]*?\$PSCommandPath/.test(main)
+      && /function ensureAdminScript/.test(main) && /ensureAdminScript\(\);/.test(main)
+      && (main.match(/\$p\.WaitForExit\(\)/g) || []).length === 1],
+  ['1.40.10 vigia: comentario PowerShell com # (nunca // executado como comando)',
+    () => /\{ continue \} # botão de emergência/.test(cmain)
+      && !/\{ continue \} \/\//.test(cmain)],
+
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {
