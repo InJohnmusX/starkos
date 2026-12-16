@@ -222,3 +222,22 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   jogo), recolor via texture replacement pendente de dump da ISO dele,
   nunca fingir instantaneo nem baixar modelo de outro jogo. Selo 'a
   testar' em tudo ate o teste real dele.
+- Teste real 1.42.0 (Joao, 16/12 10:45) -> 1.42.1: (1) PINE MsgGameID:
+  resposta tem tamanho do texto uint32 LE antes do serial; ler do byte 5
+  pegava 0x0b e o serial nunca confirmava, cheats ligados sem efeito e
+  registro repetindo a cada 2 s. Parser le o tamanho, log sem repetir, e
+  apos escrever le a memoria de volta uma vez registrando a conferencia.
+  (2) Cloak demorava ~2 s (tarefa admin + PowerShell por troca): jogo
+  mexia atras no comeco do Mod Menu. Ajudante ja elevado chama SO o
+  HidHideCLI --cloak-on/off fixo e confirma (tempo no registro); sem
+  confirmacao em 900 ms cai pra tarefa. Whitelist continua so StarkOS +
+  ajudante, nunca powershell.exe. (3) Skin oficial: botao diz
+  "Desbloquear — usar em jogo novo" e mensagem deixa claro que nao troca
+  no meio da fase, com caminho direto. (4) Shaders: cache persistente
+  explicito (DisableShaderCache=false), Vulkan (Renderer=14),
+  texture_preloading completo, e o perfil tambem alinha
+  gamesettings/*.ini que sobrescreve o global. (5) Fechar jogo confere a
+  morte do processo e fecha pela arvore se continuar vivo; audio da home
+  repete o silencio algumas vezes (sessao do jogo pode nascer depois).
+  Musica na home as 10:47 foi teste remoto abrindo o jogo, nao Quick
+  Resume esquecido.

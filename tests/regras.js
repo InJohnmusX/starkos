@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.0 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.0"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.1 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.1"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -505,6 +505,16 @@ const regras = [
   ['1.42.0 skins clicaveis honestas: oficial desbloqueia (troca no novo jogo), recolor pendente de dump, sem modelo de outro jogo',
     () => /GOW_SKINS/.test(main) && /nao troca no meio da fase/.test(main) && /LoadTextureReplacements/.test(main)
       && /Não aplicado ainda/.test(main) && /modelo 3D de outra empresa/.test(ovh) && /skin:/.test(ov) && /modGow\('skin'/.test(f14)],
+  ['1.42.1 PINE serial com tamanho uint32 antes do texto, log sem repetir, le de volta apos escrever',
+    () => /pineIdDoPacote/.test(main) && /readUInt32LE\(5\)/.test(main) && /pineLog/.test(main) && /leu de volta/.test(main)],
+  ['1.42.1 cloak rapido pelo ajudante elevado (argumento fixo) com confirmacao e reserva na tarefa',
+    () => /cloak\|on/.test(main) && /--cloak-on/.test(main) && /confirmCloak/.test(main) && /tentaRapido/.test(hid) && /900/.test(hid) && !/app-reg.*powershell/i.test(hid)],
+  ['1.42.1 skin oficial impossivel de confundir: botao desbloquear jogo novo, nao troca no meio da fase',
+    () => /Desbloquear — usar em jogo novo/.test(ov) && /NÃO troca no meio da fase/.test(ovh) && /Caminho direto/.test(main)],
+  ['1.42.1 shaders: cache persistente, Vulkan, preload completo, gamesettings alinhado',
+    () => /DisableShaderCache', 'false'/.test(main) && /Renderer', '14'/.test(main) && /texture_preloading', '2'/.test(main) && /gamesettings/.test(main)],
+  ['1.42.1 fechar jogo confere morte do processo; silencio da home repete',
+    () => /fecharJogoConfirmado/.test(main) && /fechado de verdade/.test(main) && /close\|' \+ pid/.test(main) && /1500, 4000, 9000/.test(main)],
 ];
 
 

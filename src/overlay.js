@@ -32,7 +32,8 @@ function modRender(st, focoA) {
     (modOn.has(c.id) ? 'Ligado' : 'Desligado') + ' · ' + c.efeito + ' · selo: ' + c.selo +
     (c.pendenteReiniciar ? ' · desliga de vez ao reiniciar o jogo' : '') + '</span></span><span class="pill">' + (modOn.has(c.id) ? 'Desligar' : 'Ligar') + '</span></button>').join('');
   $('modSkins').innerHTML = (st.skins || []).map(k =>
-    '<button class="mskin nav" data-a="skin:' + k.id + '"><span class="sw" style="display:block;background:' + k.bg + '"></span><b>' + k.nome + '</b><span>' + k.desc + ' Selo: ' + k.selo + '.</span></button>').join('');
+    '<button class="mskin nav" data-a="skin:' + k.id + '"><span class="sw" style="display:block;background:' + k.bg + '"></span><b>' + k.nome + '</b><span>' + k.desc + ' Selo: ' + k.selo + '.</span><span class="pill">' +
+    (k.tipo === 'oficial' ? 'Desbloquear — usar em jogo novo' : k.tipo === 'recolor' ? 'Preparar recolor (não troca na hora)' : 'Voltar ao original') + '</span></button>').join('');
   const alvo = focoA && document.querySelector('#modPanel [data-a="' + focoA + '"]');
   setFocus(alvo || document.querySelector('#modCheats .nav'), true);
   const f = focused && focused.closest('#modPanel'); if (f) focused.scrollIntoView({ block: 'nearest' });

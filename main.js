@@ -779,6 +779,26 @@ public static class StarkHelper {
             else if (cmd == "keepsteam|on") keepSteam = true;
             else if (cmd == "keepsteam|off") keepSteam = false;
             else if (cmd == "killbg") { foreach (var n in BG) { if (keepSteam && n.StartsWith("steam")) continue; foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } } }
+            else if (cmd == "cloak|on" || cmd == "cloak|off") {
+              // isolamento rapido: o ajudante ja esta elevado e de pe, chama SO
+              // o HidHideCLI com argumento fixo (nada alem disso) e confirma.
+              // Antes cada cloak disparava tarefa admin + PowerShell (~2 s) e
+              // o jogo recebia o controle no comeco do menu.
+              bool con = cmd == "cloak|on"; int crc = 1;
+              try {
+                string cli = null;
+                foreach (var cand in new[] {
+                  System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nefarius Software Solutions", "HidHide", "HidHideCLI.exe"),
+                  System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nefarius Software Solutions e.U.", "HidHide", "HidHideCLI.exe"),
+                  System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Nefarius Software Solutions", "HidHide", "HidHideCLI.exe")
+                }) if (System.IO.File.Exists(cand)) { cli = cand; break; }
+                if (cli != null) {
+                  var psi = new ProcessStartInfo(cli, con ? "--cloak-on" : "--cloak-off") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                  using (var pr = Process.Start(psi)) { pr.StandardOutput.ReadToEndAsync(); pr.StandardError.ReadToEndAsync(); if (pr.WaitForExit(4000)) crc = pr.ExitCode; else { try { pr.Kill(); } catch {} } }
+                }
+              } catch {}
+              Out("CLOAK|" + (con ? "on" : "off") + "|" + crc);
+            }
             else if (cmd.StartsWith("gamemute|on")) { uint mp; MuteGame(cmd.Length > 12 && uint.TryParse(cmd.Substring(12), out mp) ? mp : gamePid, true); }
             else if (cmd.StartsWith("gamemute|off")) { uint mp; MuteGame(cmd.Length > 13 && uint.TryParse(cmd.Substring(13), out mp) ? mp : 0, false); }
             else if (cmd == "snap|on") { snapWin = game; snapOn = game != IntPtr.Zero; }
@@ -842,8 +862,10 @@ public static class StarkHelper {
               if (minGame != IntPtr.Zero && IsWindow(minGame)) { game = minGame; gamePid = minGamePid; ShowWindowAsync(minGame, 9); minGame = IntPtr.Zero; minGamePid = 0; try { File.Delete(minF); } catch {} Out("GAMERESTORE"); }
               Front(game); if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor();
             }
-            else if (cmd == "close" && game != IntPtr.Zero) {
+            else if ((cmd == "close" || cmd.StartsWith("close|")) && (game != IntPtr.Zero || cmd.Length > 6)) {
               IntPtr g = game; uint gp = gamePid;
+              if (gp == 0 && cmd.Length > 6) uint.TryParse(cmd.Substring(6), out gp); // fechar de verdade mesmo se o ajudante ja esqueceu a janela
+              if (g == IntPtr.Zero && gp != 0) { /* sem janela conhecida: mata a arvore abaixo */ }
               if (IsWindow(g)) PostMessage(g, 0x0010, IntPtr.Zero, IntPtr.Zero);
               string gn = PName(gp);
               pend = null; pendUntil = DateTime.MinValue; // o pedido de abrir já foi atendido: não adota mais janela nenhuma
@@ -1264,6 +1286,21 @@ async function qrClose(g) { // fecha de verdade (arvore de processos). false = n
   } catch (e) { log('Quick Resume: fechando ' + g.name + ': ' + e); return false; }
   finally { g.closing = false; }
 }
+// Fechar jogo de verdade: pede pro ajudante (WM_CLOSE + mata a arvore em 2 s)
+// e CONFERE; se o processo continuar vivo, fecha pela arvore com identidade
+// conferida (qrClose). Nunca so volta pra home fingindo que fechou.
+function fecharJogoConfirmado(g, pid) {
+  sendCmd(pid ? 'close|' + pid : 'close');
+  if (!g || !g.pids || !g.pids.length) return;
+  setTimeout(async () => {
+    try {
+      const info = await qrProcInfo(g.pids);
+      const vivo = g.pids.some(p => info[p] && qrIdentityOk(g, p, info[p]));
+      if (vivo) { log('Quick Resume: ' + g.name + ' continuou vivo apos Fechar jogo; fechando pela arvore'); await qrClose(g); }
+      else log('Quick Resume: ' + g.name + ' fechado de verdade (processo morreu)');
+    } catch (e) {}
+  }, 4000);
+}
 function qrBringFront(g) { // jogo ja aberto: so traz pra frente, nao abre de novo
   sendCmd('homeprio|off'); unmuteGamePid(g.pid); muteBackgroundGames(g.pid);
   if (helperGame && +helperGame.pid === g.pid) { sendCmd('resume'); return; } // e o jogo que o ajudante esta cuidando (restaura se minimizou)
@@ -1558,6 +1595,7 @@ function onHelper(line) {
     log('aviso de programa escondido: ' + pn + ' · ' + t);
     notice(nome, t && t.trim() ? t.trim() : 'Mandou um aviso');
   }
+  else if (line.startsWith('CLOAK|')) { const p = line.split('|'); if (hidApi && hidApi.confirmCloak) hidApi.confirmCloak(p[1] === 'on', p[2] === '0'); }
   else if (line.startsWith('CLOSED|')) { sendRunning(); notice('Apps fechados', line.slice(7) + ' janela(s) fechada(s)'); }
   else if (line.startsWith('GAME|')) {
     const [, pid, hwnd, ...rest] = line.split('|'); const title = rest.join('|');
@@ -1622,6 +1660,9 @@ function muteBackgroundGames(exceptPid, skipCloud) {
 function unmuteGamePid(pid) { if (+pid) sendCmd('gamemute|off|' + (+pid)); }
 function audioHome() { // tela inicial na frente
   muteBackgroundGames(0);
+  // a sessao de audio do jogo pode nascer depois do pedido (jogo abrindo):
+  // repete algumas vezes enquanto a home estiver na frente
+  for (const t of [1500, 4000, 9000]) setTimeout(() => { if (win && win.isFocused() && !(overlay && overlay.isVisible())) muteBackgroundGames(0); }, t);
   // streaming continua tocando na home; só jogo na nuvem silencia
   if (appWin && !appWin.isDestroyed() && !CLOUD_KEYS.includes(appWin.__key)) appWin.webContents.setAudioMuted(false);
 }
@@ -2255,7 +2296,7 @@ function overlayAction(a) {
   }
   if (a === 'resume') { sendCmd('homeprio|off'); if (helperGame) unmuteGamePid(+helperGame.pid); sendCmd('resume'); }
   else if (a === 'home') goStark();
-  else if (a === 'close') { const pidFechar = helperGame && +helperGame.pid; sendCmd('close'); helperGame = null; const gFechar = openGames.find(x => x.pids.includes(pidFechar)); if (gFechar) qrRemove(gFechar); sendRunning(); goStark(); }
+  else if (a === 'close') { const pidFechar = helperGame && +helperGame.pid; const gFechar = openGames.find(x => x.pids.includes(pidFechar)); fecharJogoConfirmado(gFechar, pidFechar); helperGame = null; if (gFechar) qrRemove(gFechar); sendRunning(); goStark(); }
 }
 ipcMain.handle('overlay:action', (e, a) => overlayAction(a));
 
@@ -3072,7 +3113,7 @@ ipcMain.handle('games:open', () => qrPublic());
 ipcMain.handle('games:resume', (e, id) => { const g = qrFind(id); if (!g || !g.pid) return false; qrBringFront(g); return true; });
 ipcMain.handle('games:close', async (e, id) => {
   const g = qrFind(id); if (!g) return false;
-  if (helperGame && +helperGame.pid === g.pid) { sendCmd('close'); helperGame = null; qrRemove(g); sendRunning(); return true; }
+  if (helperGame && +helperGame.pid === g.pid) { fecharJogoConfirmado(g, g.pid); helperGame = null; qrRemove(g); sendRunning(); return true; }
   return qrClose(g);
 });
 ipcMain.handle('game:resume', () => {
@@ -3086,7 +3127,7 @@ ipcMain.handle('game:close', async () => {
   const g = gameInfo();
   if (g.game) {
     if (g.web) appWin.close();
-    else { const pidFechar = helperGame && +helperGame.pid; sendCmd('close'); helperGame = null; const gf = openGames.find(x => x.pids.includes(pidFechar)); if (gf) qrRemove(gf); }
+    else { const pidFechar = helperGame && +helperGame.pid; const gf = openGames.find(x => x.pids.includes(pidFechar)); fecharJogoConfirmado(gf, pidFechar); helperGame = null; if (gf) qrRemove(gf); }
     sendRunning(); return true;
   }
   const aberto = [...openGames].reverse().find(x => x.pid);
@@ -5179,15 +5220,21 @@ function perfilEmulador(emulador, emuExe) {
     // 1.5x/blending minimo/sem dithering; precache da ISO na RAM tira leitura
     // de disco do meio do jogo; thread pinning + sync com o monitor (59,94Hz)
     // estabilizam o frame pacing. Tela cheia 16:9 sem bordas mantida.
-    if (emulador === 'PCSX2') { setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), [
+    if (emulador === 'PCSX2') { const pcsx2Perfil = [
+      ['Renderer', '14'], // Vulkan: melhor na RX 580 que D3D11/OpenGL no PCSX2
       ['upscale_multiplier', '1.5'], ['MaxAnisotropy', '2'], ['dithering_ps2', '0'],
-      ['accurate_blending_unit', '0'], ['texture_preloading', '1'],
+      ['accurate_blending_unit', '0'], ['texture_preloading', '2'], // completo: menos engasgo de textura nova (16 GB de RAM)
+      ['DisableShaderCache', 'false'], // cache de shaders PERSISTENTE: compila uma vez, reusa nas proximas
       ['CdvdPrecache', 'true'], ['EnableThreadPinning', 'true'], ['SyncToHostRefreshRate', 'true'],
       ['AspectRatio', '16:9'], ['EnableWideScreenPatches', 'true'], ['FMVAspectRatioSwitch', '16:9'],
       ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true'],
       ['Deadzone', '0.12'], ['ButtonDeadzone', '0.05'],
       ['EnablePINE', 'true'], ['PINESlot', '28011'], ['EnableCheats', 'true']
-    ]);
+    ];
+    setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), pcsx2Perfil);
+    // gamesettings/<serial>_<crc>.ini SOBRESREVE o perfil global: sem alinhar
+    // aqui, o jogo roda com o valor velho (shader cache/preload/renderer).
+    try { const gsDir = path.join(raiz, 'gamesettings'); for (const f of fs.readdirSync(gsDir)) if (/\.ini$/i.test(f)) setChaves(path.join(gsDir, f), pcsx2Perfil.filter(([k]) => !['Deadzone', 'ButtonDeadzone', 'EnablePINE', 'PINESlot', 'EnableCheats', 'StartFullscreen'].includes(k))); } catch (e) {}
     // Botao do meio e so do StarkOS: tira o Guide do Analog do PCSX2.
     try { const f = porRaiz(path.join('inis', 'PCSX2.ini')); const t = fs.readFileSync(f, 'utf8'); const t2 = t.replace(/^Analog\s*=.*Guide.*\r?\n/m, ''); if (t2 !== t) fs.writeFileSync(f, t2); } catch (e) {} }
     else if (emulador === 'Dolphin') {
@@ -5746,7 +5793,7 @@ function gowRodando() {
 let gowBootOn = []; // cheats que ja estavam ligados quando o jogo abriu (pnach)
 function gowAoAbrir(nome) { if (gowEh(nome)) gowBootOn = (gowModLoad().on || []).slice(); }
 // --- PINE (IPC do PCSX2): escrita na memoria EE com o jogo rodando ---
-let pineSock = null, pineOk = false, pineEstado = 'desconhecido', pineBusy = false, pineFalhas = 0;
+let pineSock = null, pineOk = false, pineEstado = 'desconhecido', pineBusy = false, pineFalhas = 0, pineVerificou = false;
 function pineFecha() { try { pineSock && pineSock.destroy(); } catch (e) {} pineSock = null; pineOk = false; pineBusy = false; }
 function pineMsg(cmds) { // cmds: [[opcode, Buffer args],...] -> pacote PINE
   const partes = cmds.map(([op, args]) => Buffer.concat([Buffer.from([op]), args || Buffer.alloc(0)]));
@@ -5762,6 +5809,23 @@ function pinePede(cmds, cb) {
   setTimeout(() => fim(null), 1500);
   try { pineSock.write(pineMsg(cmds)); } catch (e) { fim(null); }
 }
+let pineUltimoLog = '';
+function pineLog(msg) { if (msg !== pineUltimoLog) { pineUltimoLog = msg; log(msg); } } // sem repetir a cada 2 s no registro
+function pineIdDoPacote(r) {
+  // PINE MsgGameID (opcode 12): resposta = tamanho(4) + resultado(1) +
+  // tamanho do texto uint32 LE (4, contando o \0 final) + texto + \0.
+  // Ler o texto direto do byte 5 pegava o tamanho (0x0b) e o serial nunca
+  // confirmava (1.42.0: cheats ligados e nada mudava). Fallback: texto cru.
+  if (!r || r.length <= 5 || r[4] !== 0) return '';
+  if (r.length >= 9) {
+    const n = r.readUInt32LE(5);
+    if (n > 0 && n <= 64 && 9 + n <= r.length + 1) {
+      const t = r.slice(9, 9 + n).toString('utf8').replace(/\0.*$/, '').trim();
+      if (t) return t;
+    }
+  }
+  return r.slice(5).toString('utf8').replace(/[^\x20-\x7e].*$/, '').trim();
+}
 function pineConecta() {
   if (pineSock) return;
   const net = require('net');
@@ -5770,9 +5834,9 @@ function pineConecta() {
   s.on('connect', () => {
     // confirma o serial do jogo carregado antes de escrever qualquer coisa
     pinePede([[12, null]], r => {
-      const id = r && r.length > 5 && r[4] === 0 ? r.slice(5).toString('utf8').replace(/\0.*$/, '') : '';
-      if (/SCUS[-_]?97399/i.test(id)) { pineOk = true; pineEstado = 'conectado'; pineFalhas = 0; log('mod gow: PINE conectado, jogo ' + id); }
-      else { pineEstado = id ? 'outro-jogo' : 'sem-resposta'; log('mod gow: PINE sem confirmar God of War (id=' + (id || '?') + '), nao escreve'); pineFecha(); }
+      const id = pineIdDoPacote(r);
+      if (/SCUS[-_]?97399/i.test(id)) { pineOk = true; pineEstado = 'conectado'; pineFalhas = 0; pineLog('mod gow: PINE conectado, jogo ' + id); }
+      else { pineEstado = id ? 'outro-jogo' : 'sem-resposta'; pineLog('mod gow: PINE sem confirmar God of War (id=' + (id || '?') + '), nao escreve'); pineFecha(); }
     });
   });
   s.on('timeout', () => { pineEstado = 'sem-conexao'; pineFecha(); });
@@ -5799,7 +5863,14 @@ function gowFreezeSync() {
       const atual = gowModLoad().on || [];
       if (!atual.length || !gowRodando()) return gowFreezeSync();
       if (!pineSock) { if (++pineFalhas % 5 === 1) pineConecta(); return; }
-      if (pineOk) pinePede(gowEscritas(atual), r => { if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); } });
+      if (pineOk) pinePede(gowEscritas(atual), r => {
+        if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
+        if (!pineVerificou) { // le de volta uma vez: prova que a escrita pegou na memoria
+          pineVerificou = true;
+          const alvo = atual.includes('orbes') ? [0x0076D7D8, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
+          if (alvo) { const a = Buffer.alloc(4); a.writeUInt32LE(alvo[0], 0); setTimeout(() => pinePede([[2, a]], rr => { const v = rr && rr.length >= 9 && rr[4] === 0 ? rr.readUInt32LE(5) : null; log('mod gow: PINE escreveu e leu de volta ' + alvo[2] + '=' + (v == null ? '?' : '0x' + v.toString(16)) + (v === alvo[1] ? ' (confere)' : ' (esperado 0x' + alvo[1].toString(16) + ')')); }), 60); }
+        }
+      });
     }, 400);
     if (gowFreezeT.unref) gowFreezeT.unref();
   } else if (!quer && gowFreezeT) { clearInterval(gowFreezeT); gowFreezeT = null; pineFecha(); pineEstado = 'desconhecido'; }
@@ -5844,6 +5915,7 @@ function gowAplicar(on) {
   for (const crc of ['97464644', 'D6385328']) fs.writeFileSync(path.join(cheatsDir, 'SCUS-97399_' + crc + '.pnach'), linhas.join('\n'));
   gowIniIni(raiz, [['EnableCheats', 'true'], ['EnablePINE', 'true'], ['PINESlot', '28011']]);
   fs.writeFileSync(gowModFile(), JSON.stringify({ on, backupEm, gerenciados: antes.gerenciados || [] }));
+  pineVerificou = false; pineUltimoLog = '';
   log('mod gow: ' + (on.length ? on.join(',') : 'tudo desligado') + (gowRodando() ? ' (dentro do jogo)' : ''));
   gowFreezeSync();
   const pend = gowBootOn.filter(id => !on.includes(id));
@@ -5863,7 +5935,7 @@ function gowSkin(id) {
     // trajes/novo jogo): o caminho seguro e desbloquear os tesouros/extras.
     const on = new Set(gowModLoad().on || []); on.add('tesouros');
     const r = gowAplicar([...on]);
-    r.msg = skin[1] + ': desbloqueio de tesouros/extras ligado (a testar). O traje se escolhe na tela de trajes ao começar um jogo novo — no meio da fase o próprio jogo não troca.';
+    r.msg = skin[1] + ': desbloqueio de tesouros/extras LIGADO (a testar) — o Kratos NÃO troca agora, porque o próprio jogo não troca traje no meio da fase. Caminho direto: feche e abra o God of War, comece um jogo novo e escolha ' + skin[1] + ' na tela de trajes.';
     return r;
   }
   const texDir = path.join(raiz, 'textures', 'SCUS-97399');
@@ -5933,6 +6005,7 @@ try {
     helperKind: () => helperKind,
     menuOuTecladoAberto: () => !!((overlay && overlay.isVisible()) || (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())),
     adminRun: (exe, args, timeout) => adminRunWait(exe, args, timeout),
+    fastCloak: on => { sendCmd(on ? 'cloak|on' : 'cloak|off'); return true; },
     avisaCalmo: (t, x) => notice(t, x),
     avisaProblema: (t, x) => problem(t, x)
   });

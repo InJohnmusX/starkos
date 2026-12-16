@@ -62,6 +62,7 @@ function init(opts) {
   const avisaProblema = opts.avisaProblema || (() => {});
   const adminRun = opts.adminRun || null; // (exe, argsTexto) => Promise<{ok,out,err}|null>: roda como administrador pela tarefa do StarkOS
   const avisaCalmo = opts.avisaCalmo || (() => {}); // aviso uma vez, sem relatório de problema
+  const fastCloak = opts.fastCloak || null; // (on) => bool: ajudante ja elevado roda SO o HidHideCLI --cloak-on/off na hora
 
   const cli = achaCli();
   let ready = false;        // listas conferidas e ajudante próprio: pode esconder
@@ -327,17 +328,50 @@ function init(opts) {
     }, e => { applyPendente = false; throw e; });
   }
 
+  // Caminho rapido (1.42.1): o ajudante ja roda elevado e de pe; ele chama
+  // SO o HidHideCLI --cloak-on/--cloak-off (argumento fixo, nada alem) e
+  // confirma. Antes cada cloak disparava a tarefa de administrador +
+  // PowerShell e demorava ~2 s: o jogo recebia o controle nesse comeco de
+  // menu (teste real do Joao no Mod Menu, 16/12). Sem confirmacao em
+  // 900 ms, cai pro caminho da tarefa (apply).
+  let fastPendente = null; // {on, t0, timer}
+  function tentaRapido(on) {
+    if (!fastCloak || !ready || emergency || helperKind() !== 'exe') return false;
+    if (actual === on) return true;
+    let enviado = false;
+    try { enviado = !!fastCloak(on); } catch (e) {}
+    if (!enviado) return false;
+    if (fastPendente) clearTimeout(fastPendente.timer);
+    const p = { on, t0: Date.now(), timer: null };
+    p.timer = setTimeout(() => { if (fastPendente === p) { fastPendente = null; log('hidhide: caminho rapido sem confirmacao; usando a tarefa de administrador'); apply(); } }, 900);
+    if (p.timer.unref) p.timer.unref();
+    fastPendente = p;
+    return true;
+  }
+  function confirmCloak(on, ok) {
+    const p = fastPendente;
+    if (!p || p.on !== on) return;
+    clearTimeout(p.timer); fastPendente = null;
+    if (ok) {
+      actual = on;
+      log('hidhide: controle ' + (on ? 'escondido dos outros programas (menu/teclado abertos)' : 'visível para tudo de novo') + ' em ' + (Date.now() - p.t0) + ' ms (caminho rapido)');
+      if (desired !== on) apply(); // mudou de ideia no meio: acerta pro estado pedido
+    } else {
+      log('hidhide: caminho rapido falhou; usando a tarefa de administrador');
+      apply();
+    }
+  }
   // Menu/teclado abriram: esconde na hora. Fecharam: mostra depois de uma
   // respirada curta, pra troca menu -> teclado não mostrar o controle no
   // meio (o A que escolheu "Teclado" não pode cair no jogo) e pro botão de
   // voltar já ter soltado quando o jogo voltar a enxergar o controle.
   function cloakWant(on) {
     if (!cli) return;
-    if (on) { desired = true; clearTimeout(offTimer); offTimer = null; apply(); }
+    if (on) { desired = true; clearTimeout(offTimer); offTimer = null; if (!tentaRapido(true)) apply(); }
     else {
       desired = false;
       clearTimeout(offTimer);
-      offTimer = setTimeout(() => { offTimer = null; if (!desired) apply(); }, 300);
+      offTimer = setTimeout(() => { offTimer = null; if (!desired && !tentaRapido(false)) apply(); }, 300);
     }
   }
   // Mostrar já, sem respirada: emergência, voltar ao Windows, fechar,
@@ -346,6 +380,7 @@ function init(opts) {
     desired = false; clearTimeout(offTimer); offTimer = null;
     if (!cli) return Promise.resolve(status());
     if (motivoOff) log('hidhide: mostrando o controle (' + motivoOff + ')');
+    if (tentaRapido(false)) return Promise.resolve(status());
     return apply();
   }
   // Fechando o StarkOS: espera o HidHide responder antes de sair.
@@ -381,7 +416,7 @@ function init(opts) {
     log('hidhide: não instalado neste PC; menu/teclado seguem como antes');
   }
 
-  return { ensure, cloakWant, cloakOffNow, shutdownSync, emergencia, status, available: () => !!cli, ready: () => ready };
+  return { ensure, cloakWant, cloakOffNow, shutdownSync, emergencia, status, confirmCloak, available: () => !!cli, ready: () => ready };
 }
 
 module.exports = { init, _test: { listaTem, cliCandidatos } };
