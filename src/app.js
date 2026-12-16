@@ -398,7 +398,7 @@ function renderHero() {
   const last = cfg.lastPlayed[it.id];
   const isRun = isOpen(it);
   const pt = playtime[it.id] ? ' · Tempo jogado: ' + fmtT(playtime[it.id]) : '';
-  $('heroSub').textContent = (isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir')) + (it.kind === 'game' ? pt : '');
+  $('heroSub').textContent = (it.emu && it.sistema ? it.sistema + ' · ' : '') + (isRun ? 'Aberto agora — continue de onde parou' : last ? 'Aberto pela última vez ' + quando(last) : (it.kind === 'game' ? 'Pronto pra jogar' : 'Pronto pra abrir')) + (it.kind === 'game' ? pt : '');
   $('btnJogar').textContent = isRun ? 'Continuar' : it.kind === 'game' ? 'Jogar' : 'Abrir';
   heroCtrl(it);
   paintHomeBg();
@@ -951,8 +951,9 @@ async function scan(showToast) {
   }
   // tudo que foi instalado de novo vai direto pra tela inicial
   const ids = all.map(a => a.id);
+  cfg.pinned = cfg.pinned.filter(p => p.fixo || !(cfg.hidden || []).includes(p.id)); // escondido sai da home (fixado manualmente fica)
   if (cfg.known) {
-    const novos = all.filter(a => !cfg.known.includes(a.id) && a.id !== GALERIA.id && a.id !== YOUTUBE.id && !TVAPPS.some(t => t.id === a.id));
+    const novos = all.filter(a => !cfg.known.includes(a.id) && !(cfg.hidden || []).includes(a.id) && a.id !== GALERIA.id && a.id !== YOUTUBE.id && !TVAPPS.some(t => t.id === a.id));
     for (const a of novos.reverse()) pinFront(a);
     if (novos.length) ST.dlSeen(novos.map(a => a.name)).catch(() => {}); // tira da aba Downloads o que já instalou
     if (novos.length === 1) toast(novos[0].name + ' foi pra tela inicial');
@@ -996,6 +997,7 @@ async function launch(it) {
   pinFront(it);
   requestAnimationFrame(() => { renderTiles(); save(); });
   const err = await go;
+  if (err && String(err).startsWith('MSG:')) { hideLoading(); modal(it.name, String(err).slice(4), [{ label: 'Entendi' }]); return; } // ex.: falta BIOS — só a mensagem, sem abrir programa nenhum
   if (err) { hideLoading(); toast('Não deu pra abrir ' + it.name); S.problem('Não deu pra abrir ' + it.name, err); }
 }
 // Cartãozinho que mostra o jogo ou app abrindo, ao vivo
@@ -1114,7 +1116,7 @@ function menuTile(i) {
     ...(it.id.startsWith('epic:') ? [{ label: 'Ver conquistas na Epic', fn: () => { S.achEpic(); toast('Abra o jogo na biblioteca da Epic pra ver as conquistas'); } }] : []),
     { label: it.fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     { label: 'Remover da tela inicial', danger: true, fn: () => { cfg.pinned.splice(p, 1); if (sel > cfg.pinned.length) sel = cfg.pinned.length; save(); renderTiles(); setFocus(document.querySelector(`.tile[data-i="${sel}"]`), true); toast(it.name + ' saiu da tela inicial'); } },
-    ...(FIXED.includes(it.id) ? [] : [{ label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]),
+    ...(FIXED.includes(it.id) || it.emu ? [] : [{ label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]), // jogo de emulador nao desinstala (apagaria o emulador/pasta)
     { label: 'Cancelar' }
   ]);
   return true;
@@ -1128,7 +1130,7 @@ function menuGrid(it) {
     { label: (cfg.pinned.find(p => p.id === it.id) || {}).fixo ? 'Desafixar da tela inicial' : 'Fixar na tela inicial', fn: () => toggleFix(it) },
     ...(FIXED.includes(it.id) ? [] : [
       { label: 'Esconder desta lista', fn: () => { cfg.hidden = [...(cfg.hidden || []), it.id]; save(); renderGrid(); toast(it.name + ' foi escondido'); } },
-      { label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }]),
+      ...(it.emu ? [] : [{ label: 'Desinstalar', danger: true, fn: () => desinstalar(it) }])]),
     { label: 'Cancelar' }
   ]);
 }

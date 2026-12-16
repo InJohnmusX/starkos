@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.4 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.4"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.5 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.5"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -448,6 +448,18 @@ const regras = [
   ['1.41.4 Biblioteca: ISO na pasta PS2 aponta PCSX2 e launchRom valida extensao',
     () => /pastaHint/.test(fmain) && /ROM_SYSTEM\[romExt\]/.test(fmain) && /-fullscreen/.test(fmain)],
 
+  ['1.41.5 jogo de emulador vira tile na tela inicial com capa e abre direto em tela cheia',
+    () => /jogosEmulador/.test(main) && /type: 'rom'/.test(main) && /abrirRomTile/.test(main)
+      && /argsEmulador/.test(main) && /-fullscreen/.test(main) && /pastaJogosStark\(\), \.\.\.steamLibs/.test(main)],
+  ['1.41.5 tile de emulador: capa nunca e jogo, sem BIOS so mensagem, oculto/fixado respeitados',
+    () => /capa nunca e jogo/.test(main) && /MSG:Falta a BIOS/.test(main) && /startsWith\('MSG:'\)/.test(app)
+      && /escondido sai da home/.test(app) && /it\.emu/.test(app) && /romsVistas/.test(main)],
+  ['1.41.5 capa obrigatoria: sem capa do pacote, arte desenhada com nome e sistema, nunca tile sem imagem',
+    () => /function capaDesenhada/.test(main) && /capaDesenhada\(nome, pacote\.sistema\)/.test(main) && /data:image\/svg\+xml/.test(main)],
+  ['1.41.5 perfil do PC (i5-6500/RX 580): desempenho + tela cheia 16:9 nos 5 emuladores antes de abrir',
+    () => /function perfilEmulador/.test(main) && /perfilEmulador\(l\.emu, emu\)/.test(main) && /perfilEmulador\(jogo\.emulador, emu\)/.test(main)
+      && /upscale_multiplier', '2'/.test(main) && /EnableWideScreenPatches', 'true'/.test(main) && /WidescreenHack', 'True'/.test(main)
+      && /lockAspectRatio', '0'/.test(main) && /aspect_ratio_index', '"1"'/.test(main)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

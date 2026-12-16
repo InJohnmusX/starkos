@@ -131,3 +131,19 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
 ## 1.41.4 (Abrir jogo abria a capa no Fotos)
 - João clicou duas vezes em "Abrir jogo" (God of War, sem BIOS) e abriu a CAPA num visualizador estranho. Causa provada pelo código + registro (frente=explorer -> frente=photos): sem BIOS, o modal focava o botão "Abrir a pasta da BIOS"; o segundo clique caía nele, abria o Explorer na pasta, e lá o duplo clique abria o primeiro arquivo (capa.jpg, alfabeticamente antes da ISO) no Fotos. O botão "Abrir pasta" ao lado levava ao mesmo beco.
 - Correção: sem BIOS/patch, mensagem clara DENTRO do StarkOS com só "Entendi" — nenhum programa abre; item com jogo não mostra "Abrir pasta"; duplo clique tem guarda (Downloads e Biblioteca); capa/imagem/txt nunca é romFile nem abre como jogo (launchRom valida extensão); Biblioteca aponta ISO da pasta PS2 pro PCSX2 (antes "Disco (ISO)" sem emulador) e PCSX2 sem BIOS pela Biblioteca também só avisa, sem abrir nada. Pacote organizado em subpasta própria PS2\God of War 1 DUB IA RIPADO (ISO + capa juntos).
+
+## 1.41.5 (jogo de emulador na tela inicial)
+- João perguntou se joga entrando no app do emulador PS2 ou se o jogo aparece na tela inicial. Experiência certa: jogo organizado em Documentos\Jogos StarkOS (pastas PS2/PSP/GameCube-Wii/GBA/Retro, pacote com ROM + capa ou ROM solta na pasta do sistema) vira jogo normal da biblioteca — tile na tela inicial com a capa do pacote, nome limpo (sem serial na frente) e sistema no hero; apertar o tile abre direto no emulador certo em tela cheia (PCSX2/PPSSPP/Dolphin/mGBA/RetroArch, mesmos argumentos do "Abrir jogo" dos Downloads via argsEmulador), sem entrar no app do emulador. Continua também em Biblioteca > Emuladores e ROMs e Downloads > Abrir jogo.
+- Sem duplicar: dedupe por ROM e por id (emu:plataforma:nome, mesmo id do Quick Resume do Abrir jogo); jogo novo entra na home pelo mecanismo de "instalado de novo vai pra tela inicial", respeitando escondidos (cfg.hidden sai da home e não entra) e fixados (fixo fica). Pasta Jogos StarkOS é vigiada: jogo organizado aparece sem reiniciar; varredura usa o cache da biblioteca (scanCache), sem custo novo na home.
+- Capa/imagem/txt nunca é jogo (validação na varredura e no lançamento); patch/pasta do disco não viram tile; Backups/Saves/BIOS fora. Sem BIOS de PS2 ou sem emulador: só mensagem dentro do StarkOS ('MSG:...' -> modal Entendi), nenhum programa abre. Tile de emulador não tem "Desinstalar" (apagaria emulador/pasta). Quick Resume/fundo vivo: tile é kind game com target = exe do emulador, conta nos 2 abertos como qualquer jogo.
+- Capa obrigatória (reforço do João): todo jogo de emulador na tela inicial
+  tem capa/foto identificável — capa do pacote ou, sem capa, arte desenhada
+  (`capaDesenhada`: nome do jogo + sistema, SVG embutido). Nunca tile sem
+  imagem.
+- Perfil do PC dele (i5-6500 + RX 580 2048SP + 16 GB, 1080p) aplicado pelo
+  StarkOS nas configs dos 5 emuladores antes de abrir qualquer jogo
+  (`perfilEmulador`, tile e Downloads): PCSX2 2x/Vulkan/AF4/dithering sem
+  escala/MTVU/vsync + 16:9 com widescreen patch; Dolphin 2x/16:9/Widescreen
+  Hack; PPSSPP 3x tela cheia (PSP já é 16:9); mGBA tela cheia preenchendo
+  (GBA 3:2 estica); RetroArch 16:9/tela cheia/vsync/threaded. Saves e
+  controles intactos. God of War lento era upscale 3x + 4:3 automático.

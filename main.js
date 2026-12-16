@@ -2499,6 +2499,91 @@ async function steamArtFor(list) {
   await Promise.race([Promise.all([0, 1, 2, 3].map(async () => { while (fila.length) await one(fila.shift()); })), new Promise(r => setTimeout(r, 6000))]);
   if (changed) writeJson(f, cache);
 }
+// Jogos de emulador organizados em Documentos\Jogos StarkOS viram jogos
+// normais da biblioteca: aparecem como tile na tela inicial (com a capa do
+// pacote quando houver) e apertar o tile abre direto no emulador certo em
+// tela cheia, sem entrar no app do emulador. Tambem continuam em
+// Biblioteca > Emuladores e ROMs e Downloads > Abrir jogo. Capa/imagem
+// nunca vira jogo; patch/pasta do disco nao entram; Backups/Saves/BIOS fora.
+const emuExeCache = {};
+function emuladorExe(nome) {
+  if (!(nome in emuExeCache)) emuExeCache[nome] = acharEmulador(nome);
+  return emuExeCache[nome];
+}
+function nomeJogoEmu(nome) {
+  return String(nome || '').replace(/^((SLUS|SCUS|SLES|SCES|SLPS|SCPS|SLPM|SCAJ|SLKA)[ ]?\d{3}[. ]?\d{2})[ ]+/i, '').trim() || String(nome || '');
+}
+
+// Capa obrigatoria: sem capa do pacote, arte desenhada com nome do jogo e
+// sistema (nunca tile sem imagem). SVG embutido, sem baixar nada.
+function capaDesenhada(nome, sistema) {
+  const esc = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  let h = 0; for (const c of String(nome)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const hue = h % 360;
+  const palavras = String(nome || 'Jogo').split(/\s+/);
+  const linhas = []; let atual = '';
+  for (const w of palavras) { if ((atual + ' ' + w).trim().length > 14 && atual) { linhas.push(atual); atual = w; } else atual = (atual + ' ' + w).trim(); }
+  if (atual) linhas.push(atual);
+  const tam = linhas.some(l => l.length > 12) ? 54 : 68;
+  const y0 = 450 - (linhas.length - 1) * (tam * 0.62);
+  const textos = linhas.slice(0, 5).map((l, i) => `<text x="300" y="${Math.round(y0 + i * tam * 1.24)}" font-family="Segoe UI, Arial, sans-serif" font-size="${tam}" font-weight="800" fill="#f4f6ff" text-anchor="middle">${esc(l)}</text>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},72%,38%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},78%,14%)"/></linearGradient></defs><rect width="600" height="900" fill="url(#g)"/><circle cx="470" cy="150" r="190" fill="rgba(255,255,255,0.10)"/><circle cx="90" cy="790" r="150" fill="rgba(0,0,0,0.22)"/><rect x="150" y="84" width="300" height="52" rx="26" fill="rgba(0,0,0,0.35)"/><text x="300" y="119" font-family="Segoe UI, Arial, sans-serif" font-size="27" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(sistema || 'Emulador')}</text>${textos}<g transform="translate(215,690)" fill="rgba(255,255,255,0.92)"><rect x="0" y="18" width="170" height="78" rx="39"/><rect x="38" y="42" width="16" height="34" rx="4" fill="hsl(${hue},70%,30%)"/><rect x="29" y="51" width="34" height="16" rx="4" fill="hsl(${hue},70%,30%)"/><circle cx="122" cy="48" r="10" fill="hsl(${hue},70%,30%)"/><circle cx="144" cy="68" r="10" fill="hsl(${hue},70%,30%)"/></g></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+function jogosEmulador() {
+  const out = [], romsVistas = new Set(), idsVistos = new Set();
+  const raiz = pastaJogosStark();
+  if (!fs.existsSync(raiz)) return out;
+  const platDaPasta = { 'PS2': 'ps2', 'PSP': 'psp', 'GameCube-Wii': 'gcwii', 'GBA': 'gba', 'Retro': 'retro' };
+  const empurra = (pacote) => {
+    if (!pacote || pacote.tipo || !pacote.romFile) return;
+    if (/\.(jpe?g|png|webp|gif|bmp|txt|nfo|md)$/i.test(pacote.romFile)) return; // capa nunca e jogo
+    const chaveRom = path.resolve(pacote.romFile).toLowerCase();
+    if (romsVistas.has(chaveRom)) return;
+    romsVistas.add(chaveRom);
+    const nome = nomeJogoEmu(pacote.nome);
+    let id = 'emu:' + pacote.plataforma + ':' + normNomeJogo(nome);
+    if (idsVistos.has(id)) { // mesmo nome, outro arquivo: id estavel pelo caminho
+      let h = 0; for (const c of chaveRom) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      id += ':' + h.toString(36);
+    }
+    idsVistos.add(id);
+    const exe = emuladorExe(pacote.emulador);
+    out.push({
+      id, name: nome, kind: 'game', emu: true, sistema: pacote.sistema,
+      launch: { type: 'rom', value: pacote.romFile, emu: pacote.emulador, plataforma: pacote.plataforma },
+      target: exe || '', iconPath: exe || '',
+      art: pacote.capa || capaDesenhada(nome, pacote.sistema)
+    });
+  };
+  const varrePasta = (dir, platFixa) => {
+    let itens; try { itens = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const it of itens) {
+      if (it.isSymbolicLink()) continue;
+      const p = path.join(dir, it.name);
+      if (it.isDirectory()) {
+        if (/^(backups|saves|bios)$/i.test(it.name)) continue;
+        if (!platFixa && platDaPasta[it.name]) continue; // pastas do sistema ja varridas acima
+        empurra(detectarJogoPacote(p, it.name)); // pacote: ROM + capa juntos
+      } else if (it.isFile() && platFixa && EXT_ROM.test(it.name)) {
+        // ROM solta na pasta do sistema: capa e a imagem de mesmo nome/capa.*
+        const base = it.name.replace(/\.[^.]+$/, '');
+        const capaArq = itens.find(x => x.isFile() && /\.(jpe?g|png|webp)$/i.test(x.name)
+          && (x.name.replace(/\.[^.]+$/, '').toLowerCase() === base.toLowerCase() || /^(capa|cover|box|front)$/i.test(x.name.replace(/\.[^.]+$/, ''))));
+        const info = PLATAFORMA[platFixa];
+        empurra({
+          plataforma: platFixa, sistema: info.sistema, emulador: info.emulador,
+          nome: base.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim(),
+          romFile: p, capa: capaArq ? pathToFileURL(path.join(dir, capaArq.name)).href : ''
+        });
+      }
+    }
+  };
+  for (const sub of Object.keys(platDaPasta)) varrePasta(path.join(raiz, sub), platDaPasta[sub]);
+  varrePasta(raiz, null); // pacote organizado direto na raiz tambem entra
+  if (out.length) log('procura: ' + out.length + ' jogo(s) de emulador em Documentos\\Jogos StarkOS');
+  return out;
+}
 async function scanAll() {
   log('procura: começando');
   const env = process.env, sc = [];
@@ -2506,7 +2591,7 @@ async function scanAll() {
    path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'),
    app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop')].forEach(d => scanShortcuts(d, sc, 0));
 
-  const games = [...await steamGames(), ...epicGames()].filter((g, i, a) => a.findIndex(x => x.id === g.id) === i);
+  const games = [...await steamGames(), ...epicGames(), ...jogosEmulador()].filter((g, i, a) => a.findIndex(x => x.id === g.id) === i);
   const apps = [];
   const norm = n => String(n).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
   const seen = new Set(games.map(g => norm(g.name)));
@@ -2514,7 +2599,7 @@ async function scanAll() {
   const seenTarget = new Set();
   const similar = k => k.length >= 6 && games.some(g => { const n = norm(g.name); return n.length >= 6 && (n.startsWith(k) || k.startsWith(n)); });
 
-  const info = await shortcutInfo([...sc.map(x => x.file), ...fixedItems().map(f => f.iconPath), ...games.map(g => g.iconPath)]);
+  const info = await shortcutInfo([...sc.map(x => x.file), ...fixedItems().map(f => f.iconPath), ...games.map(g => g.iconPath).filter(Boolean)]);
   for (const s of sc) {
     const key = norm(s.name);
     if (!key || seen.has(key)) continue;
@@ -2588,7 +2673,7 @@ async function scanAll() {
     const extra = games.filter(g => String(g.id).startsWith('reg:')).map(g => g.iconPath);
     if (extra.length) Object.assign(info, await shortcutInfo(extra));
   } catch (e) {}
-  await steamArtFor(games.filter(g => !g.art && !String(g.id).startsWith('steam:')));
+  await steamArtFor(games.filter(g => !g.art && !g.emu && !String(g.id).startsWith('steam:'))); // jogo de emulador usa a capa do pacote, nao arte de outro jogo da Steam
   const byName = (a, b) => a.name.localeCompare(b.name, 'pt');
   games.sort(byName); apps.sort(byName);
   const all = [...fixedItems(), ...games, ...apps];
@@ -2781,7 +2866,7 @@ function libChanged() {
 }
 function watchLib() {
   const env = process.env;
-  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), 'C:\\XboxGames', 'D:\\XboxGames', path.join(env.APPDATA || '', '.minecraft', 'versions'), ...steamLibs];
+  const dirs = [path.join(env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'), path.join(env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'), app.getPath('desktop'), path.join(env.PUBLIC || 'C:\\Users\\Public', 'Desktop'), path.join(env.ProgramData || 'C:\\ProgramData', 'Epic\\EpicGamesLauncher\\Data\\Manifests'), 'C:\\XboxGames', 'D:\\XboxGames', path.join(env.APPDATA || '', '.minecraft', 'versions'), pastaJogosStark(), ...steamLibs]; // jogo de emulador organizado aparece na tela inicial sem reiniciar
   for (const d of dirs) {
     try { fs.watch(d, { recursive: !/steamapps$/i.test(d) }, (ev, file) => {
       if (/steamapps$/i.test(d) && !/^appmanifest_/i.test(String(file))) return;
@@ -2917,6 +3002,7 @@ ipcMain.handle('launch', async (e, item) => {
     sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
     const l = item.launch || {};
     if (l.type === 'webapp') { openWebApp(l.value); return ''; }
+    if (l.type === 'rom') { const r = abrirRomTile(item); if (r) qrLaunchFailed(qrEntry); return r; } // tile de emulador: direto em tela cheia
     if (item.id === 'explorer') { await openExplorer(); return ''; }
     if (l.type === 'aumid') { // app da Microsoft Store: abre direto pelo Windows (sem depender da área de trabalho)
       const aumid = String(l.value).split(String.fromCharCode(92)).pop();
@@ -4936,6 +5022,82 @@ function adotarJogoMovido(d, achado) {
   log('jogo transferido localizado: ' + achado.jogo.nome + ' agora em ' + achado.dest);
   dlSave(); dlSend();
 }
+// argumentos de tela cheia de cada emulador (Downloads e tile da home usam os mesmos)
+
+// Perfil padrao do PC do Joao (i5-6500 + RX 580 2048SP + 16 GB, 1080p):
+// desempenho sem travar + tela cheia 16:9 sem bordas pretas, aplicado nas
+// configs dos 5 emuladores antes de abrir qualquer jogo (futuros tambem).
+// So mexe nas chaves de video/tela; saves e controles intactos.
+function perfilEmulador(emulador, emuExe) {
+  try {
+    const base = path.dirname(emuExe);
+    const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const raiz = path.join(local, 'Emuladores', emulador);
+    const porRaiz = rel => { const a = path.join(raiz, rel); return fs.existsSync(a) ? a : path.join(base, rel); };
+    const setChaves = (file, pares) => {
+      if (!fs.existsSync(file)) return;
+      let txt = fs.readFileSync(file, 'utf8');
+      for (const [k, v] of pares) {
+        const re = new RegExp('^(\\s*' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*=\\s*).*$', 'm');
+        txt = re.test(txt) ? txt.replace(re, '$1' + v) : txt.replace(/\s*$/, '\n' + k + ' = ' + v + '\n');
+      }
+      fs.writeFileSync(file, txt);
+    };
+    if (emulador === 'PCSX2') setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), [
+      ['upscale_multiplier', '2'], ['MaxAnisotropy', '4'], ['dithering_ps2', '1'],
+      ['AspectRatio', '16:9'], ['EnableWideScreenPatches', 'true'], ['FMVAspectRatioSwitch', '16:9'],
+      ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true']
+    ]);
+    else if (emulador === 'Dolphin') {
+      setChaves(porRaiz(path.join('User', 'Config', 'Dolphin.ini')), [['Fullscreen', 'True']]);
+      setChaves(porRaiz(path.join('User', 'Config', 'GFX.ini')), [
+        ['InternalResolution', '2'], ['AspectRatio', '1'], ['WidescreenHack', 'True'], ['VSync', 'True']
+      ]);
+    } else if (emulador === 'PPSSPP') setChaves(porRaiz(path.join('memstick', 'PSP', 'SYSTEM', 'ppsspp.ini')), [
+      ['InternalResolution', '3'], ['FullScreen', 'True'], ['FrameSkip', '0'], ['AutoFrameSkip', 'False']
+    ]);
+    else if (emulador === 'mGBA') setChaves(porRaiz('config.ini'), [
+      ['fullscreen', '1'], ['lockAspectRatio', '0'], ['videoSync', '1']
+    ]);
+    else if (emulador === 'RetroArch') setChaves(porRaiz('retroarch.cfg'), [
+      ['aspect_ratio_index', '"1"'], ['video_aspect_ratio', '"1.777800"'],
+      ['video_fullscreen', '"true"'], ['video_vsync', '"true"'], ['video_threaded', '"true"'],
+      ['video_scale_integer', '"false"']
+    ]);
+  } catch (e) { log('perfil emulador ' + emulador + ': ' + e); }
+}
+function argsEmulador(emulador, emu, rom) {
+  if (emulador === 'PCSX2') return ['-fullscreen', rom];
+  if (emulador === 'PPSSPP') return ['--fullscreen', rom];
+  if (emulador === 'Dolphin') return ['-b', '-C', 'Dolphin.Display.Fullscreen=True', '-e', rom];
+  if (emulador === 'mGBA') return ['-f', rom];
+  const coreNome = RETRO_CORES[path.extname(rom).toLowerCase().slice(1)];
+  const core = coreNome && [path.join(path.dirname(emu), 'cores', coreNome), path.join(path.dirname(emu), coreNome)].find(f => fs.existsSync(f));
+  return core ? ['-f', '-L', core, rom] : ['-f', rom];
+}
+// Tile da tela inicial/Biblioteca de jogo de emulador: revalida ROM dentro de
+// Documentos\Jogos StarkOS + extensao de jogo + emulador da whitelist.
+// Sem BIOS (PS2) ou sem emulador: devolve 'MSG:...' e a tela so mostra a
+// mensagem, sem abrir programa nenhum (nunca capa/Explorer/Fotos).
+function abrirRomTile(item) {
+  const l = (item && item.launch) || {};
+  const rom = String(l.value || '');
+  if (!dentroDe(rom, pastaJogosStark()) || !EXT_ROM.test(rom) || /\.(jpe?g|png|webp|gif|bmp|txt|nfo|md)$/i.test(rom) || !fs.existsSync(rom)) {
+    return 'MSG:Não achei esse jogo em Documentos\\Jogos StarkOS. Se você moveu ele, coloque de volta na pasta do sistema (ex.: Documentos\\Jogos StarkOS\\PS2) e aperte de novo.';
+  }
+  const emu = emuladorExe(l.emu);
+  if (!emu) return 'MSG:O emulador ' + l.emu + ' não foi encontrado em AppData\\Local\\Emuladores. Instale/configure ele e aperte de novo — o jogo continua em ' + caminhoBonito(path.dirname(rom)) + '.';
+  if (l.plataforma === 'ps2' && !temBiosPs2(emu)) {
+    try { fs.mkdirSync(pastaBiosStark(), { recursive: true }); } catch (e) {}
+    return 'MSG:Falta a BIOS do PlayStation 2, então não abri o PCSX2 pra não cair numa tela confusa.\n\nColoque o arquivo da sua BIOS (o .bin que você já tem) nesta pasta:\nDocumentos\\Jogos StarkOS\\BIOS\n\nDepois aperte o jogo de novo.';
+  }
+  perfilEmulador(l.emu, emu);
+  const child = spawn(emu, argsEmulador(l.emu, emu, rom), { detached: true, shell: false, stdio: 'ignore', cwd: path.dirname(emu), windowsHide: false });
+  child.on('error', e => log('abrir jogo ' + item.name + ': ' + e));
+  child.unref();
+  log('abrindo jogo de emulador pelo tile: ' + item.name + ' no ' + l.emu + ' em tela cheia');
+  return '';
+}
 // "Abrir jogo": revalida tudo na hora (pasta dentro de Downloads, ROM dentro
 // da pasta do pacote, emulador da whitelist) e abre em tela cheia, sem shell
 function abrirJogoPacote(d) {
@@ -4962,18 +5124,10 @@ function abrirJogoPacote(d) {
     return { ok: false, erro: 'sem-bios', msg: 'Falta a BIOS do PlayStation 2, então não abri o PCSX2 pra não cair numa tela confusa.\n\nColoque o arquivo da sua BIOS (o .bin que você já tem) nesta pasta:\nDocumentos\\Jogos StarkOS\\BIOS\n\nDepois aperte Abrir jogo de novo. O jogo está em ' + caminhoBonito(dest) + '.' };
   }
   const rom = jogo.romFile;
-  let args;
-  if (jogo.emulador === 'PCSX2') args = ['-fullscreen', rom];
-  else if (jogo.emulador === 'PPSSPP') args = ['--fullscreen', rom];
-  else if (jogo.emulador === 'Dolphin') args = ['-b', '-C', 'Dolphin.Display.Fullscreen=True', '-e', rom];
-  else if (jogo.emulador === 'mGBA') args = ['-f', rom];
-  else { // RetroArch: tela cheia + core da extensão, se o core estiver instalado
-    const coreNome = RETRO_CORES[path.extname(rom).toLowerCase().slice(1)];
-    const core = coreNome && [path.join(path.dirname(emu), 'cores', coreNome), path.join(path.dirname(emu), coreNome)].find(f => fs.existsSync(f));
-    args = core ? ['-f', '-L', core, rom] : ['-f', rom];
-  }
+  perfilEmulador(jogo.emulador, emu);
+  const args = argsEmulador(jogo.emulador, emu, rom);
   try {
-    pendingLaunch = { id: 'emu:' + jogo.plataforma + ':' + jogo.nome, name: jogo.nome, kind: 'game', at: Date.now() };
+    pendingLaunch = { id: 'emu:' + jogo.plataforma + ':' + normNomeJogo(nomeJogoEmu(jogo.nome)), name: nomeJogoEmu(jogo.nome), kind: 'game', at: Date.now() };
     if (!qrFind(pendingLaunch.id)) { qrCreate({ id: pendingLaunch.id, name: jogo.nome, target: emu }); qrSend(); }
     sendCmd('launch|game');
     const child = spawn(emu, args, { detached: true, shell: false, stdio: 'ignore', cwd: path.dirname(emu), windowsHide: false });
