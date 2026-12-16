@@ -686,15 +686,22 @@ public static class StarkHelper {
             else if (cmd.StartsWith("frontpid|")) {
               // app que abriu atrás da tela do StarkOS (apps da Microsoft Store): traz a janela dele pra frente
               uint want; if (uint.TryParse(cmd.Substring(9), out want) && want != 0) {
-                IntPtr found = IntPtr.Zero;
+                // 1.42.5 Toy Story 3: processo vivo com musica, janela INVISIVEL
+                // (MainWindowHandle 0): frontpid so olhava janela visivel e nunca
+                // trazia. Agora inclui invisivel/minimizada, escolhe a maior,
+                // restaura/mostra e adota como jogo (GAME|) pra fechar/mudo valerem.
+                IntPtr found = IntPtr.Zero; long bestArea = -1;
                 EnumWindows((h, l) => {
-                  if (!IsWindowVisible(h)) return true;
                   uint wp; GetWindowThreadProcessId(h, out wp);
-                  if (wp == want) { found = h; return false; }
-                  if (Cls(h) == "ApplicationFrameWindow") { IntPtr cw = FindWindowEx(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null); uint cp = 0; if (cw != IntPtr.Zero) GetWindowThreadProcessId(cw, out cp); if (cp == want) { found = h; return false; } }
+                  if (wp == want) { RECT wr; GetWindowRect(h, out wr); long area = (long)Math.Max(0, wr.r - wr.l) * Math.Max(0, wr.b - wr.t); if (IsWindowVisible(h)) area += 1L << 40; if (area > bestArea) { bestArea = area; found = h; } return true; }
+                  if (Cls(h) == "ApplicationFrameWindow") { IntPtr cw = FindWindowEx(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null); uint cp = 0; if (cw != IntPtr.Zero) GetWindowThreadProcessId(cw, out cp); if (cp == want) { found = h; bestArea = long.MaxValue; return false; } }
                   return true;
                 }, IntPtr.Zero);
-                if (found != IntPtr.Zero && GetForegroundWindow() != found) { ShowWindowAsync(found, 9); Front(found); }
+                if (found != IntPtr.Zero) {
+                  if (!IsWindowVisible(found)) ShowWindowAsync(found, 5); // SW_SHOW: janela escondida volta
+                  ShowWindowAsync(found, 9); Front(found); // SW_RESTORE + frente
+                  if (gamePid != want) { game = found; gamePid = want; Out("GAME|" + want + "|" + found.ToInt64() + "|" + Title(found)); }
+                }
               }
             }
             else if (cmd.StartsWith("frontproc|")) {
@@ -1182,6 +1189,26 @@ function qrProcInfo(pids) {
     r(out);
   }));
 }
+// Jogo aberto mas janela nunca adotada (invisivel, ex. Toy Story 3 1.42.4):
+// descobre o processo pelo nome do .exe + identidade (pasta/nome) pra
+// Continuar trazer pra frente, Fechar fechar de verdade e o mudo na home valer.
+function qrDiscoverPid(g) {
+  if (!g || g.pid || !g.exeName) return Promise.resolve(0);
+  const nome = String(g.exeName).replace(/'/g, "''");
+  const cmd = "try { Get-Process -Name '" + nome + "' -ErrorAction Stop | ForEach-Object { $c=''; try { $c=$_.Path } catch {}; \"$($_.Id)|$($_.ProcessName)|$c\" } } catch {}";
+  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], { windowsHide: true, timeout: 8000 }, (e, so) => {
+    for (const l of String(so || '').split(/\r?\n/)) {
+      const m = l.match(/^(\d+)\|([^|]*)\|(.*)$/); if (!m) continue;
+      const pid = +m[1], info = { name: m[2], path: m[3].trim() };
+      if (qrIdentityOk(g, pid, info)) {
+        g.pid = pid; if (!g.pids.includes(pid)) g.pids.push(pid); g.procs[pid] = info; g.lastSeenAt = Date.now();
+        log('Quick Resume: ' + g.name + ' processo descoberto pelo nome (pid ' + pid + '), janela nao tinha sido adotada');
+        qrSend(); return r(pid);
+      }
+    }
+    r(0);
+  }));
+}
 function qrRecordProc(g, pid) {
   qrProcInfo([pid]).then(info => {
     const i = info[pid]; if (!i) return;
@@ -1219,6 +1246,7 @@ async function qrVerify() { // jogo que fechou sozinho sai da lista
   qrVerifying = true;
   try {
     qrPrunePending();
+    for (const g of openGames.filter(x => !x.pid)) await qrDiscoverPid(g);
     const comPid = openGames.filter(g => g.pid);
     if (!comPid.length) return;
     const info = await qrProcInfo(comPid.flatMap(g => g.pids));
@@ -1239,7 +1267,7 @@ async function qrVerify() { // jogo que fechou sozinho sai da lista
   } catch (e) { log('Quick Resume: conferindo jogos abertos: ' + e); }
   finally { qrVerifying = false; }
 }
-setInterval(() => { if (openGames.some(g => g.pid)) qrVerify(); }, 12000); // so gasta CPU se tiver jogo aberto
+setInterval(() => { if (openGames.length) qrVerify(); }, 12000); // so gasta CPU se tiver jogo aberto
 function qrIdentityOk(g, pid, i) {
   if (!i || !i.name) return false;
   if (pid === process.pid || pid === helperPid) return false;
@@ -1255,6 +1283,7 @@ function qrIdentityOk(g, pid, i) {
 }
 async function qrClose(g) { // fecha de verdade (arvore de processos). false = nao deu pra identificar com seguranca, nao fechou
   if (!g || g.closing) return false;
+  if (!g.pid) await qrDiscoverPid(g); // janela invisivel: fechar tem que funcionar mesmo assim (1.42.5)
   if (!g.pid) {
     if (Date.now() - g.openedAt >= 150000) { qrRemove(g); return true; }
     log('Quick Resume: ' + g.name + ' ainda esta abrindo, nao fechei'); return false;
@@ -1307,7 +1336,7 @@ function fecharJogoConfirmado(g, pid) {
 function qrBringFront(g) { // jogo ja aberto: so traz pra frente, nao abre de novo
   sendCmd('homeprio|off'); unmuteGamePid(g.pid); muteBackgroundGames(g.pid);
   if (helperGame && +helperGame.pid === g.pid) { sendCmd('resume'); return; } // e o jogo que o ajudante esta cuidando (restaura se minimizou)
-  if (!g.pid) return; // ainda abrindo: a janela aparece sozinha
+  if (!g.pid) { qrDiscoverPid(g).then(pid => { if (pid) qrBringFront(g); }); return; } // janela invisivel: descobre e traz
   sendCmd('frontpid|' + g.pid);
   for (const t of [700, 1800]) setTimeout(() => { if (win && win.isFocused() && !(overlay && overlay.isVisible())) sendCmd('frontpid|' + g.pid); }, t);
 }
@@ -3113,7 +3142,7 @@ ipcMain.handle('hidhide:emergency', async () => hidApi ? hidApi.emergencia() : n
 ipcMain.handle('game:info', () => gameInfo());
 // Quick Resume pra tela: lista dos jogos abertos (mesmo nome do evento 'games:open', que avisa quando muda)
 ipcMain.handle('games:open', () => qrPublic());
-ipcMain.handle('games:resume', (e, id) => { const g = qrFind(id); if (!g || !g.pid) return false; qrBringFront(g); return true; });
+ipcMain.handle('games:resume', async (e, id) => { const g = qrFind(id); if (!g) return false; if (!g.pid) await qrDiscoverPid(g); if (!g.pid) return false; qrBringFront(g); return true; });
 ipcMain.handle('games:close', async (e, id) => {
   const g = qrFind(id); if (!g) return false;
   if (helperGame && +helperGame.pid === g.pid) { fecharJogoConfirmado(g, g.pid); helperGame = null; qrRemove(g); sendRunning(); return true; }
@@ -5829,11 +5858,14 @@ async function diagInfo() {
 const GOW_CHEATS = [
   // selo por item: aprovado so o que o Joao confirmou no teste real
   // (1.42.2, 16/12 11:39: magia, orbes, olhos e pulo duplo). Vida
-  // infinita (1.42.4): 0x302D18 era copia save/display - Joao apanhava e
-  // a barra verde desgastava. Codigo documentado (CheatDevicePS2): HP
-  // real do objeto em 0x795978, maximo 0x79597C, guarda condicional
-  // E001453B 1079597E (so escreve se o objeto e o Kratos). Freeze rapido.
-  ['vida', 'Vida infinita', ['E001453B 1079597E','20795978 43480000','2079597C 43480000'], 'na hora', 'a testar'],
+  // infinita: 0x302D18 era copia save/display (1.42.3 barra caia).
+  // 1.42.4: guarda documentada E001453B nunca bateu na ISO dele (lido
+  // 0x3f80 = metade alta de 1.0f em 0x79597C) e a 2a escrita no maximo
+  // ia SEM guarda no pnach, corrompendo o objeto: PCSX2 crashou
+  // c0000005 ao ligar todos os mods (16/12 13:12). 1.42.5: cada guarda
+  // protege UMA escrita e nunca escreve em 0x79597C; guarda 453B ->
+  // HP 200.0, guarda 3F80 (versao dele, HP normalizado) -> HP 1.0.
+  ['vida', 'Vida infinita', ['E001453B 1079597E','20795978 43480000','E0013F80 1079597E','20795978 3F800000'], 'na hora', 'a testar'],
   ['magia', 'Magia infinita', ['20302D1C 42C80000'], 'na hora', 'aprovado'],
   ['orbes', 'Orbes vermelhas no máximo', ['20302D28 0000EA60','2076D7D8 0000EA60'], 'na hora', 'aprovado'],
   ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018'], 'fica no save · a barra cresce ao salvar/reabrir', 'aprovado'],
@@ -5924,17 +5956,18 @@ function pineConecta() {
   s.on('error', () => { pineEstado = 'sem-conexao'; pineFecha(); });
   s.on('close', () => { if (pineSock === s) { pineSock = null; pineOk = false; pineBusy = false; } });
 }
-function gowEscritas(on, vidaOk) { // codigo PS2: 0=8bit 1=16bit 2=32bit; E=condicional (so pnach/guarda)
+function gowEscritas(on, vidaVal) { // codigo PS2: 0=8bit 1=16bit 2=32bit; E=condicional (so pnach/guarda)
   const cmds = [];
   for (const [id, , codes] of GOW_CHEATS) if (on.includes(id)) for (const c of codes) {
-    if (c[0] === 'E') continue; // condicional nao e escrita: guarda conferida antes (vidaOk)
-    if (id === 'vida' && !vidaOk) continue; // sem guarda confirmada, nao escreve no objeto
+    if (c[0] === 'E') continue; // condicional nao e escrita: guarda conferida antes
+    if (id === 'vida') continue; // vida e escrita a parte, so com guarda conferida (vidaVal)
     const [a, v] = c.split(' '); const tipo = a[0]; const addr = parseInt(a, 16) & 0x0fffffff; const val = parseInt(v, 16) >>> 0;
     const args = Buffer.alloc(4 + (tipo === '0' ? 1 : tipo === '1' ? 2 : 4));
     args.writeUInt32LE(addr, 0);
     if (tipo === '0') args.writeUInt8(val & 0xff, 4); else if (tipo === '1') args.writeUInt16LE(val & 0xffff, 4); else args.writeUInt32LE(val, 4);
     cmds.push([tipo === '0' ? 4 : tipo === '1' ? 5 : 6, args]);
   }
+  if (on.includes('vida') && vidaVal) { const a = Buffer.alloc(8); a.writeUInt32LE(0x00795978, 0); a.writeUInt32LE(vidaVal >>> 0, 4); cmds.push([6, a]); }
   return cmds;
 }
 let gowFreezeT = null, gowFreezeMs = 0;
@@ -5945,16 +5978,17 @@ function gowFreezeSync() {
   if (quer && gowFreezeT && ms !== gowFreezeMs) { clearInterval(gowFreezeT); gowFreezeT = null; }
   if (quer && !gowFreezeT) {
     gowFreezeMs = ms;
-    const escreve = (atual, vidaOk) => pinePede(gowEscritas(atual, vidaOk), r => {
+    const escreve = (atual, vidaVal) => pinePede(gowEscritas(atual, vidaVal), r => {
       if (r === 'busy') return;
       if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
       if (!pineVerificou) {
         pineVerificou = true;
-        const alvo = atual.includes('vida') && vidaOk ? [0x00795978, 0x43480000, 'vida'] : atual.includes('orbes') ? [0x00302D28, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
+        const alvo = atual.includes('vida') && vidaVal ? [0x00795978, vidaVal, 'vida'] : atual.includes('orbes') ? [0x00302D28, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
         if (alvo) { const a = Buffer.alloc(4); a.writeUInt32LE(alvo[0], 0); setTimeout(() => pinePede([[2, a]], rr => { if (rr === 'busy') { pineVerificou = false; return; } const v = rr && rr.length >= 9 && rr[4] === 0 ? rr.readUInt32LE(5) : null; log('mod gow: PINE escreveu e leu de volta ' + alvo[2] + '=' + (v == null ? '?' : '0x' + v.toString(16)) + (v === alvo[1] ? ' (confere)' : ' (esperado 0x' + alvo[1].toString(16) + ')')); }), 60); }
       }
     });
-    gowFreezeT = setInterval(() => {
+    let tickN = 0;
+    gowFreezeT = setInterval(() => { tickN++;
       const atual = gowModLoad().on || [];
       if (!atual.length || !gowRodando()) return gowFreezeSync();
       if (!pineSock) { if (++pineFalhas % 5 === 1) pineConecta(); return; }
@@ -5965,10 +5999,11 @@ function gowFreezeSync() {
           if (r === 'busy') return;
           if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
           const guarda = r.length >= 7 ? r.readUInt16LE(5) : null;
-          if (guarda !== 0x453B) pineLog('mod gow: vida infinita aguardando guarda do Kratos (lido ' + (guarda == null ? '?' : '0x' + guarda.toString(16)) + '), nao escreve');
-          escreve(atual, guarda === 0x453B);
+          const vidaVal = guarda === 0x453B ? 0x43480000 : guarda === 0x3F80 ? 0x3F800000 : 0;
+          if (!vidaVal) pineLog('mod gow: vida infinita aguardando guarda do Kratos (lido ' + (guarda == null ? '?' : '0x' + guarda.toString(16)) + '), nao escreve');
+          escreve(tickN % 5 === 0 ? atual : atual.filter(id => id === 'vida'), vidaVal); // 80ms so vida; resto a 400ms, sem inundar o PINE
         });
-      } else escreve(atual, false);
+      } else escreve(atual, 0);
     }, ms);
     if (gowFreezeT.unref) gowFreezeT.unref();
   } else if (!quer && gowFreezeT) { clearInterval(gowFreezeT); gowFreezeT = null; gowFreezeMs = 0; pineFecha(); pineEstado = 'desconhecido'; }

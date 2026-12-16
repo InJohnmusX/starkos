@@ -278,3 +278,17 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   socket ocupado retorna 'busy' sem fechar a conexao (antes cb(null)
   era tratado como erro e derrubava o socket). Selo a testar ate dano
   real com a barra parada.
+
+- Teste real 1.42.4 (Joao, 16/12 13:14) -> 1.42.5: (1) Toy Story 3
+  aberto com musica e SEM janela (MainWindowHandle 0): frontpid so
+  olhava janela visivel, nunca trazia; e Fechar recusava ("ainda esta
+  abrindo") porque o pid nunca foi registrado. Resgate: processo
+  fechado na mao. Correcao: frontpid inclui invisivel/minimizada,
+  restaura/mostra e adota (GAME|); qrDiscoverPid descobre o processo
+  pelo nome do .exe + identidade pra Continuar/Fechar/mudo valerem.
+  (2) Vida infinita nao funcionou: guarda 453B nunca bateu (lido
+  0x3f80). (3) Todos os mods = PCSX2 crash c0000005 13:12: causa a 2a
+  escrita da vida no pnach SEM guarda corrompendo o objeto. Correcao:
+  cada guarda protege UMA escrita, nunca escreve em 0x79597C; guarda
+  453B -> HP 200.0, guarda 3F80 (ISO dele) -> HP 1.0; freeze 80ms so
+  vida, resto 400ms. Save backup antes-1425. Selo a testar.
