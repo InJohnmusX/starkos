@@ -1568,7 +1568,7 @@ function renderSearchView() {
 // A lupa procura em tudo: o que já está no PC, todos os jogos da Steam, jogos de outras plataformas e de navegador, e todos os apps.
 // Todos os resultados usam o mesmo cartão, com etiqueta dizendo se funciona com controle.
 let bSeq = 0;
-const CTRL_TXT = { sim: 'Funciona com controle', parcial: 'Controle em parte', nao: 'Mouse e teclado', mouse: 'Controle vira mouse', '?': 'Controle: sem informação' };
+const CTRL_TXT = { sim: 'Controle completo', parcial: 'Controle parcial', nao: 'Só teclado e mouse', mouse: 'Controle vira mouse', '?': 'Sem informação confirmada' };
 const ctrlTag = c => c ? `<div class="rcctrl ${c === 'sim' ? 'ok' : c === 'parcial' || c === 'mouse' ? 'meio' : c === 'nao' ? 'nao' : ''}">${c === 'sim' || c === 'parcial' || c === 'mouse' ? ICON.pad : ICON.kb}${CTRL_TXT[c] || ''}</div>` : '';
 function rcard(o, attrs) {
   return `<button class="rc nav" ${attrs}><div class="rcimg ${o.icon ? 'ico' : ''}">${o.img ? `<img src="${esc(o.img)}" alt="" onerror="this.remove()">` : `<span>${esc((o.name || '?')[0])}</span>`}</div>

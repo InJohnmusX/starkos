@@ -79,6 +79,8 @@ async function showStore(page, arg, fromTab, focusKey) {
 const capsule = id => `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900.jpg`;
 const heroArt = id => `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_hero.jpg`;
 const naWish = id => Array.isArray(cfg.wishlist) && cfg.wishlist.some(w => w.id === 'steam:' + id);
+const CTRL_SELO = { sim: ['ok', 'Controle completo'], parcial: ['meio', 'Controle parcial'], nao: ['nao', 'Só teclado e mouse'], '?': ['', 'Sem informação confirmada'] };
+const seloCtrl = c => { const [cls, txt] = CTRL_SELO[c] || CTRL_SELO['?']; return `<div class="sctrl ${cls}">${c === 'sim' || c === 'parcial' ? ICON.pad : ICON.kb}<span>${txt}</span></div>`; };
 function card(g) {
   const off = g.discount ? `<b class="off">-${g.discount}%</b>` : '';
   const old = g.old ? `<s>${esc(g.old)}</s>` : '';
@@ -86,7 +88,7 @@ function card(g) {
   return `<button class="scard nav" data-gid="${esc(g.id)}" data-key="g${esc(g.id)}">
     <div class="simg vert"><img src="${capsule(g.id)}" alt="" data-fb="${esc(g.img || '')}" loading="lazy">${selo}</div>
     <div class="sname">${esc(g.name)}</div>
-    <div class="sprice">${off}${old}<span>${esc(priceTxt(g))}</span></div></button>`;
+    <div class="sprice">${off}${old}<span>${esc(priceTxt(g))}</span></div>${seloCtrl(g.ctrl)}</button>`;
 }
 // fundo da loja muda com o jogo focado (arte desfocada, estilo PS5)
 function fundoLoja(id) {
@@ -113,6 +115,9 @@ function fixImgs(root) {
 function bindCards(root) {
   fixImgs(root);
   root.querySelectorAll('.scard[data-gid]').forEach(b => { b.onclick = () => { sndOk(); go('game', b.dataset.gid); }; b.addEventListener('focus', () => fundoLoja(b.dataset.gid)); });
+  // selo de controle com dado real da Steam (categorias 28/18), em lote e com cache
+  const ids = [...new Set([...root.querySelectorAll('.scard[data-gid]')].map(b => b.dataset.gid))].filter(id => /^\d+$/.test(id));
+  if (ids.length && ST.get) ST.get('ctrl', ids).then(m => { if (!m) return; ids.forEach(id => { const el = root.querySelector(`.scard[data-gid="${id}"] .sctrl`); if (el && m[id]) el.outerHTML = seloCtrl(m[id]); }); }).catch(() => {});
 }
 function row(title, items) {
   if (!items || !items.length) return '';
@@ -210,7 +215,6 @@ async function pageGame(id) {
     g.metacritic ? 'Metacritic ' + g.metacritic : '',
     g.idade ? g.idade + ' anos' : '', g.tamanho ? g.tamanho + ' em disco' : '',
     g.conquistas ? g.conquistas + ' conquistas' : '',
-    g.controle === 'full' ? 'Controle total' : g.controle === 'partial' ? 'Controle parcial' : '',
     g.portugues ? 'Em português' : ''
   ].filter(Boolean);
   SB().innerHTML = `
@@ -222,6 +226,7 @@ async function pageGame(id) {
         <h1>${esc(g.name)}</h1>
         <div class="sgmeta">${esc(g.genres)}${g.dev ? ' · ' + esc(g.dev) : ''}${g.date ? ' · ' + esc(g.date) : ''}${g.soon ? ' · <b>Em breve</b>' : ''}</div>
         ${meta.length ? `<div class="sgmeta2">${meta.map(m => `<span>${m}</span>`).join('')}</div>` : ''}
+        <div class="sctrl grande ${g.controle === 'full' ? 'ok' : g.controle === 'partial' ? 'meio' : g.controle === 'none' ? 'nao' : ''}">${g.controle === 'full' || g.controle === 'partial' ? ICON.pad : ICON.kb}<span>${g.controle === 'full' ? 'Controle completo — dá pra jogar só no controle' : g.controle === 'partial' ? 'Controle parcial — algumas partes pedem teclado/mouse' : g.controle === 'none' ? 'Só teclado e mouse — a Steam não lista suporte a controle' : 'Controle: sem informação confirmada na Steam'}</span></div>
         ${g.roda ? `<div class="sroda ${g.roda.nivel}">${esc(g.roda.texto)}</div>` : ''}
         <div class="sgprice">${g.discount ? `<b class="off">-${g.discount}%</b><s>${esc(g.old)}</s>` : ''}<span>${esc(g.price)}</span></div>
         <div class="sgbtns" id="sgBtns"></div>
@@ -397,7 +402,7 @@ function pageSearch() {
           <button class="schip nav ${sFilt.sort === 'Reviews_DESC' ? 'on' : ''}" data-sort="Reviews_DESC" data-key="fs2">Melhor avaliados</button>
           <button class="schip nav ${sFilt.sort === 'Released_DESC' ? 'on' : ''}" data-sort="Released_DESC" data-key="fs3">Mais novos</button>
           <button class="schip nav ${sFilt.free ? 'on' : ''}" data-ffree="1" data-key="fs4">Só grátis</button>
-          <button class="schip nav ${sFilt.ctrl ? 'on' : ''}" data-fctrl="1" data-key="fs5">Com controle</button>
+          <button class="schip nav ${sFilt.ctrl ? 'on' : ''}" data-fctrl="1" data-key="fs5">Só jogos com controle</button>
         </div>
         ${(cfg.storeRecent || []).length ? `<div class="schips">${cfg.storeRecent.map((t, i) => `<button class="schip nav" data-recent="${i}" data-key="rec${i}">↺ ${esc(t)}</button>`).join('')}</div>` : ''}
         <div class="kb">${KEYS.map(r => `<div>${[...r].map(c => `<button class="key nav" data-k="${c}" data-key="k${c}">${c}</button>`).join('')}</div>`).join('')}

@@ -4109,7 +4109,7 @@ ipcMain.handle('store:get', async (e, what, arg) => {
         genres: (d.genres || []).map(x => x.description).join(' · '), genreIds: (d.genres || []).map(x => x.id),
         dev: (d.developers || []).join(', '), pub: (d.publishers || []).join(', '),
         date: d.release_date ? d.release_date.date : '', soon: !!(d.release_date && d.release_date.coming_soon),
-        idade: +d.required_age || 0, controle: d.controller_support || '',
+        idade: +d.required_age || 0, controle: (() => { const cats = (d.categories || []).map(c => c.id); return d.controller_support === 'full' || cats.includes(28) ? 'full' : d.controller_support === 'partial' || cats.includes(18) ? 'partial' : (d.categories && d.categories.length) ? 'none' : 'unknown'; })(),
         recursos: (d.categories || []).map(c => c.description).slice(0, 10),
         idiomas: semTags(d.supported_languages), portugues: /portugu/i.test(semTags(d.supported_languages)),
         conquistas: d.achievements ? d.achievements.total : 0,
@@ -4140,7 +4140,7 @@ ipcMain.handle('store:get', async (e, what, arg) => {
           const j = await getJson(`${STEAM}/api/appdetails?appids=${id}&cc=br&l=portuguese`, 7 * 86400000);
           const d = j[id] && j[id].success && j[id].data; if (!d) return;
           const cats = (d.categories || []).map(c => c.id);
-          out[id] = d.controller_support === 'full' || cats.includes(28) ? 'sim' : d.controller_support === 'partial' || cats.includes(18) ? 'parcial' : 'nao';
+          out[id] = d.controller_support === 'full' || cats.includes(28) ? 'sim' : d.controller_support === 'partial' || cats.includes(18) ? 'parcial' : cats.length ? 'nao' : '?';
         } catch (e) {}
       }));
       return out;

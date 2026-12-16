@@ -201,3 +201,8 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   tile do HidHide, janela azul do PowerShell, vigia caindo (1.40.7-1.41.0).
   Ajudante reiniciado por programa travado (TikTok elevado, 03:13) e o
   comportamento esperado de recuperacao, nao erro novo.
+- Selo de controle na loja/biblioteca: dado real da Steam (controller_support
+  + categorias 28=completo/18=parcial); sem categoria de controle com dados
+  = so teclado e mouse; sem dados = Sem informacao confirmada, nunca inventar.
+  Filtro 'So jogos com controle' usa category2=28. 1.41.7 tambem preserva
+  deadzone/Guide no perfil PCSX2 (instalador batendo com o codigo do main).

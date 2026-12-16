@@ -758,3 +758,9 @@ body.a11y-reduzir #toast{animation:none!important;transition:none!important}
 .swish-btns .round{font-size:14px;padding:8px 14px}
 .slib-letra{display:flex;align-items:center;justify-content:center;height:100%;font-size:64px;font-weight:800;color:#9fb6ff}
 .sfiltros{margin-top:12px}
+
+.sctrl{display:flex;align-items:center;gap:6px;font-size:13px;color:#aebadd;margin-top:5px}
+.sctrl svg{width:18px;height:18px;flex:none}
+.sctrl.ok{color:#7ee2a0}.sctrl.meio{color:#ffd479}.sctrl.nao{color:#f2a0a0}
+.sctrl.grande{font-size:17px;margin-top:12px;background:rgba(10,16,40,.55);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 14px;width:fit-content;max-width:100%}
+.sctrl.grande svg{width:24px;height:24px}
