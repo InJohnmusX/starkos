@@ -4622,6 +4622,15 @@ const EMU_EXE = { // emulador -> nomes de .exe aceitos (whitelist)
 };
 const pastaJogosStark = () => path.join(app.getPath('documents'), 'Jogos StarkOS');
 const pastaBiosStark = () => path.join(pastaJogosStark(), 'BIOS');
+// caminho como o jogador conhece (mensagem nunca mente sobre onde o jogo está)
+function caminhoBonito(p) {
+  const r = path.resolve(p);
+  const dl = app.getPath('downloads'), docs = app.getPath('documents');
+  if (dentroDe(r, dl)) return 'Downloads\\' + path.relative(dl, r);
+  if (dentroDe(r, docs)) return 'Documentos\\' + path.relative(docs, r);
+  return r;
+}
+const normNomeJogo = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 // lista arquivos de uma pasta sem seguir link simbólico e sem sair dela
 function listarPacote(raiz, max) {
   const out = [], pilha = [{ dir: raiz, d: 0 }];
@@ -4684,11 +4693,30 @@ function detectarJogoPacote(dest, nomePacote) {
     else if (['nes', 'fds', 'smc', 'sfc', 'nds', 'n64', 'z64', 'v64', 'md', 'gen', 'smd', 'gg', 'sms', 'pce'].includes(ext)) { plat = 'retro'; pontos = 100; }
     else if (ext === 'chd') { plat = /\bpsp\b/i.test(dica) ? 'psp' : 'ps2'; pontos = 90; }
     else if (ext === 'iso' || ext === 'img') { plat = farejaIso(a.p, a.size, dica); pontos = 90; }
-    else if (ext === 'cue') { plat = /\bps2\b|playstation ?2/i.test(dica) ? 'ps2' : 'retro'; pontos = 80; }
-    else if (ext === 'bin' && a.size > 10 * 1048576 && !temCue.has(a.p.replace(/\.bin$/i, '').toLowerCase())) { plat = 'retro'; pontos = 40; }
+    else if (ext === 'cue') { plat = /\bps2\b|playstation ?2|(SLUS|SCUS|SLES|SCES|SLPS|SCPS)[_ ]?\d/i.test(dica) ? 'ps2' : 'retro'; pontos = 80; }
+    else if (ext === 'bin' && a.size > 10 * 1048576 && !temCue.has(a.p.replace(/\.bin$/i, '').toLowerCase())) {
+      // .bin solto grande com serial de PS2 no nome é imagem de PS2, não retrô
+      if (/(SLUS|SCUS|SLES|SCES|SLPS|SCPS)[_ ]?\d/i.test(dica) || (/\bps2\b|playstation ?2/i.test(dica) && a.size > 300 * 1048576)) { plat = 'ps2'; pontos = 70; }
+      else { plat = 'retro'; pontos = 40; }
+    }
     if (plat) candidatos.push({ ...a, plat, pontos });
   }
   if (!candidatos.length) {
+    // Pasta com os arquivos soltos do disco (SYSTEM.CNF + executável com
+    // serial tipo SCUS_973.99) NÃO é imagem: o PCSX2 não abre pasta solta.
+    // Explica que falta a ISO/CHD em vez de "jogo não conhecido".
+    const temCnf = arquivos.some(a => /^system\.cnf$/i.test(a.nome));
+    const serial = arquivos.find(a => /^(SLUS|SCUS|SLES|SCES|SLPS|SCPS|SLPM|SCAJ|SLKA)[_. ]?\d{3}[_. ]?\d{2}/i.test(a.nome));
+    if (temCnf && serial) {
+      const capasD = arquivos.filter(a => /\.(jpe?g|png|webp)$/i.test(a.nome) && a.size >= 15000 && a.size <= 12 * 1048576).sort((x, y) => y.size - x.size);
+      return {
+        tipo: 'pasta-disco', plataforma: 'ps2', sistema: 'PlayStation 2 (pasta do disco)', emulador: '',
+        nome: path.basename(dest).replace(/[._]+/g, ' ').trim() || serial.nome, serial: serial.nome,
+        tamanho: arquivos.reduce((t, a) => t + a.size, 0),
+        capa: capasD.length ? pathToFileURL(capasD[0].p).href : '',
+        outros: arquivos.length - 1, varios: 1
+      };
+    }
     // Pacote só com .xdelta é PATCH (ex.: tradução), não o jogo: sem a ISO
     // original ele não abre em emulador nenhum. Devolve tipo 'patch' pra
     // tela explicar isso em vez de fingir que é jogo ou não mostrar nada.
@@ -4772,20 +4800,72 @@ const RETRO_CORES = {
   gg: 'genesis_plus_gx_libretro.dll', sms: 'genesis_plus_gx_libretro.dll', pce: 'mednafen_pce_fast_libretro.dll',
   cue: 'pcsx_rearmed_libretro.dll', bin: 'pcsx_rearmed_libretro.dll'
 };
+
+// O jogador pode transferir o jogo descompactado pra pasta do sistema
+// (Documentos\Jogos StarkOS\PS2 etc.) — o caminho gravado em downloads.json
+// fica velho e o "Abrir jogo" dizia que não achou nada na pasta antiga.
+// Antes de desistir, procura a ROM de verdade nos lugares conhecidos,
+// casando pelo tamanho exato gravado e/ou pelo nome; achando, atualiza o
+// caminho gravado e a mensagem passa a mostrar onde o jogo está de verdade.
+const EXT_ROM = /\.(iso|img|chd|cso|pbp|wbfs|rvz|gcm|gcz|wad|gba|gb|gbc|nes|fds|smc|sfc|nds|n64|z64|v64|md|gen|smd|gg|sms|pce|cue|bin)$/i;
+function localizarJogoMovido(d) {
+  const esperado = d.jogo || {};
+  const nomeEsp = normNomeJogo(esperado.nome || String(d.name || '').replace(/\.[a-z0-9]+$/i, ''));
+  const tamEsp = +esperado.tamanho || 0;
+  const raizes = ['PS2', 'PSP', 'GameCube-Wii', 'GBA', 'Retro'].map(x => path.join(pastaJogosStark(), x));
+  raizes.push(pastaJogosStark(), app.getPath('downloads'));
+  let melhor = null;
+  for (const raiz of raizes) {
+    if (!fs.existsSync(raiz)) continue;
+    // na raiz de Jogos StarkOS não desce em Backups/Saves/BIOS (não é jogo)
+    const arquivos = listarPacote(raiz, 4000).filter(a =>
+      EXT_ROM.test(a.nome) && !/\\(Backups|Saves|BIOS)\\/i.test(a.p));
+    for (const a of arquivos) {
+      const nomeArq = normNomeJogo(path.basename(a.nome, path.extname(a.nome)));
+      let nota = 0;
+      if (tamEsp && a.size === tamEsp) nota += 100;
+      if (nomeEsp && nomeArq === nomeEsp) nota += 80;
+      else if (nomeEsp && nomeArq && (nomeArq.includes(nomeEsp) || nomeEsp.includes(nomeArq))) nota += 50;
+      if (nota >= 80 && (!melhor || nota > melhor.nota)) melhor = { ...a, nota };
+    }
+    if (melhor && melhor.nota >= 180) break; // tamanho + nome: é ele
+  }
+  if (!melhor) return null;
+  const destNovo = path.dirname(melhor.p);
+  const jogo = detectarJogoPacote(destNovo, d.name);
+  if (!jogo || jogo.tipo || !jogo.romFile) return null;
+  return { dest: destNovo, jogo };
+}
+function adotarJogoMovido(d, achado) {
+  d.dest = achado.dest;
+  d.jogo = { plataforma: achado.jogo.plataforma, sistema: achado.jogo.sistema, emulador: achado.jogo.emulador, nome: achado.jogo.nome, tamanho: achado.jogo.tamanho, outros: achado.jogo.outros };
+  if (achado.jogo.capa) d.img = achado.jogo.capa;
+  d.msg = 'Pronto! Jogo de ' + achado.jogo.sistema + ' (' + fmtBytes(achado.jogo.tamanho) + ') em ' + caminhoBonito(achado.dest) + '. Aperte Abrir jogo pra jogar no ' + achado.jogo.emulador + '.';
+  log('jogo transferido localizado: ' + achado.jogo.nome + ' agora em ' + achado.dest);
+  dlSave(); dlSend();
+}
 // "Abrir jogo": revalida tudo na hora (pasta dentro de Downloads, ROM dentro
 // da pasta do pacote, emulador da whitelist) e abre em tela cheia, sem shell
 function abrirJogoPacote(d) {
   if (!d || d.kind !== 'arc' || d.state !== 'concluido' || !d.dest) return { ok: false, msg: 'Este item ainda não foi descompactado.' };
-  const dest = path.resolve(d.dest);
-  if (!dentroDe(dest, app.getPath('downloads')) || !fs.existsSync(dest)) return { ok: false, msg: 'A pasta do jogo não está mais em Downloads.' };
-  const jogo = detectarJogoPacote(dest, d.name);
-  if (jogo && jogo.tipo === 'patch') return { ok: false, erro: 'patch-sem-iso', msg: 'É um patch, falta a ISO original.\n\nO arquivo ' + jogo.patchNome + ' é só a alteração (ex.: tradução) — ele não é o jogo e não abre em emulador.\n\nPra jogar: pegue a ISO original do jogo (a que você já tem), aplique este patch nela com um programa de patch (ex.: DeltaPatcher), gerando uma ISO nova, e coloque a ISO nova nesta pasta ou na pasta do sistema em Documentos\\Jogos StarkOS. Aí o botão Abrir jogo funciona.\n\nO StarkOS não executa o DeltaPatcher nem baixa a ISO. O patch continua em Downloads\\' + path.basename(dest) + '.' };
-  if (!jogo || !dentroDe(jogo.romFile, dest)) return { ok: false, msg: 'Não achei um jogo conhecido dentro desta pasta. Ela continua em Downloads\\' + path.basename(dest) + '.' };
+  let dest = path.resolve(d.dest);
+  const lugarOk = p => dentroDe(p, app.getPath('downloads')) || dentroDe(p, pastaJogosStark());
+  let jogo = (lugarOk(dest) && fs.existsSync(dest)) ? detectarJogoPacote(dest, d.name) : null;
+  if (!jogo || jogo.tipo === 'pasta-disco') {
+    // caminho gravado velho (jogador transferiu pra pasta do sistema) ou
+    // só sobrou capa/pasta solta: procura a ROM de verdade antes de desistir
+    const achado = localizarJogoMovido(d);
+    if (achado) { adotarJogoMovido(d, achado); dest = achado.dest; jogo = achado.jogo; }
+  }
+  if (!lugarOk(dest) || !fs.existsSync(dest)) return { ok: false, msg: 'Não achei a pasta do jogo em Downloads nem em Documentos\\Jogos StarkOS. Se você moveu o jogo pra outro lugar, coloque ele na pasta do sistema (ex.: Documentos\\Jogos StarkOS\\PS2) e aperte Abrir jogo de novo.' };
+  if (jogo && jogo.tipo === 'patch') return { ok: false, erro: 'patch-sem-iso', msg: 'É um patch, falta a ISO original.\n\nO arquivo ' + jogo.patchNome + ' é só a alteração (ex.: tradução) — ele não é o jogo e não abre em emulador.\n\nPra jogar: pegue a ISO original do jogo (a que você já tem), aplique este patch nela com um programa de patch (ex.: DeltaPatcher), gerando uma ISO nova, e coloque a ISO nova nesta pasta ou na pasta do sistema em Documentos\\Jogos StarkOS. Aí o botão Abrir jogo funciona.\n\nO StarkOS não executa o DeltaPatcher nem baixa a ISO. O patch continua em ' + caminhoBonito(dest) + '.' };
+  if (jogo && jogo.tipo === 'pasta-disco') return { ok: false, erro: 'pasta-disco', msg: 'Isso é a pasta com os arquivos soltos do disco (' + jogo.serial + '), não a imagem do jogo — o PCSX2 não abre pasta solta.\n\nFalta o arquivo de imagem do jogo (.iso ou .chd) que você já tem: coloque ele em Documentos\\Jogos StarkOS\\PS2 e aperte Abrir jogo de novo.\n\nA pasta continua em ' + caminhoBonito(dest) + '.' };
+  if (!jogo || !dentroDe(jogo.romFile, dest)) return { ok: false, msg: 'Não achei um jogo conhecido dentro desta pasta (' + caminhoBonito(dest) + ') nem nas pastas de Documentos\\Jogos StarkOS. Se o jogo foi transferido pra outro lugar, coloque a imagem dele (.iso, .chd, .cue/.bin) na pasta do sistema (ex.: Documentos\\Jogos StarkOS\\PS2) e aperte Abrir jogo de novo.' };
   const emu = acharEmulador(jogo.emulador);
-  if (!emu) return { ok: false, erro: 'sem-emulador', msg: 'O emulador ' + jogo.emulador + ' não foi encontrado em AppData\\Local\\Emuladores. Instale/configure ele e aperte Abrir jogo de novo — o jogo continua em Downloads\\' + path.basename(dest) + '.' };
+  if (!emu) return { ok: false, erro: 'sem-emulador', msg: 'O emulador ' + jogo.emulador + ' não foi encontrado em AppData\\Local\\Emuladores. Instale/configure ele e aperte Abrir jogo de novo — o jogo continua em ' + caminhoBonito(dest) + '.' };
   if (jogo.plataforma === 'ps2' && !temBiosPs2(emu)) {
     try { fs.mkdirSync(pastaBiosStark(), { recursive: true }); } catch (e) {} // pasta pronta pra ele só colar o arquivo
-    return { ok: false, erro: 'sem-bios', msg: 'Falta a BIOS do PlayStation 2, então não abri o PCSX2 pra não cair numa tela confusa.\n\nColoque o arquivo da sua BIOS (o .bin que você já tem) nesta pasta:\nDocumentos\\Jogos StarkOS\\BIOS\n\nDepois aperte Abrir jogo de novo. O jogo continua descompactado em Downloads\\' + path.basename(dest) + '.' };
+    return { ok: false, erro: 'sem-bios', msg: 'Falta a BIOS do PlayStation 2, então não abri o PCSX2 pra não cair numa tela confusa.\n\nColoque o arquivo da sua BIOS (o .bin que você já tem) nesta pasta:\nDocumentos\\Jogos StarkOS\\BIOS\n\nDepois aperte Abrir jogo de novo. O jogo está em ' + caminhoBonito(dest) + '.' };
   }
   const rom = jogo.romFile;
   let args;
@@ -4809,7 +4889,7 @@ function abrirJogoPacote(d) {
     return { ok: true, nome: jogo.nome, emulador: jogo.emulador, sistema: jogo.sistema };
   } catch (e) {
     log('abrir jogo ' + jogo.nome + ': ' + e);
-    return { ok: false, msg: 'Não deu pra abrir o ' + jogo.emulador + ' agora. O jogo continua em Downloads\\' + path.basename(dest) + '.' };
+    return { ok: false, msg: 'Não deu pra abrir o ' + jogo.emulador + ' agora. O jogo continua em ' + caminhoBonito(dest) + '.' };
   }
 }
 async function extractArchive(d, senha) {
@@ -4878,7 +4958,11 @@ async function extractArchive(d, senha) {
     // mod, capas, saves e .cue/.bin ficam juntos na mesma pasta, sem separar
     let pacote = null;
     try { pacote = detectarJogoPacote(dest, d.name); } catch (e) { log('detectar jogo de ' + d.name + ': ' + e); }
-    if (pacote && pacote.tipo === 'patch') {
+    if (pacote && pacote.tipo === 'pasta-disco') {
+      d.jogo = { tipo: 'pasta-disco', plataforma: 'ps2', sistema: pacote.sistema, emulador: '', nome: pacote.nome, tamanho: pacote.tamanho, serial: pacote.serial, outros: pacote.outros };
+      if (pacote.capa) d.img = pacote.capa;
+      d.msg = 'Isso é a pasta com os arquivos soltos do disco (' + pacote.serial + '), não a imagem do jogo — o PCSX2 não abre pasta solta. Falta o arquivo de imagem (.iso ou .chd) que você já tem: coloque ele em Documentos\\Jogos StarkOS\\PS2. Está em Downloads\\' + path.basename(dest) + '.';
+    } else if (pacote && pacote.tipo === 'patch') {
       d.jogo = { tipo: 'patch', plataforma: 'patch', sistema: pacote.sistema, emulador: '', nome: pacote.nome, tamanho: pacote.tamanho, patchNome: pacote.patchNome, outros: pacote.outros };
       if (pacote.capa) d.img = pacote.capa;
       d.msg = 'É um patch, falta a ISO original: o ' + pacote.patchNome + ' (' + fmtBytes(pacote.tamanho) + ') é só a alteração (ex.: tradução), não é o jogo. Aplique ele na ISO original que você já tem (ex.: com o DeltaPatcher), gerando uma ISO nova — aí dá pra abrir. O StarkOS não executa o DeltaPatcher nem baixa a ISO. Está em Downloads\\' + path.basename(dest) + '.';
@@ -4892,8 +4976,9 @@ async function extractArchive(d, senha) {
       d.jogo = null;
       d.msg = 'Pronto! Está em Downloads\\' + path.basename(dest) + (jogo ? ' — parece jogo: coloque na pasta do sistema em Documentos\\Jogos StarkOS' : '');
     }
-    log('descompactado: ' + d.name + ' -> ' + dest + ' (' + qtd + ' arquivo(s))' + (pacote ? (pacote.tipo === 'patch' ? ' patch xdelta (falta a ISO original)' : ' jogo ' + pacote.sistema + '/' + pacote.emulador) : ''));
-    if (pacote && pacote.tipo === 'patch') notice('É um patch, falta a ISO original', pacote.patchNome + ' · ' + fmtBytes(pacote.tamanho) + ' · Downloads\\' + path.basename(dest) + ' — aplique na ISO original pra gerar a ISO nova', d.img || '');
+    log('descompactado: ' + d.name + ' -> ' + dest + ' (' + qtd + ' arquivo(s))' + (pacote ? (pacote.tipo === 'patch' ? ' patch xdelta (falta a ISO original)' : pacote.tipo === 'pasta-disco' ? ' pasta do disco (falta a imagem .iso/.chd)' : ' jogo ' + pacote.sistema + '/' + pacote.emulador) : ''));
+    if (pacote && pacote.tipo === 'pasta-disco') notice('É a pasta do disco, falta a imagem', pacote.serial + ' · coloque o .iso/.chd em Documentos\\Jogos StarkOS\\PS2', d.img || '');
+    else if (pacote && pacote.tipo === 'patch') notice('É um patch, falta a ISO original', pacote.patchNome + ' · ' + fmtBytes(pacote.tamanho) + ' · Downloads\\' + path.basename(dest) + ' — aplique na ISO original pra gerar a ISO nova', d.img || '');
     else notice(pacote ? 'Jogo pronto pra jogar' : 'Descompactado',
       (pacote ? pacote.nome : d.name) + ' · ' + fmtBytes(pacote ? pacote.tamanho : d.total) + ' · Downloads\\' + path.basename(dest) +
       (pacote ? ' — aba Downloads > Abrir jogo (' + pacote.emulador + ')' : ''), d.img || '');
@@ -4907,15 +4992,24 @@ ipcMain.handle('dl:extractPass', (e, id, senha) => {
   if (d && d.kind === 'arc' && d.state !== 'descompactando' && pass) extractArchive(d, pass);
   pass = null; // não guarda: a tentativa vive só dentro de extractArchive
 });
-ipcMain.handle('dl:openDest', (e, id) => { const d = downloads.get(id); if (d && d.dest && dentroDe(d.dest, app.getPath('downloads'))) shell.openPath(d.dest); });
+ipcMain.handle('dl:openDest', (e, id) => { const d = downloads.get(id); if (d && d.dest && (dentroDe(d.dest, app.getPath('downloads')) || dentroDe(d.dest, pastaJogosStark()))) shell.openPath(d.dest); });
 ipcMain.handle('dl:openGame', (e, id) => abrirJogoPacote(downloads.get(id)));
 ipcMain.handle('dl:openBios', () => { try { fs.mkdirSync(pastaBiosStark(), { recursive: true }); } catch (e) {} shell.openPath(pastaBiosStark()); });
 
 function dlRestore() {
   for (const d of readJson(path.join(ud(), 'downloads.json'), [])) {
     if (d.kind === 'app' && d.state !== 'concluido') d.state = 'pausado';
-    // pacote descompactado só volta se a pasta ainda estiver em Downloads
-    if (d.kind === 'arc' && (!d.dest || !dentroDe(d.dest, app.getPath('downloads')) || !fs.existsSync(d.dest))) continue;
+    // pacote descompactado volta se a pasta estiver em Downloads ou na
+    // pasta do sistema; se o jogador transferiu o jogo, re-localiza e
+    // atualiza o caminho gravado (nunca mente que continua em Downloads)
+    if (d.kind === 'arc' && d.state === 'concluido' && d.jogo && !d.jogo.tipo) {
+      const destOk = d.dest && (dentroDe(d.dest, app.getPath('downloads')) || dentroDe(d.dest, pastaJogosStark())) && fs.existsSync(d.dest);
+      const aindaTem = destOk && (() => { try { const j = detectarJogoPacote(path.resolve(d.dest), d.name); return j && !j.tipo; } catch (e) { return false; } })();
+      if (!aindaTem) {
+        try { const achado = localizarJogoMovido(d); if (achado) adotarJogoMovido(d, achado); } catch (e) {}
+      }
+    }
+    if (d.kind === 'arc' && (!d.dest || !(dentroDe(d.dest, app.getPath('downloads')) || dentroDe(d.dest, pastaJogosStark())) || !fs.existsSync(d.dest))) continue;
     if (d.kind === 'arc' && d.state === 'concluido' && !d.jogo) {
       // pacote descompactado antes desta detecção (ex.: patch .xdelta):
       // reconhece agora pra tela mostrar o botão/mensagem certa

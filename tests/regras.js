@@ -152,7 +152,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.0"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.1"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -408,6 +408,14 @@ const regras = [
     })],
   ['1.41.0 patch xdelta nao e jogo: mensagem clara falta ISO original, sem executar exe',
     () => /xdelta/.test(main) && /patch-sem-iso/.test(main) && /falta a ISO/.test(app)],
+
+  ['1.41.1 jogo transferido: Abrir jogo re-localiza ROM movida pra pasta do sistema e atualiza caminho gravado',
+    () => /localizarJogoMovido/.test(main) && /adotarJogoMovido/.test(main) && /caminhoBonito/.test(main)
+      && /Jogos StarkOS/.test(main) && !/Ela continua em Downloads/.test(main)],
+  ['1.41.1 pasta do disco (SYSTEM.CNF+serial) nao e imagem: explica falta .iso/.chd, sem abrir PCSX2',
+    () => /pasta-disco/.test(main) && /SYSTEM\\.CNF|system\\\\.cnf/i.test(main) && /pasta do disco/.test(app)],
+  ['1.41.1 formatos PS2: iso/chd/bin+cue e bin solto com serial reconhecidos como PS2',
+    () => /ext === 'chd'/.test(main) && /ext === 'cue'/.test(main) && /SCUS/.test(main)],
 
 ];
 let falhas = 0;
