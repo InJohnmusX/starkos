@@ -151,7 +151,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.6"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.7"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -287,6 +287,26 @@ const regras = [
     () => /sem-hidhide/.test(hid) && /hidApi && hidApi\.ready\(\)\) return/.test(main)
       && /isolamento do controle está instalado, mas não conseguiu ligar/.test(main)
       && /não é punição do jogo/.test(main) && !/sendCmd\('freeze\|on'\)/.test(main)],
+
+  ['1.40.7 erro que voltava: UACFAIL nao vira problem/relatorio a cada abertura; tenta pela permissao e avisa uma vez',
+    () => /line\.startsWith\('UACFAIL\|'\)\) uacFalhou/.test(main) && !/UACFAIL\|'\)\) problem\(/.test(main)
+      && /async function uacFalhou/.test(main) && /PromptOnSecureDesktop \/t REG_DWORD \/d 0/.test(main)
+      && /ccGet\(\)\.uacWarned/.test(main) && /24 \* 3600000/.test(main)],
+  ['1.40.7 isolamento: HidHideCLI exige administrador e vai pela tarefa do StarkOS; sem ela, aviso calmo uma vez',
+    () => /precisaAdmin/.test(hid) && /adminRun\(cli, args\.map\(cita\)\.join/.test(hid)
+      && /motivo = 'sem-admin'/.test(hid) && /avisaCalmo\('Falta um passo pro isolamento/.test(hid)
+      && /async function adminRunWait/.test(main) && /adminRun: \(exe, args, timeout\) => adminRunWait/.test(main)
+      && /motivo === 'sem-admin'/.test(app) && !/app-reg[^\n]*powershell/i.test(hid + main)],
+  ['1.40.7 descompactar nos Downloads: compactado aparece com botao, progresso, destino ao lado sem sobrescrever nem apagar original',
+    () => /function scanArchives/.test(main) && /ARC_EXT/.test(main) && /kind: 'arc'/.test(main)
+      && /Descompactar/.test(app) && /dlExtract/.test(pre) && /dl:extract/.test(main)
+      && /-bsp1/.test(main) && /while \(fs\.existsSync\(dest\)\)/.test(main)
+      && /state: 'compactado'/.test(main) && /compactado: 'Arquivo compactado'/.test(app)
+      && !/unlinkSync\(d\.file\)|rmSync\(d\.file/.test(main)],
+  ['1.40.7 descompactar seguro: lista antes, recusa senha, caminho pra fora da pasta e zip bomb',
+    () => /\['l', '-slt', '-ba'/.test(main) && /Encrypted =/.test(main)
+      && /norm\.split\('\/'\)\.includes\('\.\.'\)/.test(main) && /100000/.test(main)
+      && /tem senha: descompacte pelo 7-Zip/.test(main) && /acha7z/.test(main)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

@@ -1345,9 +1345,9 @@ function setRows(cat) {
   if (cat === 'sistema') return [
     { t: 'Voltar ao Windows 10 normal', d: 'Área de trabalho e barra de tarefas de volta, sem apagar nada. O StarkOS continua instalado', v: '', fn: () => menuVoltarWindows() },
     ...(!I.auto ? [{ t: 'Voltar ao modo StarkOS', d: 'O StarkOS volta a ser a tela inicial ao ligar o PC', v: '', fn: after(() => S.consoleWindows('starkos')) }] : []),
-    { t: 'Mostrar o controle para tudo', d: !I.hid || !I.hid.available ? 'O isolamento do controle não está instalado neste PC: com o menu ou o teclado abertos, alguns jogos ainda enxergam o controle' : I.hid.emergency ? 'Emergência ligada: o controle está visível para todos os programas e o isolamento está pausado. Aperte de novo pra voltar o isolamento' : I.hid.ready ? 'Emergência: mostra o controle para todos os programas na hora e pausa o isolamento (com o menu/teclado abertos, o jogo volta a enxergar o controle)' : 'O isolamento do controle está instalado, mas ainda não ficou pronto; aperte pra mostrar o controle para tudo mesmo assim', v: I.hid && I.hid.emergency ? 'Mostrando' : I.hid && I.hid.ready ? 'Isolamento pronto' : '', fn: async () => { const r = S.hidEmergency ? await S.hidEmergency().catch(() => null) : null; toast(r && r.emergency ? 'Controle visível para tudo (isolamento pausado)' : r && r.ready ? 'Isolamento do controle religado' : 'Controle visível para tudo'); await loadSetInfo(); renderSetPanel(true); } },
+    { t: 'Mostrar o controle para tudo', d: !I.hid || !I.hid.available ? 'O isolamento do controle não está instalado neste PC: com o menu ou o teclado abertos, alguns jogos ainda enxergam o controle' : I.hid.emergency ? 'Emergência ligada: o controle está visível para todos os programas e o isolamento está pausado. Aperte de novo pra voltar o isolamento' : I.hid.ready ? 'Emergência: mostra o controle para todos os programas na hora e pausa o isolamento (com o menu/teclado abertos, o jogo volta a enxergar o controle)' : I.hid.motivo === 'sem-admin' ? 'Falta um passo: ligue "Instalar e desinstalar sem perguntar" aqui embaixo (confirma uma vez) e o isolamento passa a funcionar' : 'O isolamento do controle está instalado, mas ainda não ficou pronto; aperte pra mostrar o controle para tudo mesmo assim', v: I.hid && I.hid.emergency ? 'Mostrando' : I.hid && I.hid.ready ? 'Isolamento pronto' : '', fn: async () => { const r = S.hidEmergency ? await S.hidEmergency().catch(() => null) : null; toast(r && r.emergency ? 'Controle visível para tudo (isolamento pausado)' : r && r.ready ? 'Isolamento do controle religado' : 'Controle visível para tudo'); await loadSetInfo(); renderSetPanel(true); } },
     { t: 'Silenciar avisos do Windows', d: 'Some com os balõezinhos e dicas do Windows por cima do jogo e do StarkOS. Reversível: desligar aqui volta ao que era antes', v: yes(I.quiet), fn: after(async () => { const r = await S.consoleQuiet(!I.quiet); toast(r ? 'Avisos do Windows silenciados' : 'Avisos do Windows de volta'); }) },
-    { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows', v: yes(I.adm), fn: () => {
+    { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows. Também é o que faz o isolamento do controle funcionar e a tela de permissão aceitar o Cursor', v: yes(I.adm), fn: () => {
       if (I.adm) return after(() => S.adminRemove())();
       modal('Permitir uma vez', 'O Windows vai mostrar o aviso "Deseja permitir...".\nAperte Sim com o mouse (ou Alt + S no teclado).\nDepois disso, o StarkOS instala e desinstala sem perguntar de novo.', [
         { label: 'Continuar', fn: async () => { toast('Responda o aviso do Windows'); const ok = await S.adminSetup(); toast(ok ? 'Pronto! Não vai perguntar mais' : 'A permissão não foi dada'); await loadSetInfo(); renderSetPanel(true); } },
@@ -1970,8 +1970,11 @@ function saveClip() {
 
 // ===================== Downloads =====================
 const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : (b / 1048576).toFixed(0) + ' MB';
-const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído' };
+const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído', compactado: 'Arquivo compactado', descompactando: 'Descompactando' };
 function dlInfo(d) {
+  if (d.kind === 'arc' && d.state === 'compactado') return fmtB(d.total) + ' · aperte Descompactar e acompanhe aqui';
+  if (d.kind === 'arc' && d.state === 'descompactando') return d.msg || 'Descompactando...';
+  if (d.kind === 'arc' && d.state === 'concluido') return d.msg || 'Pronto!';
   if (d.state === 'erro') return d.msg || 'Deu erro';
   if (d.kind === 'upd' && d.state === 'concluido') return 'Pronta! Reinicie o StarkOS pra terminar';
   if (d.state === 'concluido') return 'Pronto! Já está na tela inicial';
@@ -1984,7 +1987,7 @@ function dlInfo(d) {
 let dlsCarregou = false, dlsErro = false;
 function renderDownloads() {
   const box = $('dlList');
-  const active = dls.filter(d => d.state !== 'concluido').length;
+  const active = dls.filter(d => d.state !== 'concluido' && d.state !== 'compactado').length;
   $('dlBadge').hidden = !active; $('dlBadge').textContent = active;
   if (view !== 'downloads') return;
   if (dlsErro) {
@@ -2005,9 +2008,11 @@ function renderDownloads() {
       <div class="dlmid">
         <div class="dlname">${esc(d.name)} <small>${esc(STATE_TXT[d.state] || '')}${d.src ? ' · ' + esc(d.src) : ''}</small></div>
         <div class="bar${d.kind === 'web' && d.state === 'baixando' ? ' indet' : ''}"><i style="width:${d.kind === 'web' && d.state === 'baixando' ? 30 : d.percent || 0}%"></i></div>
-        <div class="dlinfo">${esc(dlInfo(d))}${d.total ? ' · ' + (d.percent || 0) + '%' : ''}</div>
+        <div class="dlinfo">${esc(dlInfo(d))}${d.total && d.state !== 'compactado' && d.state !== 'concluido' ? ' · ' + (d.percent || 0) + '%' : ''}</div>
       </div>
-      <div class="dlact">${d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
+      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro') ? `
+        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="extract">Descompactar</button>
+        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'arc' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
         <button class="round wide nav danger" data-dl="${esc(d.id)}" data-act="cancel">Cancelar</button>`}
@@ -2021,6 +2026,8 @@ async function dlAction(id, act) {
   else if (act === 'resume') { const r = await ST.dlResume(id); if (r === 'steam') toast('Aperte "Continuar" na tela de downloads da Steam'); }
   else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
   else if (act === 'hide') ST.dlHide(id);
+  else if (act === 'extract') { toast('Descompactando: acompanhe o progresso aqui'); ST.dlExtract(id); }
+  else if (act === 'openDest') ST.dlOpenDest(id);
   else if (act === 'install') S.installUpdate();
 }
 // Tela que aparece ao começar um download

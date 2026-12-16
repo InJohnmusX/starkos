@@ -60,6 +60,8 @@ function init(opts) {
   const helperKind = opts.helperKind;      // () => 'exe' | 'ps' | null (como o ajudante está rodando)
   const menuOuTecladoAberto = opts.menuOuTecladoAberto; // () => bool
   const avisaProblema = opts.avisaProblema || (() => {});
+  const adminRun = opts.adminRun || null; // (exe, argsTexto) => Promise<{ok,out,err}|null>: roda como administrador pela tarefa do StarkOS
+  const avisaCalmo = opts.avisaCalmo || (() => {}); // aviso uma vez, sem relatório de problema
 
   const cli = achaCli();
   let ready = false;        // listas conferidas e ajudante próprio: pode esconder
@@ -73,14 +75,45 @@ function init(opts) {
   let offTimer = null;
   let chain = Promise.resolve();
   let erroAvisado = false;
+  let precisaAdmin = false; // o HidHideCLI negou sem administrador: daqui pra frente vai direto pela tarefa
+  let semAdminAvisado = false;
 
-  function run(args, timeout) {
+  const negado = r => /acesso negado|access is denied|0x0*5\b|error code 0x/i.test(String((r && r.err) || '') + ' ' + String((r && r.out) || ''));
+  const cita = a => /[\s"]/.test(a) ? '"' + String(a).replace(/"/g, '') + '"' : a;
+  function runDireto(args, timeout) {
     return new Promise(resolve => {
-      if (!cli) return resolve({ ok: false, out: '', err: 'sem cli' });
       execFile(cli, args, { windowsHide: true, timeout: timeout || 8000, maxBuffer: 4e6 }, (e, so, se) => {
         resolve({ ok: !e, out: String(so || ''), err: String(se || (e && e.message) || '') });
       });
     });
+  }
+  // O HidHideCLI exige administrador: sem ele, TODA chamada volta "acesso
+  // negado" e o isolamento nunca liga (foi o que aconteceu no teste do
+  // João: menu/teclado abertos e o jogo mexendo atrás). A saída é a tarefa
+  // de administrador que o próprio StarkOS já usa pra instalar sem
+  // perguntar — o jogador autoriza uma vez nos Ajustes. Sem a tarefa, o
+  // StarkOS avisa uma vez, com calma, onde ligar; nada de relatório.
+  async function run(args, timeout) {
+    if (!cli) return { ok: false, out: '', err: 'sem cli' };
+    if (!precisaAdmin) {
+      const r = await runDireto(args, timeout);
+      if (r.ok || !negado(r)) return r;
+      precisaAdmin = true;
+      log('hidhide: o programa do isolamento exige administrador; usando a permissão do StarkOS');
+    }
+    if (adminRun) {
+      const r = await adminRun(cli, args.map(cita).join(' '), timeout).catch(() => null);
+      if (r) {
+        if (!r.ok && negado(r)) motivo = 'sem-admin';
+        return r;
+      }
+    }
+    motivo = 'sem-admin';
+    if (!semAdminAvisado) {
+      semAdminAvisado = true;
+      avisaCalmo('Falta um passo pro isolamento do controle', 'Ligue "Instalar e desinstalar sem perguntar" em Ajustes > Sistema e permissões (confirma uma vez). Aí o jogo para de enxergar o controle com o menu ou o teclado abertos.');
+    }
+    return { ok: false, out: '', err: 'sem administrador: ligue "Instalar e desinstalar sem perguntar" nos Ajustes' };
   }
   // Uma chamada ao HidHide por vez: só um programa pode abrir o aparelho
   // dele de cada vez, e chamadas atropeladas falhariam à toa.
@@ -124,13 +157,13 @@ function init(opts) {
     for (const d of esconder) args.push('--dev-hide', d);
     const w = await run(args);
     if (!w.ok) {
-      ready = false; motivo = 'erro';
+      ready = false; if (motivo !== 'sem-admin') motivo = 'erro';
       log('hidhide: não consegui preparar o isolamento: ' + w.err.slice(0, 200));
       return status();
     }
     // Confere o que ficou gravado antes de confiar.
     const st = await run(['--inv-state', '--cloak-state', '--app-list', '--dev-list']);
-    if (!st.ok) { ready = false; motivo = 'erro'; log('hidhide: não consegui conferir o isolamento: ' + st.err.slice(0, 200)); return status(); }
+    if (!st.ok) { ready = false; if (motivo !== 'sem-admin') motivo = 'erro'; log('hidhide: não consegui conferir o isolamento: ' + st.err.slice(0, 200)); return status(); }
     const linhas = st.out.split(/\r?\n/);
     if (/--cloak-on/.test(st.out)) actual = true; else if (/--cloak-off/.test(st.out)) actual = false;
     const invOff = /--inv-off/.test(st.out);
@@ -207,6 +240,7 @@ function init(opts) {
   function shutdownSync() {
     desired = false; clearTimeout(offTimer); offTimer = null;
     if (!cli || actual === false) return;
+    if (precisaAdmin && adminRun) { adminRun(cli, '--cloak-off', 8000).catch(() => {}); actual = false; return; } // a tarefa mostra mesmo com o StarkOS fechando; sobrando, a abertura desliga
     try { execFileSync(cli, ['--cloak-off'], { windowsHide: true, timeout: 3000 }); actual = false; }
     catch (e) { log('hidhide: não consegui mostrar o controle ao fechar: ' + e.message); }
   }

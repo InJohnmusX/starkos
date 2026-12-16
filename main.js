@@ -1480,7 +1480,7 @@ function onHelper(line) {
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
   }
   else if (line === 'UACOK') log('tela de permissão do Windows na área normal (dá pra clicar com o Cursor)');
-  else if (line.startsWith('UACFAIL|')) problem('Não consegui deixar a tela de permissão do Windows clicável com o controle', line.slice(8) + ' — sem isso, o Sim/Não da permissão só com mouse ou teclado físico');
+  else if (line.startsWith('UACFAIL|')) uacFalhou(line.slice(8)); // nunca problem(): era o aviso de erro a cada abertura/atualização
   else if (line === 'PADUSE') lastPadTime = Date.now();
   else if (line.startsWith('EMU|')) { emuOn = line === 'EMU|1'; updateCursorWin(); } // controle virou mouse: mostra a setinha própria
   else if (line === 'KBD') { // Y no modo mouse: sempre o teclado do StarkOS, igual ao menu do meio
@@ -1990,6 +1990,24 @@ let limiteControleAvisadoPara = null;
 // processo travou o PC inteiro no passado e minimizar sempre foi regressao.
 // Entao: menu/teclado funcionam igual, e o StarkOS avisa uma vez por jogo,
 // com calma, que o personagem pode mexer por tras.
+// A tela de permissão do Windows só fica clicável com o Cursor se
+// PromptOnSecureDesktop=0 (HKLM: só administrador escreve). Sem admin, o
+// ajudante falha TODA abertura — e isso virava "Algo deu errado" + relatório
+// pro GitHub a cada início/atualização. Agora: tenta pela permissão do
+// StarkOS; sem ela, registra no log e avisa UMA vez, com calma, onde ligar.
+let uacTentando = false;
+async function uacFalhou(detalhe) {
+  if (uacTentando) return; uacTentando = true;
+  try {
+    const r = await adminRunWait('C:\\Windows\\System32\\reg.exe', 'add "' + UAC_KEY + '" /v PromptOnSecureDesktop /t REG_DWORD /d 0 /f', 15000).catch(() => null);
+    if (r && r.ok) { log('tela de permissão do Windows na área normal (pela permissão do StarkOS)'); return; }
+    log('tela de permissão do Windows continua na área protegida (sem administrador): ' + String(detalhe || '').slice(0, 160));
+    if (!ccGet().uacWarned) {
+      ccSet({ uacWarned: true });
+      notice('Tela de permissão do Windows', 'Pra clicar no Sim/Não com o Cursor, ligue "Instalar e desinstalar sem perguntar" em Ajustes > Sistema e permissões (confirma uma vez). Sem isso, a permissão só aceita mouse ou teclado físico.');
+    }
+  } finally { uacTentando = false; }
+}
 function avisaLimiteControle() {
   if (hidApi && hidApi.ready()) return; // isolamento ligado: o jogo não enxerga o controle com menu/teclado abertos
   if (!helperGame || gameMinimized) return;
@@ -2940,7 +2958,9 @@ ipcMain.handle('admin:setup', async () => {
   const enc = Buffer.from(reg, 'utf16le').toString('base64');
   await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','${enc}'`], { windowsHide: true }, () => r()));
   bringToFront();
-  return adminReady();
+  const pronto = await adminReady();
+  if (pronto) { sendCmd('uacnormal'); if (hidApi) hidApi.ensure(); } // permissão dada: isolamento e tela de permissão clicável tentam de novo na hora
+  return pronto;
 });
 ipcMain.handle('admin:remove', async () => {
   await new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', `Start-Process schtasks -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/delete','/tn','${ADMIN_TASK}','/f'`], { windowsHide: true }, () => r()));
@@ -2955,6 +2975,24 @@ async function adminRun(exe, args) {
   fs.writeFileSync(path.join(adminDir(), 'job-' + id + '.json'), JSON.stringify({ id, exe, args }));
   exec(`schtasks /run /tn ${ADMIN_TASK}`, { windowsHide: true });
   return id;
+}
+// roda como administrador e ESPERA o resultado (saída + código), pra quem
+// precisa da resposta: isolamento do controle (HidHideCLI exige admin) e a
+// tela de permissão clicável. Sem a tarefa ligada, devolve null.
+async function adminRunWait(exe, args, timeout) {
+  const id = await adminRun(exe, args);
+  if (!id) return null;
+  const limite = Date.now() + (timeout || 15000);
+  while (Date.now() < limite) {
+    const done = adminFile(id, '.done');
+    if (done != null) {
+      const out = adminFile(id, '.log') || '', err = adminFile(id, '.err') || '';
+      for (const ext of ['.done', '.log', '.err', '.pid']) { try { fs.unlinkSync(path.join(adminDir(), id + ext)); } catch (e) {} }
+      return { ok: String(done).trim() === '0', out, err: err || (String(done).trim() === '0' ? '' : 'código ' + String(done).trim()) };
+    }
+    await new Promise(r => setTimeout(r, 120));
+  }
+  return { ok: false, out: '', err: 'a permissão de administrador demorou demais' };
 }
 function adminKill(pid) {
   const id = 'k' + Date.now();
@@ -3804,9 +3842,9 @@ function wingetSearch1(term, source) {
 
 // ===================== Downloads =====================
 const downloads = new Map();
-const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; return o; };
+const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
-function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd').map(pub)); }
+function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd' && d.kind !== 'arc').map(pub)); }
 // a tela inicial achou um app novo: se ele estava na lista de downloads (instalador que não avisou que terminou), conclui
 ipcMain.handle('dl:seen', (e, names) => {
   const n = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
@@ -4300,9 +4338,12 @@ async function problem(what, detail) {
     const sig = String(what).slice(0, 80), now = Date.now();
     log('PROBLEMA: ' + what + (detail ? ' · ' + String(detail).slice(0, 500) : ''));
     if (quitting || (lastProblem[sig] && now - lastProblem[sig] < 10 * 60000)) return; // o mesmo problema só uma vez a cada 10 min
-    lastProblem[sig] = now;
     const f = path.join(ud(), 'problemas.json'), list = readJson(f, []);
-    list.push({ when: new Date().toLocaleString('pt-BR'), what: sig }); writeJson(f, list.slice(-30));
+    // o mesmo problema de ontem não vira aviso + relatório de novo a cada
+    // abertura/atualização (24 h por assinatura; erro NOVO continua avisando)
+    if (list.some(p => p.what === sig && now - (p.ts || 0) < 24 * 3600000)) { lastProblem[sig] = now; return; }
+    lastProblem[sig] = now;
+    list.push({ when: new Date().toLocaleString('pt-BR'), ts: now, what: sig }); writeJson(f, list.slice(-30));
     const folder = path.join(app.getPath('downloads'), 'StarkOS-relatorios');
     const r = await makeReport(what, folder);
     // guarda só os 10 relatórios mais novos
@@ -4320,7 +4361,113 @@ ipcMain.handle('report:openDl', async () => {
 });
 ipcMain.handle('dl:hide', (e, id) => { extHiddenLoad(); extHidden.add(id); extHiddenSave(); downloads.delete(id); dlSend(); });
 ipcMain.handle('dl:clear', () => { extHiddenLoad(); for (const [k, d] of downloads) if (d.state === 'concluido' || ((d.kind === 'ms' || d.kind === 'web') && !d.done && !(d.total > 1024))) { if (d.kind === 'ms' || d.kind === 'web') extHidden.add(k); downloads.delete(k); } extHiddenSave(); dlSave(); dlSend(); });
-ipcMain.handle('dl:list', () => [...downloads.values()].map(pub));
+ipcMain.handle('dl:list', () => { scanArchives(); return [...downloads.values()].map(pub); });
+// ===================== Descompactar na aba Downloads =====================
+// Arquivo compactado que o jogador baixou (zip/rar/7z...) aparece na aba
+// Downloads com botão "Descompactar": o StarkOS usa o 7-Zip do PC, mostra o
+// progresso e deixa o resultado numa pasta ao lado, sem apagar o original.
+// Segurança: lista o conteúdo antes e recusa caminho que sai da pasta
+// (../, absoluto), arquivo com senha (aviso honesto), total absurdo
+// (zip bomb) e nunca sobrescreve pasta que já existe.
+const ARC_EXT = /\.(zip|rar|7z|tar|tgz|gz|bz2|xz|cab|zst)$/i;
+const ARC_JOGO = /\.(iso|cue|bin|chd|cso|xci|nsp|wbfs|gcm|rvz|wbfs|nes|smc|sfc|gba|gb|gbc|nds|n64|z64|v64|pbp)$/i;
+function acha7z() {
+  const cand = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], 'C:\\Program Files'].filter(Boolean)
+    .map(b => path.join(b, '7-Zip', '7z.exe'));
+  for (const c of cand) { try { if (fs.existsSync(c)) return c; } catch (e) {} }
+  return null;
+}
+function scanArchives() {
+  if (process.platform !== 'win32') return;
+  extHiddenLoad();
+  let mudou = false;
+  try {
+    const dir = app.getPath('downloads');
+    const arquivos = fs.readdirSync(dir)
+      .filter(f => ARC_EXT.test(f) && !PART.test(f))
+      .map(f => { try { const st = fs.statSync(path.join(dir, f)); return st.isFile() ? { f, st } : null; } catch (e) { return null; } })
+      .filter(Boolean).sort((a, b) => b.st.mtimeMs - a.st.mtimeMs).slice(0, 30);
+    const vivos = new Set();
+    for (const { f, st } of arquivos) {
+      if (Date.now() - st.mtimeMs < 3000) continue; // ainda pode estar baixando/gravando
+      const id = 'arc:' + f + ':' + st.size + ':' + Math.round(st.mtimeMs);
+      vivos.add(id);
+      if (extHidden.has(id) || downloads.has(id)) continue;
+      downloads.set(id, { id, kind: 'arc', name: f, src: 'Pasta Downloads', img: '', state: 'compactado', percent: 0, done: st.size, total: st.size, speed: 0, started: st.mtimeMs, file: path.join(dir, f) });
+      mudou = true;
+    }
+    for (const [id, d] of [...downloads]) {
+      if (d.kind === 'arc' && d.state === 'compactado' && !vivos.has(id)) { downloads.delete(id); mudou = true; }
+    }
+  } catch (e) {}
+  if (mudou) dlSend();
+}
+setInterval(scanArchives, 15000);
+let arcBusy = false;
+function arcErro(d, msg) { d.state = 'erro'; d.msg = msg; d.percent = 0; log('descompactar ' + d.name + ': ' + msg); dlSend(); }
+async function extractArchive(d) {
+  if (arcBusy) { d.state = 'na fila'; dlSend(); const t = setInterval(() => { if (!arcBusy) { clearInterval(t); if (downloads.has(d.id)) extractArchive(d); } }, 1000); return; }
+  const exe = acha7z();
+  if (!exe) return arcErro(d, 'O 7-Zip não está instalado neste PC: instale pela Stark Store e tente de novo');
+  if (!d.file || !fs.existsSync(d.file)) return arcErro(d, 'O arquivo não está mais na pasta Downloads');
+  arcBusy = true;
+  try {
+    d.state = 'descompactando'; d.percent = 0; d.msg = 'Conferindo o conteúdo...'; dlSend();
+    // 1) lista antes de extrair: senha, caminho pra fora da pasta, tamanho total
+    const lista = await new Promise(res => execFile(exe, ['l', '-slt', '-ba', '--', d.file], { windowsHide: true, timeout: 120000, maxBuffer: 64e6 }, (e, so, se) => res({ ok: !e, out: String(so || ''), err: String(se || '') })));
+    if (!lista.ok) return arcErro(d, /password|senha|encrypted/i.test(lista.out + lista.err) ? 'Este arquivo tem senha: descompacte pelo 7-Zip digitando a senha' : 'Não consegui ler este arquivo compactado (pode estar incompleto ou com senha)');
+    let total = 0, qtd = 0, senha = false, fora = false, jogo = false;
+    for (const bloco of lista.out.split(/\r?\n\r?\n/)) {
+      const caminho = (bloco.match(/^Path = (.+)$/m) || [])[1];
+      if (!caminho) continue;
+      qtd++;
+      total += +(bloco.match(/^Size = (\d+)$/m) || [])[1] || 0;
+      if (/^Encrypted = \+$/m.test(bloco)) senha = true;
+      const norm = caminho.replace(/\\/g, '/');
+      if (/^([a-zA-Z]:)?\//.test(norm) || norm.split('/').includes('..')) fora = true;
+      if (ARC_JOGO.test(norm)) jogo = true;
+    }
+    if (senha) return arcErro(d, 'Este arquivo tem senha: descompacte pelo 7-Zip digitando a senha');
+    if (fora) return arcErro(d, 'Este arquivo tenta gravar fora da pasta dele: por segurança, não descompactei');
+    if (!qtd) return arcErro(d, 'Este arquivo compactado está vazio');
+    if (qtd > 100000 || total > 60 * 1073741824 || (total > 10 * 1073741824 && total > d.total * 100)) return arcErro(d, 'O conteúdo é grande demais pro tamanho do arquivo: por segurança, não descompactei');
+    // 2) destino ao lado, nunca por cima do que já existe
+    const dir = path.dirname(d.file);
+    const base = d.name.replace(/(\.tar)?\.[^.]+$/i, '') || 'descompactado';
+    let dest = path.join(dir, base), n = 2;
+    while (fs.existsSync(dest)) dest = path.join(dir, base + ' (' + (n++) + ')');
+    fs.mkdirSync(dest, { recursive: true });
+    d.msg = 'Descompactando para Downloads\\' + path.basename(dest); dlSend();
+    // 3) extrai mostrando o progresso; o original fica onde está
+    const ok = await new Promise(res => {
+      const p = spawn(exe, ['x', '-y', '-bsp1', '-o' + dest, '--', d.file], { windowsHide: true });
+      d.proc = p;
+      let buf = '';
+      const ler = chunk => {
+        buf += chunk;
+        const m = [...buf.matchAll(/(\d{1,3})%/g)].pop();
+        if (m) { const pct = Math.min(100, +m[1]); if (pct !== d.percent) { d.percent = pct; d.done = Math.round(d.total * pct / 100); dlSend(); } }
+        if (buf.length > 65536) buf = buf.slice(-8192);
+      };
+      p.stdout.on('data', ler); p.stderr.on('data', ler);
+      p.on('error', () => res(false));
+      p.on('close', code => res(code === 0));
+    });
+    d.proc = null;
+    if (!ok) {
+      try { fs.rmSync(dest, { recursive: true, force: true }); } catch (e) {} // só a pasta que a gente criou
+      return arcErro(d, 'A descompactação não terminou (arquivo incompleto ou com senha). O original continua em Downloads');
+    }
+    d.state = 'concluido'; d.percent = 100; d.dest = dest; d.finished = Date.now();
+    d.msg = 'Pronto! Está em Downloads\\' + path.basename(dest) + (jogo ? ' — parece jogo: coloque na pasta do sistema em Documentos\\Jogos StarkOS' : '');
+    log('descompactado: ' + d.name + ' -> ' + dest + ' (' + qtd + ' arquivo(s))');
+    notice('Descompactado', d.msg);
+    dlSend();
+  } finally { arcBusy = false; }
+}
+ipcMain.handle('dl:extract', (e, id) => { const d = downloads.get(id); if (d && d.kind === 'arc' && d.state !== 'descompactando') extractArchive(d); });
+ipcMain.handle('dl:openDest', (e, id) => { const d = downloads.get(id); if (d && d.dest) shell.openPath(d.dest); });
+
 function dlRestore() {
   for (const d of readJson(path.join(ud(), 'downloads.json'), [])) {
     if (d.kind === 'app' && d.state !== 'concluido') d.state = 'pausado';
@@ -4505,6 +4652,8 @@ try {
     helperExe: helperExePath(),
     helperKind: () => helperKind,
     menuOuTecladoAberto: () => !!((overlay && overlay.isVisible()) || (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())),
+    adminRun: (exe, args, timeout) => adminRunWait(exe, args, timeout),
+    avisaCalmo: (t, x) => notice(t, x),
     avisaProblema: (t, x) => problem(t, x)
   });
 } catch (e) { log('isolamento do controle não iniciou: ' + e.message); }
