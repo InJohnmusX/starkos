@@ -150,8 +150,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.5 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.5"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.6"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -271,6 +271,18 @@ const regras = [
   ['1.40.5 isolamento: emergencia nos Ajustes mostra o controle para tudo e da pra religar',
     () => /Mostrar o controle para tudo/.test(app) && /hidEmergency/.test(app) && /hidStatus/.test(pre)
       && /hidhide:emergency/.test(main) && /function emergencia\(\)/.test(hid) && /emergency = !emergency/.test(hid)],
+  ['app de trabalho/stream (TikTok LIVE Studio, OBS) e APP, nunca jogo: nao minimiza pro menu, Cursor manual clica',
+    () => /static bool IsWorkApp/.test(helper) && /"tiktok", "obs64"/.test(helper)
+      && /if \(IsWorkApp\(pid\)\) \{ gameCache\[pid\] = false; return false; \}/.test(helper)
+      && /fgJogo && !IsWorkApp\(fp\) && frontTries >= 5/.test(helper)
+      && /const WORK_NAME = \/\(tiktok/.test(main) && /WORK_NAME\.test\(s\.name\)[\s\S]*?isGame = false/.test(main)
+      && /!WORK_NAME\.test\(u\.name\)/.test(main)
+      && /bool emu = gameMouse && !overlayMode && !guide;/.test(helper)],
+  ['menu que nao assume a frente de app se recupera sozinho: nunca estado preso nem Cursor congelado',
+    () => /OVERLAYFAIL\|/.test(helper) && /overlayFailSent = true; overlayMode = false/.test(helper)
+      && /line\.startsWith\('OVERLAYFAIL\|'\)[\s\S]*?hideOverlay\(\); sendCmd\('resume'\)/.test(main)
+      && /menu sem foco: recuperando sozinho/.test(main)
+      && /helperSeen > 8000[\s\S]*?restartHelper\(\)/.test(main)],
   ['1.40.5 isolamento: sem o programa instalado, comportamento de antes e aviso honesto; pronto nao avisa',
     () => /sem-hidhide/.test(hid) && /hidApi && hidApi\.ready\(\)\) return/.test(main)
       && /isolamento do controle está instalado, mas não conseguiu ligar/.test(main)

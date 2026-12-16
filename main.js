@@ -259,7 +259,7 @@ public static class StarkHelper {
   // YouTube, Twitch e cia continuam tocando na tela inicial. Na duvida, nao silencia.
   static bool IsStreamingApp(string n) {
     if (IsMusicApp(n)) return true;
-    foreach (var m in new[] { "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "arc", "discord", "telegram", "whatsapp", "netflix", "prime video", "disney", "hbo", "max", "globoplay", "crunchyroll", "plex", "kodi", "stremio", "mpc-hc", "potplayer", "zoom", "teams", "obs" }) if (n == m || n.Contains(m)) return true;
+    foreach (var m in new[] { "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "arc", "discord", "telegram", "whatsapp", "netflix", "prime video", "disney", "hbo", "max", "globoplay", "crunchyroll", "plex", "kodi", "stremio", "mpc-hc", "potplayer", "zoom", "teams", "obs", "tiktok", "streamlabs", "xsplit" }) if (n == m || n.Contains(m)) return true;
     return false;
   }
   // Silencia SO o jogo conhecido (pid que o StarkOS acompanha) e lembra quem foi
@@ -287,6 +287,14 @@ public static class StarkHelper {
       if (!mute && gamePid == 0) mutedPids.Clear();
     } catch {}
   }
+  // app de trabalho/stream (TikTok LIVE Studio, OBS, Streamlabs...): e APP, nunca jogo.
+  // Tratar como jogo minimizava a janela pro menu aparecer e o menu nao assumia a frente:
+  // o controle ficava navegando num menu invisivel e o Cursor congelava (TikTok, 2026-12-16).
+  static bool IsWorkApp(uint pid) {
+    string n = PName(pid);
+    foreach (var m in new[] { "tiktok", "obs64", "obs32", "streamlabs", "xsplit", "vmix", "wirecast", "prism", "twitch studio", "restream", "meld studio", "elevation_service" }) if (n.Contains(m)) return true;
+    try { string pth = ExePath(pid).ToLower().Replace((char)92, '/'); return pth.Contains("/tiktok live studio/") || pth.Contains("/obs-studio/") || pth.Contains("/streamlabs") || pth.Contains("/xsplit"); } catch { return false; }
+  }
   static Dictionary<uint, bool> gameCache = new Dictionary<uint, bool>();
   // caminho do programa do jeito mais leve do Windows (o mesmo do Gerenciador de Tarefas): não "abre" o jogo por dentro
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int f, StringBuilder s, ref int n);
@@ -297,6 +305,7 @@ public static class StarkHelper {
   static Dictionary<uint, bool> acCache = new Dictionary<uint, bool>();
   static bool IsAC(uint pid) { bool v; if (pid == 0) return false; if (acCache.TryGetValue(pid, out v)) return v; v = HasAntiCheat(pid); acCache[pid] = v; return v; }
   static bool IsGameProc(uint pid, string cls) {
+    if (IsWorkApp(pid)) { gameCache[pid] = false; return false; }
     bool g;
     if (gameCache.TryGetValue(pid, out g)) return g;
     g = cls == "UnityWndClass" || cls == "UnrealWindow" || cls == "WINDOWSCLIENT" || cls == "GLFW30" || cls == "LWJGL" || cls.StartsWith("Valve001") || cls == "SDL_app" && !PName(pid).StartsWith("steam");
@@ -587,7 +596,7 @@ public static class StarkHelper {
     } catch {}
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
-    bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
+    bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false, overlayFailSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
@@ -663,7 +672,7 @@ public static class StarkHelper {
               }, IntPtr.Zero);
               if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
             }
-            else if (cmd == "overlay|on") { overlayMode = true; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); if (ovHwnd != IntPtr.Zero && IsWindow(ovHwnd)) Front(ovHwnd); } // solta o clique do A e puxa o foco pro menu na hora: jogo que respeita o foco para de ler o controle por tras
+            else if (cmd == "overlay|on") { overlayMode = true; overlayFailSent = false; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); if (ovHwnd != IntPtr.Zero && IsWindow(ovHwnd)) Front(ovHwnd); } // solta o clique do A e puxa o foco pro menu na hora: jogo que respeita o foco para de ler o controle por tras
             else if (cmd == "overlay|off") { overlayMode = false; kbdMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             // teclado ao vivo: o controle navega no teclado (PAD, sem virar mouse), mas o foco do
             // Windows fica no app/jogo/campo — cada letra aparece na hora onde a pessoa está escrevendo.
@@ -831,7 +840,14 @@ public static class StarkHelper {
               if (wantH != IntPtr.Zero && IsWindow(wantH) && (DateTime.UtcNow - lastFrontTry).TotalMilliseconds > 300) {
                 lastFrontTry = DateTime.UtcNow; frontTries++;
                 bool fgJogo = game != IntPtr.Zero && (fg == game || (gamePid != 0 && fp == gamePid));
-                if (fgJogo && frontTries >= 5 && minGame == IntPtr.Zero && IsWindowVisible(fg) && !IsIconic(fg)) {
+                if (overlayMode && !kbdMode && IsWorkApp(fp) && frontTries >= 8 && !overlayFailSent) {
+                  // app de trabalho/stream nao deixa o menu assumir: NUNCA minimiza e NUNCA fica
+                  // preso navegando num menu invisivel. Desiste do menu, devolve o foco pro app
+                  // (Cursor volta a mexer se estava ligado) e avisa o StarkOS pra fechar o menu.
+                  overlayFailSent = true; overlayMode = false; frontTries = 0;
+                  Out("OVERLAYFAIL|" + PName(fp)); Front(fg);
+                }
+                else if (fgJogo && !IsWorkApp(fp) && frontTries >= 5 && minGame == IntPtr.Zero && IsWindowVisible(fg) && !IsIconic(fg)) {
                   minGame = fg; minGamePid = fp; game = fg; gamePid = fp;
                   try { File.WriteAllText(minF, fg.ToInt64() + "," + fp); } catch {}
                   ShowWindowAsync(fg, 6); // SW_MINIMIZE: só quando o menu não conseguiu ficar na frente
@@ -1437,6 +1453,12 @@ function onHelper(line) {
   if (!line) return;
   helperSeen = Date.now();
   if (line === 'VIVO') return;
+  if (line.startsWith('OVERLAYFAIL|')) { // menu nao conseguiu ficar na frente de app de trabalho/stream: fecha o menu e devolve o controle pro app, nunca estado preso
+    log('menu nao assumiu a frente do app ' + line.slice(12) + ': fechando o menu e devolvendo o foco');
+    hideOverlay(); sendCmd('resume');
+    notice('Menu do StarkOS', 'Este aplicativo não deixou o menu ficar por cima, então ele foi fechado e o controle voltou pra ele. Aperte o botão do meio de novo se quiser tentar outra vez.');
+    return;
+  }
   if (line.startsWith('FGFAIL|')) { problem('Aviso do StarkOS: o menu não conseguiu ficar na frente do jogo (' + line.slice(7) + ')', 'Isso é o StarkOS avisando, não é punição nem proibição do jogo. O controle pode ter mexido no jogo por trás do menu.'); return; }
   if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Aviso do StarkOS, não é punição do jogo. Se a setinha não aparecer, coloque o jogo em janela sem bordas nas configurações de vídeo do jogo. Use o Cursor só para clicar no que precisa e desligue no menu do botão do meio.'); return; }
   if (line.startsWith('GAMEMIN|')) { // jogo minimizado pro menu aparecer (tela cheia exclusiva/anti-cheat)
@@ -2051,6 +2073,10 @@ async function showOverlay() {
   musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
+  // rede de seguranca: menu aberto mas sem foco depois de 3,5 s = estado preso (controle
+  // navegando num menu invisivel, Cursor congelado). Fecha o menu e devolve o app.
+  const ovTk = ovHideTk;
+  setTimeout(() => { if (overlay && overlay.isVisible() && !overlay.isFocused() && ovTk === ovHideTk) { log('menu sem foco: recuperando sozinho'); hideOverlay(); sendCmd('resume'); } }, 3500);
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
   // o jogo fica pausado por baixo (o controle mexe só no menu) — o ajudante só pausa depois que o menu estiver mesmo na frente
@@ -2200,6 +2226,7 @@ function createWin() {
 // ===================== Procurar jogos e apps =====================
 const SKIP_DIR = /(administrative tools|ferramentas administrativas|accessibility|acessibilidade|windows system|sistema do windows|windows powershell|system tools|ferramentas do sistema|maintenance|manuten|^startup$|^inicializar$|windows kits|ease of access|facilidade de acesso)/i;
 const SKIP_NAME = /(uninstall|desinstal|readme|leia-me|help|ajuda|manual|licen|website|support|suporte|release notes|documenta|prompt|painel de controle|control panel|^executar$|^run$|gerenciador de tarefas|task manager|registro|regedit|event viewer|visualizador de eventos|servi[cç]os|services|limpeza|cleanup|recovery|recupera|odbc|iscsi|desempenho|performance|gerenciamento|management|desfragment|defrag|diagn[oó]stic|configura[cç][aã]o do sistema|system configuration|informa[cç][oõ]es do sistema|system information|monitor de recursos|resource monitor|fax|xps|math input|mapa de caracteres|character map|gravador de passos|steps recorder|remote desktop|[aá]rea de trabalho remota|assist[eê]ncia r[aá]pida|quick assist|nvidia|amd software|radeon|realtek|driver|updater|atualiza|setup|instalador|installer|uninst|repair|reparar|crash|report|onedrive|windows media|windows fax|powershell|ise$|^starkos$|hidhide|nefarius|vigem|configuration client)/i;
+const WORK_NAME = /(tiktok.*(live|studio)|obs studio|streamlabs|xsplit|vmix|wirecast|prism live|twitch studio|restream|meld studio)/i; // app de trabalho/stream: nunca jogo, nunca minimiza pro menu
 const GAME_NAME = /(fortnite|roblox player|minecraft|gta|grand theft|counter-strike|valorant|league of legends|free fire|rocket league|fall guys|genshin|call of duty|fifa|ea sports fc|efootball|forza|need for speed|the sims|terraria|among us|brawlhalla|apex legends|overwatch|rainbow six|pubg|dota|warzone|cyberpunk|red dead|hollow knight|stardew|asphalt|bully|resident evil|mortal kombat|tekken|euro truck|farming simulator|hogwarts|elden ring|god of war|spider-man|the last of us|batman|assassin|far cry|sonic|dead by daylight|palworld|geometry dash)/i;
 const GAME_PATH = /(\\steamapps\\common\\|\\epic games\\(?!launcher)|\\riot games\\|\\xboxgames\\|\\ubisoft game launcher\\games\\|\\ea games\\|\\gog games\\|\\games\\)/i;
 const SYS_PATH = /\\windows\\(system32|syswow64)\\/i;
@@ -2426,6 +2453,7 @@ async function scanAll() {
     if (common) { const g = games.find(x => x.installdir && x.installdir === common.toLowerCase()); if (g) { if (!g.art) g.iconPath = s.file; continue; } }
     if (games.some(g => g.iconPath && target && g.iconPath.toLowerCase() === target.toLowerCase())) continue;
     if (GAME_PATH.test(target) || looksLikeGame(target, s.file)) isGame = true;
+    if (WORK_NAME.test(s.name) || /\\(tiktok live studio|obs-studio|streamlabs|xsplit)\\/i.test(target)) isGame = false;
     if (isGame && similar(key)) continue;
     if (target && seenTarget.has(target.toLowerCase())) continue;
     if (target) seenTarget.add(target.toLowerCase());
@@ -2443,7 +2471,7 @@ async function scanAll() {
     seen.add(key);
     const p = 'shell:AppsFolder' + String.fromCharCode(92) + u.id;
     // jogos do app Xbox / Game Pass ficam na pasta XboxGames; os outros são reconhecidos pelo nome ou pela pasta
-    const g2 = (GAME_NAME.test(u.name) || /[\\/]xboxgames[\\/]/i.test(u.loc) || /microsoft\.minecraftuwp/i.test(u.id) || (u.loc && !/windowsapps/i.test(u.loc) && looksLikeGame(path.join(u.loc, 'x.exe')))) && !/launcher/i.test(u.name);
+    const g2 = !WORK_NAME.test(u.name) && (GAME_NAME.test(u.name) || /[\\/]xboxgames[\\/]/i.test(u.loc) || /microsoft\.minecraftuwp/i.test(u.id) || (u.loc && !/windowsapps/i.test(u.loc) && looksLikeGame(path.join(u.loc, 'x.exe')))) && !/launcher/i.test(u.name);
     (g2 ? games : apps).push({ id: 'uwp:' + u.id.split('_')[0], name: u.name, kind: g2 ? 'game' : 'app', launch: { type: 'aumid', value: p }, iconPath: p, target: p });
   }
   for (const it of [...games, ...apps]) if (String(it.id).startsWith('uwp:')) { const u = storeApps.find(x => 'uwp:' + x.id.split('_')[0] === it.id); const lg = u && storeLogo(u.loc); if (lg) { try { it.bigIcon = 'data:image/png;base64,' + fs.readFileSync(lg).toString('base64'); } catch (e) {} } }
