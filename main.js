@@ -5179,13 +5179,16 @@ function perfilEmulador(emulador, emuExe) {
     // 1.5x/blending minimo/sem dithering; precache da ISO na RAM tira leitura
     // de disco do meio do jogo; thread pinning + sync com o monitor (59,94Hz)
     // estabilizam o frame pacing. Tela cheia 16:9 sem bordas mantida.
-    if (emulador === 'PCSX2') setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), [
+    if (emulador === 'PCSX2') { setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), [
       ['upscale_multiplier', '1.5'], ['MaxAnisotropy', '2'], ['dithering_ps2', '0'],
       ['accurate_blending_unit', '0'], ['texture_preloading', '1'],
       ['CdvdPrecache', 'true'], ['EnableThreadPinning', 'true'], ['SyncToHostRefreshRate', 'true'],
       ['AspectRatio', '16:9'], ['EnableWideScreenPatches', 'true'], ['FMVAspectRatioSwitch', '16:9'],
-      ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true']
+      ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true'],
+      ['Deadzone', '0.12'], ['ButtonDeadzone', '0.05']
     ]);
+    // Botao do meio e so do StarkOS: tira o Guide do Analog do PCSX2.
+    try { const f = porRaiz(path.join('inis', 'PCSX2.ini')); const t = fs.readFileSync(f, 'utf8'); const t2 = t.replace(/^Analog\s*=.*Guide.*\r?\n/m, ''); if (t2 !== t) fs.writeFileSync(f, t2); } catch (e) {} }
     else if (emulador === 'Dolphin') {
       setChaves(porRaiz(path.join('User', 'Config', 'Dolphin.ini')), [['Fullscreen', 'True']]);
       setChaves(porRaiz(path.join('User', 'Config', 'GFX.ini')), [

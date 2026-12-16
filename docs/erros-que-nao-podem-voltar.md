@@ -191,3 +191,13 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   2026-12-16); watcher agora tem `on('error')` só registrando. Fundo ao vivo:
   corrida `helperGame` nulo durante await gerava TypeError hwnd; hwnd é
   capturado antes do await.
+- Varredura de relatorios (registro/problemas.json/vigia): cloak nao espera
+  o ensure do HidHide ficar pronto e coalesce pedidos repetidos; ensure
+  nunca dispara job de admin no meio do jogo (so com menu/teclado aberto);
+  confirmacao de atualizacao tem reserva se o registro falhar; backup de
+  saves nao dispara procura nem cria snapshot sem mudanca; ajudante sem
+  admin retenta apos 5 min em vez de desistir; fonte do fundo ao vivo com
+  cache. Ruido ja resolvido: UAC repetido, downloads fantasmas da Store,
+  tile do HidHide, janela azul do PowerShell, vigia caindo (1.40.7-1.41.0).
+  Ajudante reiniciado por programa travado (TikTok elevado, 03:13) e o
+  comportamento esperado de recuperacao, nao erro novo.
