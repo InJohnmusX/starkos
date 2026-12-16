@@ -151,7 +151,7 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.6 e build inclui os arquivos',
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.7 e build inclui os arquivos',
     () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.6"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
@@ -461,35 +461,35 @@ const regras = [
       && /upscale_multiplier', '1.5'/.test(main) && /EnableWideScreenPatches', 'true'/.test(main) && /WidescreenHack', 'True'/.test(main)
       && /lockAspectRatio', '0'/.test(main) && /aspect_ratio_index', '"1"'/.test(main)],
 
-  ['1.41.6 Stark Store PS5: abas Descobrir/Categorias/Ofertas/Gratis/Em breve/Desejos/Biblioteca/Apps/Buscar + LB/RB',
+  ['1.41.7 Stark Store PS5: abas Descobrir/Categorias/Ofertas/Gratis/Em breve/Desejos/Biblioteca/Apps/Buscar + LB/RB',
     () => /data-st="cats"/.test(idx) && /data-st="wish"/.test(idx) && /data-st="library"/.test(idx)
       && /data-st="soon"/.test(idx) && /tabs\.indexOf\(sPage\)/.test(app) && /storeWishToggle/.test(store)],
-  ['1.41.6 loja: fundo reativo ao foco, cards verticais de capa, cache em disco da vitrine',
+  ['1.41.7 loja: fundo reativo ao foco, cards verticais de capa, cache em disco da vitrine',
     () => /storeBg/.test(idx) && /fundoLoja/.test(store) && /library_600x900/.test(store)
       && /lojaComCache/.test(main) && /loja-cache\.json/.test(main)],
-  ['1.41.6 pagina do jogo completa: trailer assistivel, imagens clicaveis tela cheia, nota/idade/tamanho/idiomas',
+  ['1.41.7 pagina do jogo completa: trailer assistivel, imagens clicaveis tela cheia, nota/idade/tamanho/idiomas',
     () => /playTrailer/.test(store) && /openLight/.test(store) && /requestFullscreen/.test(store)
       && /appreviews/.test(main) && /required_age/.test(main) && /supported_languages/.test(main)],
-  ['1.41.6 loja honesta: roda no PC estimativa, DLC/edicoes/demo, preco outras lojas compra na origem',
+  ['1.41.7 loja honesta: roda no PC estimativa, DLC/edicoes/demo, preco outras lojas compra na origem',
     () => /rodaNoPc/.test(main) && /Roda bem no seu PC/.test(main) && /compararPrecos/.test(main)
       && /loja de origem/.test(store) && /Jogar a demo/.test(store) && !/pagamento/.test(store)],
-  ['1.41.6 loja viva: Epic gratis da semana, recomendacao local, colecoes, categorias com filtros reais',
+  ['1.41.7 loja viva: Epic gratis da semana, recomendacao local, colecoes, categorias com filtros reais',
     () => /epicGratis/.test(main) && /freeGamesPromotions/.test(main) && /Porque você joga/.test(store)
       && /COLECOES/.test(store) && /CATEGORIAS/.test(store) && /category2=/.test(main) && /maxprice=/.test(main)],
-  ['1.41.6 capa frente+verso: tile mostra so a frente (capa-frente.jpg), original intacto',
+  ['1.41.7 capa frente+verso: tile mostra so a frente (capa-frente.jpg), original intacto',
     () => /function capaSoFrente/.test(main) && /capa-frente\.jpg/.test(main) && /width \/ height < 1.25/.test(main)
       && /capaSoFrente\(capas\[0\]\.p\)/.test(main)],
-  ['1.41.6 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache/pinning/sync, sem voltar pra 2x pesado',
+  ['1.41.7 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache/pinning/sync, sem voltar pra 2x pesado',
     () => /accurate_blending_unit', '0'/.test(main) && /CdvdPrecache', 'true'/.test(main)
       && /EnableThreadPinning', 'true'/.test(main) && /SyncToHostRefreshRate', 'true'/.test(main)
       && !/upscale_multiplier', '2'/.test(main)],
-  ['1.41.6 erro real do registro: fs.watch sem permissao nao vira Erro interno; fundo ao vivo sem corrida de hwnd',
+  ['1.41.7 erro real do registro: fs.watch sem permissao nao vira Erro interno; fundo ao vivo sem corrida de hwnd',
     () => /w\.on\('error'/.test(main) && /vigiar pasta/.test(main) && /const hwnd = helperGame/.test(main)],
-  ['1.41.6 varredura: cloak nao espera ensure pronto, coalesce pedidos, ensure nunca no meio do jogo',
+  ['1.41.7 varredura: cloak nao espera ensure pronto, coalesce pedidos, ensure nunca no meio do jogo',
     () => /conferência velha em segundo plano/.test(hid) && /applyDeNovo/.test(hid) && /nunca job de admin no meio do jogo/.test(hid)],
-  ['1.41.6 varredura: atualizacao confirma com reserva, backup/save nao dispara procura, live source com cache',
+  ['1.41.7 varredura: atualizacao confirma com reserva, backup/save nao dispara procura, live source com cache',
     () => /confirmStart\(\), 15000/.test(main) && /backup\/save escrevendo não é jogo novo/.test(main) && /liveSourceCache/.test(main)],
-  ['1.41.6 varredura: backup sem mudanca nao cria snapshot, ajudante sem admin retenta apos 5 min',
+  ['1.41.7 varredura: backup sem mudanca nao cria snapshot, ajudante sem admin retenta apos 5 min',
     () => /sem snapshot novo/.test(smain) && /Date\.now\(\) - elevFailed > 300000/.test(main)],
 ];
 
