@@ -2108,8 +2108,7 @@ ST.onDownloads(list => {
       (pronto.jogo.patchNome || pronto.jogo.nome) + '\n' + fmtB(pronto.jogo.tamanho) + ' · Downloads\\' + String(pronto.dest || '').split(/[\\/]/).pop() +
       '\nIsso é só a alteração (ex.: tradução), não é o jogo. Aplique na ISO original que você já tem (ex.: com o DeltaPatcher), gerando uma ISO nova — aí dá pra abrir. O StarkOS não executa o DeltaPatcher nem baixa a ISO.',
       [{ label: 'Abrir a pasta do patch', fn: () => ST.dlOpenDest(pronto.id) }, { label: 'Entendi' }], pronto.img || null);
-    else modal('Jogo pronto pra jogar!', pronto.jogo.nome + '\n' + pronto.jogo.sistema + ' · ' + fmtB(pronto.jogo.tamanho) + ' · Downloads\\' + String(pronto.dest || '').split(/[\\/]/).pop() +
-      (pronto.jogo.outros ? '\nOs ' + pronto.jogo.outros + ' arquivo(s) do pacote (mod, capas, saves) ficaram juntos na mesma pasta.' : ''),
+    else modal('Jogo pronto pra jogar!', pronto.jogo.nome + '\n' + (pronto.msg || (pronto.jogo.sistema + ' · ' + fmtB(pronto.jogo.tamanho))),
       [{ label: 'Abrir jogo', fn: () => dlAction(pronto.id, 'openGame') }, { label: 'Agora não' }], pronto.img || null);
   }
 });

@@ -4749,6 +4749,42 @@ function detectarJogoPacote(dest, nomePacote) {
     varios: candidatos.length
   };
 }
+// Fluxo automático (pedido do João): descompactou um jogo reconhecido, o
+// pacote INTEIRO vai sozinho pra pasta da plataforma em
+// Documentos\Jogos StarkOS e ele só aperta "Abrir jogo". Patch, pasta do
+// disco, executável suspeito e desconhecido NUNCA são movidos como jogo.
+// O compactado original fica em Downloads (nunca apagado sem ele pedir).
+const PASTA_PLATAFORMA = { ps2: 'PS2', psp: 'PSP', gcwii: 'GameCube-Wii', gba: 'GBA', gb: 'GBA', retro: 'Retro' };
+function moverPacoteJogo(dest, pacote) {
+  const sub = PASTA_PLATAFORMA[pacote && pacote.plataforma];
+  if (!sub || (pacote && pacote.tipo)) return { dest, moveu: false };
+  const origem = path.resolve(dest);
+  const pastaPlat = path.join(pastaJogosStark(), sub);
+  if (dentroDe(origem, pastaPlat)) return { dest: origem, moveu: false, jaEstava: true }; // já está na pasta certa
+  if (!dentroDe(origem, app.getPath('downloads')) && !dentroDe(origem, pastaJogosStark())) {
+    throw new Error('origem fora de Downloads/Jogos StarkOS');
+  }
+  fs.mkdirSync(pastaPlat, { recursive: true });
+  const base = path.basename(origem) || 'jogo';
+  let alvo = path.join(pastaPlat, base), n = 2;
+  while (fs.existsSync(alvo)) alvo = path.join(pastaPlat, base + ' (' + (n++) + ')'); // nunca sobrescreve
+  try {
+    fs.renameSync(origem, alvo); // mesmo disco: instantâneo, sem duplicar GBs
+  } catch (e) {
+    // disco diferente ou rename recusado: copia, confere e só então apaga a origem
+    const antes = listarPacote(origem);
+    const totalAntes = antes.reduce((t, a) => t + a.size, 0);
+    fs.cpSync(origem, alvo, { recursive: true, errorOnExist: true });
+    const depois = listarPacote(alvo);
+    const totalDepois = depois.reduce((t, a) => t + a.size, 0);
+    if (depois.length !== antes.length || totalDepois !== totalAntes) {
+      try { fs.rmSync(alvo, { recursive: true, force: true }); } catch (e2) {}
+      throw new Error('cópia não conferiu (' + depois.length + '/' + antes.length + ' arquivos)');
+    }
+    fs.rmSync(origem, { recursive: true, force: true });
+  }
+  return { dest: alvo, moveu: true };
+}
 // procura o emulador onde eles ficam (AppData\Local\Emuladores) e, como
 // reserva, nas pastas de programas; só .exe da whitelist, sem seguir link
 function acharEmulador(nome) {
@@ -4967,11 +5003,29 @@ async function extractArchive(d, senha) {
       if (pacote.capa) d.img = pacote.capa;
       d.msg = 'É um patch, falta a ISO original: o ' + pacote.patchNome + ' (' + fmtBytes(pacote.tamanho) + ') é só a alteração (ex.: tradução), não é o jogo. Aplique ele na ISO original que você já tem (ex.: com o DeltaPatcher), gerando uma ISO nova — aí dá pra abrir. O StarkOS não executa o DeltaPatcher nem baixa a ISO. Está em Downloads\\' + path.basename(dest) + '.';
     } else if (pacote) {
+      // fluxo automático: pacote inteiro pra pasta da plataforma; ele só
+      // aperta Abrir jogo. Se mover falhar, fica em Downloads e abre de lá.
+      let moveu = false, falhouMover = false;
+      try {
+        const r = moverPacoteJogo(dest, pacote);
+        if (r.dest !== dest) {
+          dest = r.dest; d.dest = dest; moveu = r.moveu;
+          const deNovo = detectarJogoPacote(dest, d.name); // capa/ROM com caminho novo
+          if (deNovo && !deNovo.tipo) pacote = deNovo;
+          log('jogo movido automaticamente: ' + pacote.nome + ' -> ' + dest);
+        }
+      } catch (e) {
+        falhouMover = true;
+        log('não deu pra mover o jogo ' + pacote.nome + ' pra pasta do sistema: ' + e);
+      }
       d.jogo = { plataforma: pacote.plataforma, sistema: pacote.sistema, emulador: pacote.emulador, nome: pacote.nome, tamanho: pacote.tamanho, outros: pacote.outros };
       if (pacote.capa) d.img = pacote.capa;
-      d.msg = 'Pronto! Jogo de ' + pacote.sistema + ' (' + fmtBytes(pacote.tamanho) + ') em Downloads\\' + path.basename(dest) +
+      d.msg = (moveu
+        ? 'Jogo pronto em ' + caminhoBonito(dest) + ' — já coloquei na pasta certa pra você'
+        : 'Pronto! Jogo de ' + pacote.sistema + ' (' + fmtBytes(pacote.tamanho) + ') em ' + caminhoBonito(dest)) +
         (pacote.outros ? ' — os ' + pacote.outros + ' arquivo(s) do pacote (mod, capas, saves) ficaram juntos na mesma pasta' : '') +
-        '. Aperte Abrir jogo pra jogar no ' + pacote.emulador + '.';
+        (falhouMover ? '. Não deu pra mover automaticamente pra pasta do sistema, mas o Abrir jogo funciona daqui mesmo' : '') +
+        '. Aperte Abrir jogo pra jogar no ' + pacote.emulador + '. O arquivo compactado original continua em Downloads.';
     } else {
       d.jogo = null;
       d.msg = 'Pronto! Está em Downloads\\' + path.basename(dest) + (jogo ? ' — parece jogo: coloque na pasta do sistema em Documentos\\Jogos StarkOS' : '');
@@ -4980,7 +5034,7 @@ async function extractArchive(d, senha) {
     if (pacote && pacote.tipo === 'pasta-disco') notice('É a pasta do disco, falta a imagem', pacote.serial + ' · coloque o .iso/.chd em Documentos\\Jogos StarkOS\\PS2', d.img || '');
     else if (pacote && pacote.tipo === 'patch') notice('É um patch, falta a ISO original', pacote.patchNome + ' · ' + fmtBytes(pacote.tamanho) + ' · Downloads\\' + path.basename(dest) + ' — aplique na ISO original pra gerar a ISO nova', d.img || '');
     else notice(pacote ? 'Jogo pronto pra jogar' : 'Descompactado',
-      (pacote ? pacote.nome : d.name) + ' · ' + fmtBytes(pacote ? pacote.tamanho : d.total) + ' · Downloads\\' + path.basename(dest) +
+      (pacote ? pacote.nome : d.name) + ' · ' + fmtBytes(pacote ? pacote.tamanho : d.total) + ' · ' + caminhoBonito(dest) +
       (pacote ? ' — aba Downloads > Abrir jogo (' + pacote.emulador + ')' : ''), d.img || '');
     dlSave(); dlSend();
   } finally { pass = null; arcBusy = false; }

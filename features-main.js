@@ -661,8 +661,20 @@ module.exports = function registerFeatures(ctx) {
 
   handle('feat:emulators', async (event, folders) => {
     const home = os.homedir();
-    const given = (Array.isArray(folders) ? folders : [])
+    const givenRaw = (Array.isArray(folders) ? folders : [])
       .map(f => (typeof f === 'string' ? f : f && (f.path || f.folder))).filter(Boolean).map(String);
+    // Documentos\Jogos StarkOS entra AUTOMATICAMENTE (jogos descompactados
+    // são colocados lá pelo StarkOS): sem passo manual do jogador e sem
+    // duplicar se ele já tiver adicionado a pasta (ou uma subpasta dela).
+    const pastaAuto = path.join(home, 'Documents', 'Jogos StarkOS');
+    try { fs.mkdirSync(pastaAuto, { recursive: true }); } catch (e) {}
+    const normP = p => path.resolve(p).toLowerCase();
+    const given = [];
+    for (const p of [pastaAuto, ...givenRaw]) {
+      const np = normP(p);
+      if (given.some(g => { const ng = normP(g); return np === ng || np.startsWith(ng + path.sep); })) continue;
+      given.push(p);
+    }
     const wanted = new Set(EMULATORS.flatMap(e => e.exes));
     const roots = [
       ...given.map(dir => ({ dir, depth: 3 })),
@@ -680,8 +692,8 @@ module.exports = function registerFeatures(ctx) {
       if (hit) emulators.push({ name: emu.name, system: emu.system, path: hit, exe: hit });
     }
     const installed = new Set(emulators.map(e => e.name));
-    // ROMs só das pastas dadas (limite 500, profundidade 4)
-    const roms = [];
+    // ROMs das pastas (automática + escolhidas; limite 500, profundidade 4)
+    const roms = [], romVistos = new Set();
     for (const folder of given) {
       if (!isDir(folder) || roms.length >= 500) continue;
       const stack = [{ dir: folder, d: 0 }];
@@ -692,10 +704,17 @@ module.exports = function registerFeatures(ctx) {
         for (const en of entries) {
           if (roms.length >= 500) break;
           const p = path.join(cur.dir, en.name);
-          if (en.isDirectory()) { if (cur.d < 4) stack.push({ dir: p, d: cur.d + 1 }); continue; }
+          if (en.isDirectory()) {
+            // Backups/Saves/BIOS dentro de Jogos StarkOS não são jogos
+            if (cur.d < 4 && !/^(backups|saves|bios)$/i.test(en.name)) stack.push({ dir: p, d: cur.d + 1 });
+            continue;
+          }
           if (!en.isFile()) continue;
           const ext = path.extname(en.name).toLowerCase().replace('.', '');
           if (!ROM_SYSTEM[ext]) continue;
+          const chaveRom = p.toLowerCase();
+          if (romVistos.has(chaveRom)) continue; // pastas sobrepostas não duplicam
+          romVistos.add(chaveRom);
           const hint = (ROM_EMU_HINT[ext] || []).find(n => installed.has(n)) || null;
           roms.push({
             name: cleanRomName(en.name), fileName: en.name, path: p, ext,

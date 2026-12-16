@@ -877,7 +877,7 @@
 
   // 9) emuladores/ROMs
   async function renderEmuladores(body) {
-    body.innerHTML = extraHead('Emuladores e ROMs', 'Pastas: ' + (cfg.romPastas.join(' · ') || 'nenhuma ainda')) +
+    body.innerHTML = extraHead('Emuladores e ROMs', 'Pastas: Documentos\\Jogos StarkOS (automática)' + (cfg.romPastas.length ? ' · ' + cfg.romPastas.join(' · ') : '')) +
       '<div class="f14rowbtns"></div><div class="f14emu"><p class="muted">Procurando emuladores e ROMs...</p></div>';
     bindExtraBack(body);
     const btns = body.querySelector('.f14rowbtns');
@@ -923,8 +923,7 @@
       }
     }
     if (!grupos.length) {
-      box.innerHTML = '<p class="muted">Nenhum emulador ou ROM encontrado' +
-        (cfg.romPastas.length ? ' nas pastas escolhidas.' : '. Adicione a pasta das suas ROMs aqui em cima.') + '</p>';
+      box.innerHTML = '<p class="muted">Nenhum emulador ou ROM encontrado ainda. Jogos descompactados nos Downloads vão sozinhos pra Documentos\\Jogos StarkOS e aparecem aqui.</p>';
       return;
     }
     box.innerHTML = '';

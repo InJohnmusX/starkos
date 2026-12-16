@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.1"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.2 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.2"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -416,6 +416,19 @@ const regras = [
     () => /pasta-disco/.test(main) && /SYSTEM\\.CNF|system\\\\.cnf/i.test(main) && /pasta do disco/.test(app)],
   ['1.41.1 formatos PS2: iso/chd/bin+cue e bin solto com serial reconhecidos como PS2',
     () => /ext === 'chd'/.test(main) && /ext === 'cue'/.test(main) && /SCUS/.test(main)],
+
+  ['1.41.2 fluxo automatico: descompactou jogo, pacote inteiro vai pra pasta da plataforma e so apertar Abrir jogo',
+    () => /moverPacoteJogo/.test(main) && /PASTA_PLATAFORMA/.test(main) && /GameCube-Wii/.test(main)
+      && /Jogo pronto em/.test(main) && /renameSync/.test(main) && /cpSync/.test(main)
+      && /compactado original continua em Downloads/.test(main)],
+  ['1.41.2 mover seguro: nunca sobrescreve, ja na pasta certa nao move, falha mantem em Downloads abrindo de la',
+    () => /nunca sobrescreve/.test(main) && /jaEstava/.test(main) && /falhouMover/.test(main)
+      && /Abrir jogo funciona daqui/.test(main)],
+  ['1.41.2 patch/pasta-disco/desconhecido nao move como jogo; exe nunca vira jogo',
+    () => /pacote\.tipo/.test(main) && /NUNCA são movidos como jogo/.test(main)],
+  ['1.41.2 Biblioteca enxerga Documentos/Jogos StarkOS automatico, sem duplicar pasta/ROM, fora Backups/Saves/BIOS',
+    () => /pastaAuto/.test(fmain) && /romVistos/.test(fmain) && /backups\|saves\|bios/.test(fmain)
+      && /automática/.test(f14)],
 
 ];
 let falhas = 0;
