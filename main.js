@@ -788,8 +788,11 @@ public static class StarkHelper {
               try {
                 string cli = null;
                 foreach (var cand in new[] {
+                  System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nefarius Software Solutions", "HidHide", "x64", "HidHideCLI.exe"),
+                  System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nefarius Software Solutions e.U.", "HidHide", "x64", "HidHideCLI.exe"),
                   System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nefarius Software Solutions", "HidHide", "HidHideCLI.exe"),
                   System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nefarius Software Solutions e.U.", "HidHide", "HidHideCLI.exe"),
+                  System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Nefarius Software Solutions", "HidHide", "x64", "HidHideCLI.exe"),
                   System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Nefarius Software Solutions", "HidHide", "HidHideCLI.exe")
                 }) if (System.IO.File.Exists(cand)) { cli = cand; break; }
                 if (cli != null) {
@@ -5220,23 +5223,80 @@ function perfilEmulador(emulador, emuExe) {
     // 1.5x/blending minimo/sem dithering; precache da ISO na RAM tira leitura
     // de disco do meio do jogo; thread pinning + sync com o monitor (59,94Hz)
     // estabilizam o frame pacing. Tela cheia 16:9 sem bordas mantida.
-    if (emulador === 'PCSX2') { const pcsx2Perfil = [
-      ['Renderer', '14'], // Vulkan: melhor na RX 580 que D3D11/OpenGL no PCSX2
-      ['upscale_multiplier', '1.5'], ['MaxAnisotropy', '2'], ['dithering_ps2', '0'],
-      ['accurate_blending_unit', '0'], ['texture_preloading', '2'], // completo: menos engasgo de textura nova (16 GB de RAM)
-      ['DisableShaderCache', 'false'], // cache de shaders PERSISTENTE: compila uma vez, reusa nas proximas
-      ['CdvdPrecache', 'true'], ['EnableThreadPinning', 'true'], ['SyncToHostRefreshRate', 'true'],
-      ['AspectRatio', '16:9'], ['EnableWideScreenPatches', 'true'], ['FMVAspectRatioSwitch', '16:9'],
-      ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true'],
-      ['Deadzone', '0.12'], ['ButtonDeadzone', '0.05'],
-      ['EnablePINE', 'true'], ['PINESlot', '28011'], ['EnableCheats', 'true']
-    ];
-    setChaves(porRaiz(path.join('inis', 'PCSX2.ini')), pcsx2Perfil);
-    // gamesettings/<serial>_<crc>.ini SOBRESREVE o perfil global: sem alinhar
-    // aqui, o jogo roda com o valor velho (shader cache/preload/renderer).
-    try { const gsDir = path.join(raiz, 'gamesettings'); for (const f of fs.readdirSync(gsDir)) if (/\.ini$/i.test(f)) setChaves(path.join(gsDir, f), pcsx2Perfil.filter(([k]) => !['Deadzone', 'ButtonDeadzone', 'EnablePINE', 'PINESlot', 'EnableCheats', 'StartFullscreen'].includes(k))); } catch (e) {}
-    // Botao do meio e so do StarkOS: tira o Guide do Analog do PCSX2.
-    try { const f = porRaiz(path.join('inis', 'PCSX2.ini')); const t = fs.readFileSync(f, 'utf8'); const t2 = t.replace(/^Analog\s*=.*Guide.*\r?\n/m, ''); if (t2 !== t) fs.writeFileSync(f, t2); } catch (e) {} }
+    if (emulador === 'PCSX2') {
+      // Setter por SECAO: chave que nao existe nao pode cair no fim do
+      // arquivo (secao errada = PCSX2 ignora; foi assim que
+      // DisableShaderCache/EnableThreadPinning foram parar em [SPU2/Output]
+      // no gamesettings dele). Tambem apaga a chave gerenciada de secao
+      // errada e mantem uma so, na secao certa.
+      const setSecao = (file, trios) => {
+        if (!fs.existsSync(file)) return;
+        let linhas = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+        for (const [secao, k, v] of trios) {
+          let secAtual = '', achou = -1, fimSecao = -1;
+          const novas = [];
+          for (const l of linhas) {
+            const m = l.match(/^\s*\[(.+)\]\s*$/);
+            if (m) secAtual = m[1].trim();
+            const ehChave = new RegExp('^\\s*' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*=').test(l);
+            if (ehChave && secAtual !== secao) continue; // copia em secao errada: fora
+            if (ehChave && secAtual === secao) { if (achou >= 0) continue; achou = novas.length; novas.push(k + ' = ' + v); continue; }
+            novas.push(l);
+          }
+          linhas = novas;
+          if (achou < 0) {
+            secAtual = ''; let idxSecao = -1;
+            for (let i = 0; i < linhas.length; i++) {
+              const m = linhas[i].match(/^\s*\[(.+)\]\s*$/);
+              if (m) { if (secAtual === secao) { fimSecao = i; break; } secAtual = m[1].trim(); if (secAtual === secao) idxSecao = i; }
+            }
+            if (idxSecao < 0) linhas.push('', '[' + secao + ']', k + ' = ' + v);
+            else if (fimSecao > 0) linhas.splice(fimSecao, 0, k + ' = ' + v);
+            else linhas.push(k + ' = ' + v);
+          }
+        }
+        fs.writeFileSync(file, linhas.join('\n'));
+      };
+      // Desempenho primeiro, sem OSD de estatisticas na tela (Speed/EE/GS/
+      // VU/GPU era o PCSX2, nao o StarkOS). Speed 63% com EE/GS/VU ~30% =
+      // espera de apresentacao/audio, nao saturacao: Vsync+SyncToHost a
+      // 59 Hz com fila 2 segurava o ritmo; sem vsync/sync o limitador do
+      // proprio PCSX2 (NominalScalar=1) segura 59,94. Preload parcial (o
+      // completo inchava o PCSX2 pra 5,2 GB e travava compilando textura),
+      // sem thread pinning (4 nucleos divididos com o fundo vivo do
+      // StarkOS), MTVU ligado, EE normal sem cycle skip.
+      // SDLControllerEnhancedMode=false: o modo enhanced le o controle
+      // Xbox por RawInput, que o HidHide NAO bloqueia (jogo mexia atras
+      // do Mod Menu com o cloak ligado); sem ele o SDL usa XInput e o
+      // cloak esconde de verdade. Enhanced so serve pra DS4/DualSense.
+      const GS = 'EmuCore/GS', EC = 'EmuCore', SH = 'EmuCore/Speedhacks';
+      const pcsx2Perfil = [
+        [GS, 'Renderer', '14'], // Vulkan: melhor na RX 580 que D3D11/OpenGL no PCSX2
+        [GS, 'upscale_multiplier', '1.5'], [GS, 'MaxAnisotropy', '2'], [GS, 'dithering_ps2', '0'],
+        [GS, 'accurate_blending_unit', '0'], [GS, 'texture_preloading', '1'],
+        [GS, 'DisableShaderCache', 'false'], // cache de shaders PERSISTENTE
+        [EC, 'CdvdPrecache', 'true'], [EC, 'EnableThreadPinning', 'false'],
+        [GS, 'SyncToHostRefreshRate', 'false'], [GS, 'VsyncEnable', 'false'], [GS, 'VsyncQueueSize', '1'],
+        [GS, 'SkipDuplicateFrames', 'false'], [GS, 'UseVSyncForTiming', 'false'],
+        [GS, 'AspectRatio', '16:9'], [EC, 'EnableWideScreenPatches', 'true'], [GS, 'FMVAspectRatioSwitch', '16:9'],
+        ['UI', 'StartFullscreen', 'true'], ['UI', 'PauseOnFocusLoss', 'false'],
+        [SH, 'vuThread', 'true'], [SH, 'EECycleRate', '0'], [SH, 'EECycleSkip', '0'],
+        ['Framerate', 'NominalScalar', '1'],
+        ['Pad1', 'Deadzone', '0.12'], ['Pad1', 'ButtonDeadzone', '0.05'],
+        [EC, 'EnablePINE', 'true'], [EC, 'PINESlot', '28011'], [EC, 'EnableCheats', 'true'],
+        ['InputSources', 'SDL', 'true'], ['InputSources', 'SDLControllerEnhancedMode', 'false'],
+        ['InputSources', 'DInput', 'false'], ['InputSources', 'XInput', 'false']
+      ];
+      // OSD inteiro desligado: nenhuma estatistica do PCSX2 sobre o jogo
+      for (const k of ['OsdShowSpeed','OsdShowFPS','OsdShowVPS','OsdShowCPU','OsdShowGPU','OsdShowGPUDebug','OsdShowGPUStats','OsdShowResolution','OsdShowGSStats','OsdShowIndicators','OsdShowSettings','OsdshowPatches','OsdShowInputs','OsdShowFrameTimes','OsdShowVersion','OsdShowHardwareInfo','OsdShowVideoCapture','OsdShowInputRec','OsdShowTextureReplacements'])
+        pcsx2Perfil.push([GS, k, 'false']);
+      setSecao(porRaiz(path.join('inis', 'PCSX2.ini')), pcsx2Perfil);
+      // gamesettings/<serial>_<crc>.ini SOBRESREVE o perfil global: alinhar
+      // as mesmas chaves (menos controle/PINE/cheats/tela cheia globais)
+      try { const gsDir = path.join(raiz, 'gamesettings'); for (const f of fs.readdirSync(gsDir)) if (/\.ini$/i.test(f)) setSecao(path.join(gsDir, f), pcsx2Perfil.filter(([, k]) => !['Deadzone', 'ButtonDeadzone', 'EnablePINE', 'PINESlot', 'EnableCheats', 'StartFullscreen', 'SDL', 'SDLControllerEnhancedMode', 'DInput', 'XInput'].includes(k))); } catch (e) {}
+      // Botao do meio e so do StarkOS: tira o Guide do Analog do PCSX2.
+      try { const f = porRaiz(path.join('inis', 'PCSX2.ini')); const t = fs.readFileSync(f, 'utf8'); const t2 = t.replace(/^Analog\s*=.*Guide.*\r?\n/m, ''); if (t2 !== t) fs.writeFileSync(f, t2); } catch (e) {}
+    }
     else if (emulador === 'Dolphin') {
       setChaves(porRaiz(path.join('User', 'Config', 'Dolphin.ini')), [['Fullscreen', 'True']]);
       setChaves(porRaiz(path.join('User', 'Config', 'GFX.ini')), [
@@ -5750,6 +5810,9 @@ async function diagInfo() {
 
 // ---------- Mod Menu God of War (dentro do jogo, 1.42.0) ----------
 // Codigos simples documentados (base CheatDevicePS2/GPL via PS2Home) pra
+// Orbes gastaveis = 0x302D28 (provado lendo a memoria dele: 55 na tela;
+// 0x76D7D8=60000 e copia/total e nao muda a tela de Poderes). Armas:
+// nivel sozinho nao mostra; escreve tambem o investimento (gain).
 // SCUS-97399. A ISO dele e dublada/ripada (CRC 97464644): enderecos do
 // executavel original, selo "a testar" ate ele confirmar no teste real.
 // Dentro do jogo: escrita direta na memoria EE via PINE (servidor IPC do
@@ -5759,7 +5822,7 @@ async function diagInfo() {
 // Nada e baixado (sem ROM/BIOS/modelo de outro jogo); ISO intacta.
 const GOW_CHEATS = [
   ['magia', 'Magia infinita', ['20302D1C 42C80000'], 'na hora'],
-  ['orbes', 'Orbes vermelhas no máximo', ['2076D7D8 0000EA60'], 'na hora'],
+  ['orbes', 'Orbes vermelhas no máximo', ['20302D28 0000EA60','2076D7D8 0000EA60'], 'na hora'],
   ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018'], 'fica no save'],
   ['penas', 'Penas de Fênix (magia maior)', ['00302D40 00000018'], 'fica no save'],
   ['chaves', 'Chaves das Musas', ['00302D41 00000002'], 'fica no save'],
@@ -5767,7 +5830,7 @@ const GOW_CHEATS = [
   ['tesouros', 'Desbloquear tesouros/extras', ['202A12C8 FFFFFFFF'], 'fica no save'],
   ['combo', 'Combo no máximo', ['2076D650 0000270F'], 'na hora'],
   ['pulo', 'Pulo duplo infinito', ['201E8E2C 00000000'], 'até fechar o jogo'],
-  ['armas', 'Armas/magias nível máximo', ['2076D7F4 00000002','2076D7F8 00000002','2076D7FC 00000002','2076D800 00000002','2076D804 00000002','2076D808 00000005'], 'fica no save']
+  ['armas', 'Armas/magias nível máximo', ['2076D7DC 00002710','2076D7E0 00002710','2076D7E4 00002710','2076D7E8 00002710','2076D7EC 00002710','2076D7F0 00002710','2076D7F4 00000002','2076D7F8 00000002','2076D7FC 00000002','2076D800 00000002','2076D804 00000002','2076D808 00000005'], 'fica no save']
 ];
 const GOW_SKINS = [
   ['chef', 'Chef of War', 'oficial', 'Traje oficial do jogo. Orbes azuis x3.', 'linear-gradient(135deg,#f5f5f5,#c9a227)'],
@@ -5867,7 +5930,7 @@ function gowFreezeSync() {
         if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
         if (!pineVerificou) { // le de volta uma vez: prova que a escrita pegou na memoria
           pineVerificou = true;
-          const alvo = atual.includes('orbes') ? [0x0076D7D8, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
+          const alvo = atual.includes('orbes') ? [0x00302D28, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
           if (alvo) { const a = Buffer.alloc(4); a.writeUInt32LE(alvo[0], 0); setTimeout(() => pinePede([[2, a]], rr => { const v = rr && rr.length >= 9 && rr[4] === 0 ? rr.readUInt32LE(5) : null; log('mod gow: PINE escreveu e leu de volta ' + alvo[2] + '=' + (v == null ? '?' : '0x' + v.toString(16)) + (v === alvo[1] ? ' (confere)' : ' (esperado 0x' + alvo[1].toString(16) + ')')); }), 60); }
         }
       });

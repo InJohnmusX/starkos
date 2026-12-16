@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.1 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.1"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.2 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.2"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -479,9 +479,9 @@ const regras = [
   ['1.41.7 capa frente+verso: tile mostra so a frente (capa-frente.jpg), original intacto',
     () => /function capaSoFrente/.test(main) && /capa-frente\.jpg/.test(main) && /width \/ height < 1.25/.test(main)
       && /capaSoFrente\(capas\[0\]\.p\)/.test(main)],
-  ['1.41.7 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache/pinning/sync, sem voltar pra 2x pesado',
+  ['1.41.7/1.42.2 PCSX2 desempenho primeiro: 1.5x/blending minimo/precache, sem pinning/sync segurando, sem voltar pra 2x',
     () => /accurate_blending_unit', '0'/.test(main) && /CdvdPrecache', 'true'/.test(main)
-      && /EnableThreadPinning', 'true'/.test(main) && /SyncToHostRefreshRate', 'true'/.test(main)
+      && /EnableThreadPinning', 'false'/.test(main) && /SyncToHostRefreshRate', 'false'/.test(main)
       && !/upscale_multiplier', '2'/.test(main)],
   ['1.41.7 erro real do registro: fs.watch sem permissao nao vira Erro interno; fundo ao vivo sem corrida de hwnd',
     () => /w\.on\('error'/.test(main) && /vigiar pasta/.test(main) && /const hwnd = helperGame/.test(main)],
@@ -511,10 +511,20 @@ const regras = [
     () => /cloak\|on/.test(main) && /--cloak-on/.test(main) && /confirmCloak/.test(main) && /tentaRapido/.test(hid) && /900/.test(hid) && !/app-reg.*powershell/i.test(hid)],
   ['1.42.1 skin oficial impossivel de confundir: botao desbloquear jogo novo, nao troca no meio da fase',
     () => /Desbloquear — usar em jogo novo/.test(ov) && /NÃO troca no meio da fase/.test(ovh) && /Caminho direto/.test(main)],
-  ['1.42.1 shaders: cache persistente, Vulkan, preload completo, gamesettings alinhado',
-    () => /DisableShaderCache', 'false'/.test(main) && /Renderer', '14'/.test(main) && /texture_preloading', '2'/.test(main) && /gamesettings/.test(main)],
+  ['1.42.1 shaders: cache persistente, Vulkan, preload, gamesettings alinhado',
+    () => /DisableShaderCache', 'false'/.test(main) && /Renderer', '14'/.test(main) && /texture_preloading', '1'/.test(main) && /gamesettings/.test(main)],
   ['1.42.1 fechar jogo confere morte do processo; silencio da home repete',
     () => /fecharJogoConfirmado/.test(main) && /fechado de verdade/.test(main) && /close\|' \+ pid/.test(main) && /1500, 4000, 9000/.test(main)],
+  ['1.42.2 cloak rapido acha HidHideCLI na pasta x64 (sem x64 falhava sempre e caia na tarefa lenta)',
+    () => /"HidHide", "x64", "HidHideCLI.exe"/.test(main)],
+  ['1.42.2 PCSX2 sem SDL Enhanced/RawInput (HidHide nao bloqueia RawInput; jogo mexia atras do Mod Menu)',
+    () => /SDLControllerEnhancedMode', 'false'/.test(main) && /RawInput/.test(main)],
+  ['1.42.2 orbes gastaveis em 0x302D28 e armas com investimento+ nivel (endereco copia nao mudava a tela)',
+    () => /20302D28 0000EA60/.test(main) && /2076D7DC 00002710/.test(main) && /0x00302D28/.test(main)],
+  ['1.42.2 PCSX2 sem OSD de estatisticas e perfil por secao (chave nunca cai em secao errada)',
+    () => /OsdShowSpeed/.test(main) && /OsdShowCPU/.test(main) && /setSecao/.test(main) && /secao errada/.test(main)],
+  ['1.42.2 desempenho: sem vsync/sync 59Hz segurando Speed, MTVU ligado, EE normal, preload parcial',
+    () => /SyncToHostRefreshRate', 'false'/.test(main) && /VsyncEnable', 'false'/.test(main) && /vuThread', 'true'/.test(main) && /EECycleSkip', '0'/.test(main) && /NominalScalar', '1'/.test(main)],
 ];
 
 

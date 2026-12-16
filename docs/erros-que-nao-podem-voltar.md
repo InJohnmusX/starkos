@@ -241,3 +241,20 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   repete o silencio algumas vezes (sessao do jogo pode nascer depois).
   Musica na home as 10:47 foi teste remoto abrindo o jogo, nao Quick
   Resume esquecido.
+- Teste real 1.42.1 (Joao, video 16/12 11:09 + foto Speed 63%) -> 1.42.2:
+  (1) Cloak rapido falhava SEMPRE: ajudante procurava HidHideCLI sem a
+  pasta x64 (real: ...\HidHide\x64\HidHideCLI.exe) e caia na tarefa admin
+  lenta (1,5-2,4 s). (2) Mesmo com cloak ligado, PCSX2 lia o controle:
+  SDLControllerEnhancedMode=true le Xbox por RawInput, que o HidHide nao
+  bloqueia; perfil forca false (SDL volta pro XInput, cloak esconde).
+  (3) Orbes: 0x76D7D8=60000 escrito/lido mas tela mostrava 10/6/18/0;
+  orbes gastaveis sao 0x302D28 (lido 55 no PC dele, batendo com a tela).
+  Armas nivel sozinho nao mostrava (Exercito nivel 1): escreve tambem o
+  investimento 0x76D7DC..F0. (4) OSD Speed/EE/GS/VU/GPU era do PCSX2:
+  perfil desliga todos OsdShow*. (5) Speed 63% com EE/GS/VU ~30% =
+  espera de apresentacao (Vsync+SyncToHost a 59 Hz, fila 2), nao
+  saturacao: vsync/sync off, limitador NominalScalar=1, MTVU on, EE
+  normal, preload parcial (completo = PCSX2 com 5,2 GB), sem pinning.
+  (6) Setter de ini por secao: chave ausente caia no fim do arquivo em
+  secao errada (DisableShaderCache/EnableThreadPinning em [SPU2/Output]
+  no gamesettings) e o PCSX2 ignorava.
