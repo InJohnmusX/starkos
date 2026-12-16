@@ -24,7 +24,7 @@ const CLOUD = [
 TVAPPS.push(...CLOUD);
 const YOUTUBE = { id: 'web:youtube', name: 'YouTube', kind: 'app', launch: { type: 'webapp', value: 'youtube' }, iconUrl: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=256' };
 
-let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true };
+let cfg = { v: 2, pinned: [], lastPlayed: {}, sounds: true, wallpaper: null, hidden: [], liveBg: true, avisos: true, silenciarJogoFundo: true };
 let lib = null;           // { games, apps } achados no PC
 let view = 'jogos';       // jogos | apps | biblioteca | downloads | store
 let sel = 1;              // bloco escolhido (0 = Stark Store, último = Biblioteca)
@@ -58,6 +58,8 @@ const ICON = {
   people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17.5" cy="9" r="2.6"/><path d="M16 15.2c2.6.2 4.4 1.7 5 4.3"/></svg>',
   store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l1.2-3h13.6L20 7c0 2-1.6 3.5-3.5 3.5-1.4 0-2.6-.8-3.2-2-.6 1.2-1.8 2-3.3 2S7.2 9.7 6.6 8.5c-.6 1.2-1.8 2-3.1 2C5.6 10.5 4 9 4 7z"/><path d="M5.5 12.5V21h13v-8.5"/></svg>',
   alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 4L2.8 20h18.4z" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.4v.1"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>',
   pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 7h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5 2l-2-2H9l-2 2a3 3 0 0 1-5-2v-3a4 4 0 0 1 4-4z"/><path d="M7.5 10.5v3M6 12h3" stroke-linecap="round"/><circle cx="16" cy="10.8" r=".6" fill="currentColor"/><circle cx="18" cy="13" r=".6" fill="currentColor"/></svg>',
   kb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M6 14h.1M18 14h.1M9 14h6" stroke-linecap="round"/></svg>'
 };
@@ -227,14 +229,37 @@ function prepIcon(src) {
   });
   return iconCache[src];
 }
+// Arte própria pros blocos que ficavam errados com o ícone genérico: o Edge
+// mostrava a letra "M" atrás do ícone transparente e o YouTube era um bloco
+// vermelho chapado. Aqui o desenho é vetorial, nítido em qualquer tamanho.
+function brandOf(it) {
+  if (!it) return '';
+  const id = String(it.id || '').toLowerCase(), nome = String(it.name || '').trim().toLowerCase();
+  if (id === 'web:youtube' || nome === 'youtube') return 'youtube';
+  if (nome === 'microsoft edge' || nome === 'edge' || id.includes('msedge') || id.endsWith(':edge') || id === 'edge') return 'edge';
+  return '';
+}
+function brandArt(it) {
+  const b = brandOf(it);
+  if (b === 'youtube') return `<svg class="art brandart" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ytg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2a2a"/><stop offset="1" stop-color="#c40000"/></linearGradient></defs><rect width="100" height="100" fill="url(#ytg)"/><rect x="14" y="27" width="72" height="46" rx="13" fill="#fff"/><path d="M43 39.5v21l18-10.5z" fill="#e60000"/></svg>`;
+  if (b === 'edge') return `<svg class="art brandart" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="edg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37c6f4"/><stop offset=".55" stop-color="#0c7ac2"/><stop offset="1" stop-color="#0a4f9e"/></linearGradient><linearGradient id="edg2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#35d0a5"/><stop offset="1" stop-color="#37c6f4"/></linearGradient></defs><rect width="100" height="100" fill="#0b2a52"/><path d="M78 30c-6-9-16-14-27-14C34 16 22 29 22 45c0 18 13 31 31 31 13 0 24-7 28-18H52c-7 0-12-4-14-10h44c1-7-1-13-4-18z" fill="url(#edg)"/><path d="M22 62c8 12 20 20 34 20 14 0 25-8 29-20-8 5-16 7-25 6-13-1-25-3-38-6z" fill="url(#edg2)" opacity=".9"/></svg>`;
+  return '';
+}
 function picHtml(it) {
-  const letra = `<span class="letter">${esc((it.name || '?')[0])}</span>`;
-  if (it.art) return letra + `<img class="art" src="${esc(it.art)}"${it.art2 ? ` data-alt="${esc(it.art2)}"` : ''} alt="" decoding="async" onerror="this.remove()">`;
-  if (it.icon) return letra + `<img class="ico" src="${it.icon}" alt="" decoding="async" onerror="this.remove()">`;
+  const brand = brandArt(it);
+  if (brand) return brand;
+  // a letra é só reserva: com arte/ícone ela fica escondida (antes aparecia
+  // atrás de ícone transparente, ex.: o "M" do Edge) e volta se a imagem falhar
+  const letra = `<span class="letter${it.art || it.icon ? ' oculta' : ''}">${esc((it.name || '?')[0])}</span>`;
+  const erro = `onerror="var l=this.previousElementSibling;if(l)l.classList.remove('oculta');this.remove()"`;
+  if (it.art) return letra + `<img class="art" src="${esc(it.art)}"${it.art2 ? ` data-alt="${esc(it.art2)}"` : ''} alt="" decoding="async" ${erro}>`;
+  if (it.icon) return letra + `<img class="ico" src="${it.icon}" alt="" decoding="async" ${erro}>`;
   return letra;
 }
 document.addEventListener('error', e => { const im = e.target; if (im && im.tagName === 'IMG' && im.dataset && im.dataset.alt) { const a = im.dataset.alt; delete im.dataset.alt; im.src = a; } }, true);
 function paintBg(el, it) {
+  if (brandOf(it) === 'youtube') { el.style.background = 'linear-gradient(140deg,#e60000,#8f0000)'; return; }
+  if (brandOf(it) === 'edge') { el.style.background = 'linear-gradient(140deg,#123f73,#081c3a)'; return; }
   if (it.art) { el.style.background = gradOf(colorOf(it.name)); return; }
   if (!it.icon) { el.style.background = gradOf(colorOf(it.name)); return; }
   el.style.background = gradOf(bgCache[it.icon] || colorOf(it.name));
@@ -315,7 +340,8 @@ function renderTiles() {
     if (x.type === 'store') return `<button class="${c} store" data-i="${i}" aria-label="Stark Store"><img class="art" src="store-icon.png" alt=""></button>`;
     if (x.type === 'lib') return `<button class="${c} lib" data-i="${i}" aria-label="Biblioteca">${LIB_SVG}</button>`;
     const isRun = isOpen(x.it);
-    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" data-id="${esc(x.it.id)}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}${isRun ? ' (aberto)' : ''}">${picHtml(x.it)}${isRun ? '<span class="openbadge"><i></i>Aberto</span>' : ''}<span class="tilename">${esc(x.it.name)}</span></button>`;
+    // sem nome dentro do bloco: o nome já aparece grande fora dele (hero)
+    return `<button class="${c}${isRun ? ' running' : ''}${x.it.fixo ? ' fixo' : ''}" data-i="${i}" data-id="${esc(x.it.id)}" style="--d:${i * 35}ms" aria-label="${esc(x.it.name)}${isRun ? ' (aberto)' : ''}">${picHtml(x.it)}${isRun ? '<span class="openbadge"><i></i>Aberto</span>' : ''}</button>`;
   }).join('');
   if (!first) t.querySelectorAll('.tile[data-id]').forEach(b => {
     const was = oldPos[b.dataset.id]; if (was == null) { b.classList.add('chega'); return; }
@@ -580,13 +606,72 @@ function actCard(kind, ico, kicker, titulo, sub, fundo, extra) {
     <span class="acttxt"><small>${esc(kicker)}</small><b>${esc(titulo)}</b><em>${esc(sub)}</em></span>
     ${extra || ''}</button>`;
 }
+// Capturas recentes vivas: alterna fotos (~4 s) e vídeos mudos (~5 s) reais da
+// Galeria, com crossfade e preload leve da próxima. Pausa fora da home, com a
+// janela escondida, no modo descanso e com "reduzir animações" ligado; nunca
+// redesenha a home (só troca a camada dentro do card).
+let capIdx = 0, capLayer = 0, capDeadline = 0, capTimer = null, capAtual = '';
+const capEhVideo = u => /\.(webm|mp4)$/i.test(String(u || ''));
+function capPausado() {
+  const rest = $('rest');
+  return view !== 'jogos' || document.hidden || (rest && !rest.hidden) ||
+    document.body.classList.contains('a11y-reduzir') || modalOpen;
+}
+function capMediaHtml(u) {
+  return capEhVideo(u)
+    ? `<video src="${esc(u)}" muted playsinline preload="metadata"></video>`
+    : `<img src="${esc(u)}" alt="" decoding="async">`;
+}
+function capPreload(u) {
+  if (!u) return;
+  if (capEhVideo(u)) { const v = document.createElement('video'); v.muted = true; v.preload = 'metadata'; v.src = u; }
+  else { const i = new Image(); i.decoding = 'async'; i.src = u; }
+}
+function capMostra(u, layerEl) {
+  layerEl.innerHTML = capMediaHtml(u);
+  const v = layerEl.querySelector('video');
+  if (v) { v.muted = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+}
+function capBind() {
+  const box = document.querySelector('#activity .capshow');
+  const list = (actData.shots || []).slice(0, 12);
+  if (!box || !list.length) { capAtual = ''; return; }
+  if (capIdx >= list.length) capIdx = 0;
+  const layers = box.querySelectorAll('.caplayer');
+  capLayer = 0;
+  layers.forEach((l, i) => l.classList.toggle('on', i === 0));
+  capAtual = list[capIdx];
+  capMostra(capAtual, layers[0]);
+  layers[1].innerHTML = '';
+  capDeadline = Date.now() + (capEhVideo(capAtual) ? 5000 : 4000);
+  capPreload(list[(capIdx + 1) % list.length]);
+  if (!capTimer) capTimer = setInterval(capTick, 400);
+}
+function capTick() {
+  const box = document.querySelector('#activity .capshow');
+  const list = (actData.shots || []).slice(0, 12);
+  if (!box || list.length < 2) return;
+  if (capPausado()) { capDeadline += 400; const v = box.querySelector('.caplayer.on video'); if (v && !v.paused) v.pause(); return; }
+  const vAtual = box.querySelector('.caplayer.on video');
+  if (vAtual && vAtual.paused && !vAtual.ended) { const p = vAtual.play(); if (p && p.catch) p.catch(() => {}); }
+  if (Date.now() < capDeadline) return;
+  capIdx = (capIdx + 1) % list.length;
+  const layers = box.querySelectorAll('.caplayer');
+  const prox = layers[1 - capLayer], atual = layers[capLayer];
+  capAtual = list[capIdx];
+  capMostra(capAtual, prox);
+  prox.classList.add('on'); atual.classList.remove('on');
+  capLayer = 1 - capLayer;
+  setTimeout(() => { const v = atual.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); } atual.innerHTML = ''; }, 900);
+  capDeadline = Date.now() + (capEhVideo(capAtual) ? 5000 : 4000);
+  capPreload(list[(capIdx + 1) % list.length]);
+}
 function renderActivity(force) {
   const box = $('activity'); if (!box) return;
   const last = ultimoJogo(), r = resumoCalc(), est = r.estrelas;
   const shotList = actData.shots || [];
-  const shotImg = shotList.find(u => !/\.(webm|mp4)$/i.test(u));
   const sig = [last && last.id, last && isOpen(last) ? 1 : 0, last && atividade().sessoes[last.id] && atividade().sessoes[last.id].dur,
-    est && est.u, shotImg || shotList.length, Math.round(r.semanaS / 60), r.topSemana && r.topSemana.id, r.topGeral && r.topGeral.id, actData.ach ? 1 : 0].join('|');
+    est && est.u, shotList.length, shotList[0] || '', Math.round(r.semanaS / 60), r.topSemana && r.topSemana.id, r.topGeral && r.topGeral.id, actData.ach ? 1 : 0].join('|');
   if (!force && sig === actSig && box.children.length) return;
   actSig = sig;
   const focoKind = focused && focused.classList && focused.classList.contains('actcard') ? focused.dataset.act : null;
@@ -607,7 +692,7 @@ function renderActivity(force) {
     actCard('capturas', ICON.shot, 'Capturas recentes',
       shotList.length ? shotList.length + (shotList.length === 1 ? ' captura' : ' capturas') + ' na Galeria' : 'Nenhuma captura ainda',
       shotList.length ? 'Veja na Galeria' : 'Use o botão do meio do controle pra capturar',
-      shotImg ? `<img class="actbg" src="${esc(shotImg)}" alt="" decoding="async" onerror="this.remove()">` : `<span class="actbg grad" style="background:${gradOf('#0b8f9a')}"></span>`) +
+      shotList.length ? `<span class="capshow" aria-hidden="true"><span class="caplayer on"></span><span class="caplayer"></span></span>` : `<span class="actbg grad" style="background:${gradOf('#0b8f9a')}"></span>`) +
     actCard('resumo', ICON.clock, 'Resumo da semana',
       r.semanaS >= 60 ? fmtT(r.semanaS) + ' jogadas' : r.abertos7d ? r.abertos7d + (r.abertos7d === 1 ? ' jogo aberto' : ' jogos abertos') + ' em 7 dias' : 'Sua semana de jogo',
       r.topSemana ? 'Mais jogado: ' + r.topSemana.name : r.topGeral ? 'Mais jogado no total: ' + r.topGeral.name : 'Toque pra ver o resumo',
@@ -619,6 +704,7 @@ function renderActivity(force) {
     else if (k === 'capturas') { sndOk(); openView('capturas'); }
     else { sndOk(); openView('resumo'); }
   });
+  capBind();
   if (focoKind && view === 'jogos' && !modalOpen) { const n = box.querySelector(`[data-act="${focoKind}"]`); if (n && focused && !focused.isConnected) setFocus(n, true); }
 }
 async function refreshActivity() {
@@ -810,6 +896,7 @@ function renderGrid() {
 function openView(v) {
   if (view === 'store' && v !== 'store' && window.storeLeave) storeLeave();
   view = v;
+  document.body.classList.toggle('na-home', v === 'jogos'); // animações dos cards só rodam na home
   $('tabJogos').classList.toggle('on', v === 'jogos' || v === 'biblioteca');
   $('tabApps').classList.toggle('on', v === 'apps');
   $('tabDl').classList.toggle('on', v === 'downloads');
@@ -1212,6 +1299,7 @@ function setRows(cat) {
   if (cat === 'geral') return [
     { t: 'Abrir ao ligar o PC', d: 'O StarkOS aparece no lugar da área de trabalho do Windows', v: yes(I.auto), fn: after(() => S.setAutostart(!I.auto)) },
     { t: 'Entrar sem senha ao ligar', d: 'O PC vai direto pro StarkOS, sem tela de bloqueio', v: yes(I.autoLog), fn: () => menuAutologon(I.autoLog) },
+    { t: 'Avisos do StarkOS', d: 'Notificações próprias (download pronto, estrela nova, nível). Desligado, nada aparece por cima do jogo', v: yes(cfg.avisos !== false), fn: () => { cfg.avisos = cfg.avisos === false; save(); renderSetPanel(true); } },
     ...((cfg.hidden || []).length ? [{ t: 'Mostrar apps e jogos escondidos', d: (cfg.hidden || []).length + ' escondido(s)', v: '', fn: () => { cfg.hidden = []; save(); toast('Tudo aparece de novo'); renderSetPanel(true); } }] : [])
   ];
   if (cat === 'visual') return [
@@ -1225,7 +1313,8 @@ function setRows(cat) {
   ];
   if (cat === 'som') return [
     { t: 'Sons de navegação', d: 'Barulhinho ao andar pelos menus', v: yes(cfg.sounds), fn: () => { cfg.sounds = !cfg.sounds; save(); renderSetPanel(true); } },
-    { t: 'Música na tela inicial', d: 'Toca uma música do jogo selecionado', v: yes(cfg.music !== false), fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); renderSetPanel(true); } }
+    { t: 'Música na tela inicial', d: 'Toca uma música do jogo selecionado', v: yes(cfg.music !== false), fn: () => { cfg.music = cfg.music === false; save(); musicKey = null; updateMusic(); renderSetPanel(true); } },
+    { t: 'Silenciar o jogo em segundo plano', d: 'Ao ir pra tela inicial ou abrir outro jogo, o som do jogo que ficou pra trás silencia e volta ao retornar. YouTube e streaming continuam tocando', v: yes(cfg.silenciarJogoFundo !== false), fn: () => { cfg.silenciarJogoFundo = cfg.silenciarJogoFundo === false; save(); renderSetPanel(true); } }
   ];
   if (cat === 'internet') {
     const N = setCache.net;
@@ -1254,7 +1343,6 @@ function setRows(cat) {
     { t: 'Voltar ao Windows 10 normal', d: 'Área de trabalho e barra de tarefas de volta, sem apagar nada. O StarkOS continua instalado', v: '', fn: () => menuVoltarWindows() },
     ...(!I.auto ? [{ t: 'Voltar ao modo StarkOS', d: 'O StarkOS volta a ser a tela inicial ao ligar o PC', v: '', fn: after(() => S.consoleWindows('starkos')) }] : []),
     { t: 'Silenciar avisos do Windows', d: 'Some com os balõezinhos e dicas do Windows por cima do jogo e do StarkOS. Reversível: desligar aqui volta ao que era antes', v: yes(I.quiet), fn: after(async () => { const r = await S.consoleQuiet(!I.quiet); toast(r ? 'Avisos do Windows silenciados' : 'Avisos do Windows de volta'); }) },
-    { t: 'Preparação de resgate', d: 'Confere conta de resgate e ponto de restauração (só leitura; criar é junto com você, em casa)', v: '', fn: async () => { toast('Conferindo...'); menuResgate(await S.consoleHealth().catch(() => null)); } },
     { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows', v: yes(I.adm), fn: () => {
       if (I.adm) return after(() => S.adminRemove())();
       modal('Permitir uma vez', 'O Windows vai mostrar o aviso "Deseja permitir...".\nAperte Sim com o mouse (ou Alt + S no teclado).\nDepois disso, o StarkOS instala e desinstala sem perguntar de novo.', [
@@ -1289,7 +1377,6 @@ function setRows(cat) {
       { t: 'Espaço e Windows', d: livre + ' · ' + winTxt, v: '', fn: null },
       ...(saude.updateReiniciarPendente ? [{ t: 'Windows Update esperando reiniciar', d: 'O Windows baixou atualização e quer reiniciar. Reinicie pelo menu Energia quando não estiver jogando: o StarkOS não força reinício no meio do jogo nem desliga o Windows Update', v: 'Atenção', fn: null }] : []),
       { t: 'Preparação de resgate', d: 'Conta de resgate: ' + (saude.contaResgate && saude.contaResgate.length ? saude.contaResgate.join(', ') : 'nenhuma outra encontrada') + ' · ponto de restauração: ' + (saude.pontoRestauracao || 'não consegui ler'), v: '', fn: () => menuResgate(saude) },
-      { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: String(D.version || D.versao || I.ver || ''), fn: null },
       { t: 'Último erro', d: ultimoErro ? ((D.lastErrorWhen ? D.lastErrorWhen + ' · ' : '') + String(ultimoErro).replace(/\s+/g, ' ')).slice(0, 140) : 'Nenhum erro registrado', v: '', fn: ultimoErro ? () => modal('Último erro', String(ultimoErro), [{ label: 'OK' }]) : null },
       ...(D.sistema || D.system ? [{ t: 'Este PC', d: String(D.sistema || D.system).slice(0, 140), v: '', fn: null }] : []),
       { t: 'Copiar relatório', d: 'Copia um resumo do que aconteceu pra você colar na conversa quando algo der errado', v: '', fn: () => copiarRelatorio() },
@@ -1305,12 +1392,6 @@ function setRows(cat) {
       modal('Novidades da atualização', notas || 'Nenhuma novidade pra mostrar agora. Quando sair uma versão nova, o que muda aparece aqui e antes de instalar.', [{ label: 'OK' }]);
     } },
     { t: 'Versão do StarkOS', d: 'A versão instalada agora', v: I.ver || '', fn: null },
-    { t: 'Relatório de problemas', d: 'Salva o que aconteceu no StarkOS num arquivo pra você mandar quando algo der errado', v: '', fn: async () => {
-      toast('Preparando o relatório...');
-      const r = await S.report();
-      if (!r) return toast('Não deu pra salvar o relatório agora');
-      modal('Relatório salvo', 'O arquivo "' + r.name + '" foi salvo na pasta Downloads do PC.\n\nPra me mandar: na conversa comigo, aperte o clipe (anexar) e escolha esse arquivo. Pode mandar junto com o vídeo ou a foto do problema.\n\nO relatório não tem senhas nem nada pessoal: só o que o StarkOS fez e os erros que aconteceram.', [{ label: 'Abrir a pasta Downloads', fn: () => S.openDownloads() }, { label: 'OK' }]);
-    } },
     { t: 'Enviar relatórios sozinho', d: 'Quando algo der errado, o relatório vai direto pro GitHub do StarkOS (você só me fala "deu problema")', v: I.gh ? 'Ligado' : 'Desligado', fn: () => menuGh() },
     { t: 'Botão de emergência', d: 'Se algo travar, segure o botão do meio do controle por 10 segundos: o StarkOS reinicia sozinho', v: '', fn: null }
   ];
@@ -2010,10 +2091,46 @@ S.onUpdate(async d => {
   manualCheck = false;
 });
 
-let toastT;
-function toast(msg) {
-  const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2800);
+// Notificação própria do StarkOS (estilo console): vidro escuro, ícone, barra
+// de tempo e fila de uma por vez com contador — nunca empilha feio nem cobre a
+// tela. Respeita "Avisos do StarkOS" desligado e reduzir animações. As
+// chamadas antigas toast('texto') continuam iguais; opts: { tipo, som, essencial }.
+let toastFila = [], toastAtual = null, toastT = null;
+function toast(msg, opts) {
+  opts = opts || {};
+  if (cfg.avisos === false && !opts.essencial) return;
+  const texto = String(msg || ''); if (!texto) return;
+  if (toastAtual && toastAtual.texto === texto) return; // sem repetir o mesmo aviso
+  if (toastFila.some(x => x.texto === texto)) return;
+  toastFila.push({ texto, tipo: opts.tipo || 'info', som: !!opts.som });
+  if (toastFila.length > 6) toastFila.splice(0, toastFila.length - 6);
+  toastProximo();
+}
+function toastProximo() {
+  if (toastAtual || !toastFila.length) { toastContador(); return; }
+  toastAtual = toastFila.shift();
+  const t = $('toast'), dur = Math.max(2600, Math.min(5200, 1800 + toastAtual.texto.length * 45));
+  t.querySelector('.toasttxt').textContent = toastAtual.texto;
+  t.querySelector('.toastico').innerHTML = toastAtual.tipo === 'estrela' ? ICON.star : toastAtual.tipo === 'ok' ? ICON.check : toastAtual.tipo === 'alerta' ? ICON.alert : ICON.info;
+  t.className = 'tipo-' + toastAtual.tipo;
+  t.hidden = false;
+  const bar = t.querySelector('.toastbar');
+  bar.style.transition = 'none'; bar.style.width = '100%';
+  void bar.offsetWidth;
+  bar.style.transition = 'width ' + dur + 'ms linear'; bar.style.width = '0%';
+  if (toastAtual.som && cfg.sounds) beep([880, 1320], 0.16, 0.1);
+  toastContador();
+  clearTimeout(toastT);
+  toastT = setTimeout(() => {
+    t.classList.add('sai');
+    setTimeout(() => { t.hidden = true; t.classList.remove('sai'); toastAtual = null; toastProximo(); }, document.body.classList.contains('a11y-reduzir') ? 0 : 220);
+  }, dur);
+}
+function toastContador() {
+  const el = $('toast') && $('toast').querySelector('.toastfila');
+  if (!el) return;
+  el.hidden = !toastFila.length;
+  el.textContent = toastFila.length ? '+' + toastFila.length : '';
 }
 
 // ===================== Dicas dos botões =====================

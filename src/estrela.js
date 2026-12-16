@@ -1,4 +1,6 @@
-// Aviso de estrela nova: animação e som diferentes pra cada nível
+// Aviso especial de estrela nova / subida de nível: mesmo vidro das
+// notificações do StarkOS, animação e som diferentes pra cada nível.
+// Respeita sons desligados e reduzir animações (vêm no payload do main).
 const S = window.stark;
 const $ = id => document.getElementById(id);
 function tone(freqs, gap, dur, vol, type) {
@@ -16,7 +18,8 @@ const SOUNDS = {
   branca: () => tone([1318, 1760], 0.09, 0.35, 0.12),
   azul: () => tone([988, 1318, 1760], 0.08, 0.4, 0.14, 'triangle'),
   dourada: () => tone([784, 988, 1175, 1568, 2093], 0.07, 0.55, 0.14, 'triangle'),
-  supernova: () => { tone([523, 659, 784, 1047, 1319, 1568, 2093], 0.065, 0.7, 0.16, 'triangle'); tone([131, 196], 0.2, 0.9, 0.12, 'sawtooth'); }
+  supernova: () => { tone([523, 659, 784, 1047, 1319, 1568, 2093], 0.065, 0.7, 0.16, 'triangle'); tone([131, 196], 0.2, 0.9, 0.12, 'sawtooth'); },
+  nivel: () => tone([659, 880, 1109, 1319, 1760], 0.08, 0.6, 0.15, 'triangle')
 };
 function burst(card, color) {
   for (let i = 0; i < 26; i++) {
@@ -30,15 +33,30 @@ function burst(card, color) {
 }
 let hideT;
 S.onEstrela(o => {
-  const c = $('c');
-  c.className = 'card ' + o.t;
-  $('ic').innerHTML = o.icon ? `<img src="${o.icon}" width="56" height="56" style="border-radius:10px" alt="">` : starSvg(o.t, 62);
-  $('k').textContent = (o.complete ? '★ ' : '') + o.tierName + ' · +' + o.points;
+  const c = $('c'), nivel = o.kind === 'nivel';
+  c.className = 'card ' + (nivel ? 'nivel dourada' : o.t) + (o.reduzir ? ' semanim' : '');
+  $('ic').innerHTML = nivel ? String(o.level || '')
+    : o.icon ? `<img src="${o.icon}" width="56" height="56" style="border-radius:10px" alt="">` : starSvg(o.t, 62);
+  $('k').textContent = nivel ? '★ ' + o.tierName : (o.complete ? '★ ' : '') + o.tierName + ' · +' + o.points;
   $('n').textContent = o.name;
   $('d').textContent = (o.game ? o.game + ' — ' : '') + (o.desc || '');
-  void c.offsetWidth; c.classList.add('show');
-  (SOUNDS[o.t] || SOUNDS.branca)();
-  if (o.t === 'supernova' || o.complete) burst(c, '#ff6bd6');
-  if (o.t === 'dourada') burst(c, '#ffd23f');
-  clearTimeout(hideT); hideT = setTimeout(() => { c.classList.remove('show'); c.classList.add('hide'); }, o.t === 'supernova' || o.complete ? 5800 : 4600);
+  const lvbar = $('lvbar'), lvfill = $('lvfill');
+  lvbar.hidden = !nivel;
+  if (nivel) {
+    lvfill.style.transition = 'none'; lvfill.style.width = '0%';
+    void lvfill.offsetWidth;
+    lvfill.style.transition = '';
+    lvfill.style.width = Math.max(4, Math.min(100, Math.round((o.into || 0) / (o.need || 100) * 100))) + '%';
+  }
+  const dur = o.dur || (nivel || o.t === 'supernova' || o.complete ? 6500 : 5200);
+  const bar = $('bar');
+  bar.style.transition = 'none'; bar.style.width = '100%';
+  void c.offsetWidth;
+  c.classList.add('show');
+  bar.style.transition = 'width ' + dur + 'ms linear'; bar.style.width = '0%';
+  if (o.som !== false) (nivel ? SOUNDS.nivel : SOUNDS[o.t] || SOUNDS.branca)();
+  if (!o.reduzir && (nivel || o.t === 'supernova' || o.complete)) burst(c, nivel ? '#ffd23f' : '#ff6bd6');
+  else if (!o.reduzir && o.t === 'dourada') burst(c, '#ffd23f');
+  clearTimeout(hideT);
+  hideT = setTimeout(() => { c.classList.remove('show'); if (!o.reduzir) c.classList.add('hide'); }, Math.max(1000, dur - 700));
 });

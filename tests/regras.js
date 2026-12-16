@@ -3,6 +3,7 @@
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
 const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), pkg = R('package.json');
+const css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
 const helper = (() => { const m = main.match(/const HELPER_PS = `([\s\S]*?)`;\n/); return m ? m[1] : ''; })();
@@ -56,7 +57,7 @@ const regras = [
   ['Janelas: sem borda amarela (só grava a janela com o StarkOS na frente)',
     () => /!running\.game \|\| !document\.hasFocus\(\)\) return;/.test(app) && /addEventListener\('blur', \(\) => \{ stopLive\(\); \}\)/.test(app)],
   ['Música: app de música nunca fica mudo atrás da tela inicial',
-    () => /if \(mute && IsMusicApp\(gname\)\) return;/.test(helper)],
+    () => /if \(mute && \(gamePid == 0 \|\| gname == "" \|\| IsStreamingApp\(gname\)\)\) return;/.test(helper) && /IsMusicApp/.test(helper)],
   ['Música: card com anterior / pausar / próxima / fechar no menu',
     () => ['m_prev', 'm_play', 'm_next', 'm_close'].every(a => ovh.includes('data-a="' + a + '"')) && /onOverlayMusic/.test(pre)],
   ['Downloads: instalou → sai da aba Downloads e aparece na tela inicial',
@@ -148,8 +149,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.1 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.1"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.2 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.2"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -171,6 +172,39 @@ const regras = [
       && /Windows Update esperando reiniciar/.test(app)],
   ['1.40.1 atualizacao segura: registra de/para antes de instalar e confirma no inicio saudavel',
     () => /beforeUpdate\(app\.getVersion\(\), updVer\)/.test(main) && /confirmStart/.test(cmain) && /atualizacao\.confirmada/.test(cmain)],
+  ['1.40.2 cards vivos: movimento sutil por card, pausa fora da home/descanso e respeita reduzir animacoes',
+    () => /actPan/.test(css) && /actTwinkle/.test(css) && /actShine/.test(css) && /body:not\(\.na-home\) \.actcard/.test(css)
+      && /body\.descansando \.actcard/.test(css) && /body\.a11y-reduzir \.actcard/.test(css) && /na-home/.test(app)],
+  ['1.40.2 capturas recentes: alterna foto 4s e video mudo 5s da Galeria, fundo nitido, preload e pausa',
+    () => /capshow/.test(app) && /capEhVideo\(capAtual\) \? 5000 : 4000/.test(app) && /capPreload/.test(app)
+      && /capPausado/.test(app) && /muted playsinline/.test(app) && /caplayer img,\.caplayer video/.test(css)
+      && !/data-act="capturas"[^}]*blur/.test(css)],
+  ['1.40.2 tiles: sem nome dentro do bloco, letra escondida atras de icone/arte, Edge e YouTube com arte propria',
+    () => !/tilename/.test(app) && /letter\$\{it\.art \|\| it\.icon \? ' oculta'/.test(app) && /brandOf/.test(app)
+      && /brandart/.test(app) && /microsoft edge/.test(app) && /web:youtube/.test(app) && /\.letter\.oculta/.test(css)],
+  ['1.40.2 nomes longos nao cortam: hero quebra linha e nome do card usa 2 linhas',
+    () => /#heroName\{overflow-wrap:anywhere/.test(css) && /-webkit-line-clamp:2/.test(css)],
+  ['1.40.2 notificacoes proprias: fila uma por vez com contador, vidro, icone, barra de tempo e som opcional',
+    () => /toastFila/.test(app) && /toastfila/.test(idx) && /toastbar/.test(css) && /backdrop-filter:blur\(14px\)/.test(css)
+      && /noticeFila/.test(main) && /fila: noticeFila\.length/.test(main) && /class="bar"/.test(noticeH) && /chime/.test(noticeJ)],
+  ['1.40.2 notificacoes respeitam silenciar avisos e reduzir animacoes (tela, notice e estrela)',
+    () => /cfg\.avisos === false/.test(app) && /Avisos do StarkOS/.test(app) && /avisoPrefs/.test(main)
+      && /pf\.avisos === false/.test(estrelas) && /semanim/.test(noticeH) && /semanim/.test(estrelaH)],
+  ['1.40.2 conquista e nivel: toast especial de estrela e subida de nivel com barra de pontos',
+    () => /popupNivel/.test(estrelas) && /kind: 'nivel'/.test(estrelas) && /kind: 'estrela'/.test(estrelas)
+      && /lvbar/.test(estrelaH) && /SOUNDS\.nivel/.test(estrelaJ) && /prefs: avisoPrefs/.test(main)],
+  ['1.40.2 ajustes enxutos: sem categoria Novidades duplicada e cada funcao num lugar so',
+    () => !/Novidades 1\.40/.test(f14) && !/rowsExtra/.test(f14) && /Mais do StarkOS/.test(f14)
+      && (app.match(/t: 'Preparação de resgate'/g) || []).length === 1 && (app.match(/Versão do StarkOS/g) || []).length === 1
+      && !/Relatório de problemas/.test(app) && (f14.match(/t: 'Volume por aplicativo'/g) || []).length === 1
+      && (f14.match(/Exportar backup/g) || []).length === 1 && !/t: 'Pasta de ROMs'/.test(f14)],
+  ['1.40.2 audio: silencia so o jogo conhecido atras, restaura ao voltar, streaming nunca silencia',
+    () => /silenciarJogoFundo/.test(app) && /Silenciar o jogo em segundo plano/.test(app) && /muteBackgroundGames/.test(main)
+      && /IsStreamingApp/.test(main) && /gamemute\|on\|' \+ pid/.test(main) && /unmuteGamePid/.test(main)
+      && !/win\.on\('blur'[^}]*gamemute/.test(main) && /CLOUD_KEYS/.test(main) && /mutedPids\.Remove\(p\)/.test(main)],
+  ['1.40.2 controle atras do menu/teclado: sem suspender, sem minimizar sempre, aviso calmo do limite sem driver',
+    () => !/sendCmd\('freeze\|on'\)/.test(main) && /avisaLimiteControle/.test(main) && /limiteControleAvisadoPara/.test(main)
+      && /não é punição do jogo/.test(main) && /Front\(ovHwnd\)/.test(main) && !/HidHide/.test(app)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

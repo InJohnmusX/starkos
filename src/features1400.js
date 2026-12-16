@@ -72,6 +72,8 @@
     if (!cfg.visitante || typeof cfg.visitante !== 'object') cfg.visitante = { perfilId: '', perfilNome: '', pinHash: '' };
     if (!cfg.limites || typeof cfg.limites !== 'object') cfg.limites = {};
     if (cfg.limiteFechar == null) cfg.limiteFechar = false;
+    if (cfg.avisos == null) cfg.avisos = true;
+    if (cfg.silenciarJogoFundo == null) cfg.silenciarJogoFundo = true;
   }
   const salvar = () => { if (cfgLoaded) { try { save(); } catch (e) {} } };
 
@@ -176,7 +178,7 @@
     const origPic = picHtml;
     picHtml = function (it) {
       const capa = capaDe(it);
-      if (capa) return `<span class="letter">${esc((it.name || '?')[0])}</span><img class="art" src="${esc(capa)}" alt="" decoding="async" onerror="this.remove()">`;
+      if (capa) return `<span class="letter oculta">${esc((it.name || '?')[0])}</span><img class="art" src="${esc(capa)}" alt="" decoding="async" onerror="var l=this.previousElementSibling;if(l)l.classList.remove('oculta');this.remove()">`;
       return origPic(it);
     };
   } catch (e) {}
@@ -805,7 +807,7 @@
     if (extraPage === 'pcinfo') return renderPcInfo(body);
     if (extraPage === 'audio') return renderAudio(body);
     if (extraPage === 'colecoes') return renderColecoes(body);
-    body.innerHTML = extraHead('Novidades 1.40', 'Temas, coleções, replay e mais. Tema e acessibilidade ficam nos Ajustes.') +
+    body.innerHTML = extraHead('Mais do StarkOS', 'Lista de desejos, coleções, teste de controle e sobre este PC.') +
       '<div class="f14hub"></div>';
     const hub = body.querySelector('.f14hub');
     const item = (titulo, desc, fn) => {
@@ -816,9 +818,7 @@
     item('Lista de desejos', cfg.wishlist.length ? cfg.wishlist.length + ' jogo(s) — aviso se o preço cair' : 'Nenhum jogo ainda (adicione pela Stark Store)', () => openExtra('wishlist'));
     item('Coleções', cfg.colecoes.map(c => c.nome).join(' · '), () => openExtra('colecoes'));
     item('Teste de controle', 'Botões, analógicos, gatilhos e vibração ao vivo', () => openExtra('padtest'));
-    item('Volume por aplicativo', 'Ajuste o som de cada app aberto', () => openExtra('audio'));
     item('Sobre este PC', 'Processador, memória, placa de vídeo e espaço livre', () => openExtra('pcinfo'));
-    item('Ajustes das novidades', 'Tema, sons, descanso, replay, backup e mais', () => { setCat = 'extra'; openView('ajustes'); });
     setFocus(hub.querySelector('.nav'), true);
   }
 
@@ -1279,6 +1279,7 @@
   function acorda() {
     if (!resting) return;
     resting = false;
+    document.body.classList.remove('descansando');
     const r = $('rest'); if (r) r.hidden = true;
     clearInterval(restClockT);
     marcaAtividade();
@@ -1287,6 +1288,7 @@
     ensureDom();
     const r = $('rest'); if (!r) return;
     resting = true;
+    document.body.classList.add('descansando');
     r.hidden = false;
     const tick = () => {
       const c = $('restClock');
@@ -1441,16 +1443,7 @@
     } catch (e) {}
   }, 20000);
 
-  // ---------- Ajustes: categoria nova + linhas nas existentes ----------
-  try {
-    if (typeof SET_CATS !== 'undefined' && !SET_CATS.some(c => c.id === 'extra')) {
-      const ico = typeof SET_ICO === 'function'
-        ? SET_ICO('<path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>')
-        : '★';
-      SET_CATS.push({ id: 'extra', name: 'Novidades 1.40', ico });
-    }
-  } catch (e) {}
-
+  // ---------- Ajustes: linhas nas categorias que ja existem (sem categoria duplicada) ----------
   const simNao = v => v ? 'Sim' : 'Não';
   const cicla = (atual, opcoes) => opcoes[(opcoes.indexOf(atual) + 1) % opcoes.length];
   function rowsTemaA11y() {
@@ -1574,33 +1567,10 @@
       } }
     ];
   }
-  function rowsExtra() {
-    return [
-      { t: 'Abrir as Novidades 1.40', d: 'Lista de desejos, coleções, teste de controle e sobre este PC', v: '', fn: () => openExtra('menu') },
-      ...rowsTemaA11y(),
-      ...rowsDescansoCards(),
-      ...rowsReplayAgenda(),
-      { t: 'Pasta de ROMs', d: 'Adiciona uma pasta pra procurar ROMs', v: '+ Pasta', fn: async () => {
-        const r = await feat('pickFolder');
-        const path = typeof r === 'string' ? r : r && (r.path || r.folder || r.dir);
-        if (!path) return toast('Nenhuma pasta escolhida');
-        if (!cfg.romPastas.includes(path)) { cfg.romPastas.push(path); salvar(); }
-        toast('Pasta adicionada'); renderSetPanel(true);
-      } },
-      { t: 'Lista de desejos', d: cfg.wishlist.length ? cfg.wishlist.length + ' jogo(s) — aviso se o preço cair' : 'Adicione jogos pela Stark Store', v: 'Abrir', fn: () => openExtra('wishlist') },
-      { t: 'Coleções', d: cfg.colecoes.map(c => c.nome + ' (' + c.ids.length + ')').join(' · '), v: 'Abrir', fn: () => openExtra('colecoes') },
-      { t: 'Teste de controle', d: 'Botões, analógicos, gatilhos e vibração ao vivo', v: '', fn: () => openExtra('padtest') },
-      { t: 'Sobre este PC', d: 'Processador, memória, placa de vídeo e espaço livre', v: '', fn: () => openExtra('pcinfo') },
-      { t: 'Exportar backup', d: 'Guarda as configurações deste perfil num arquivo', v: '', fn: () => backupExportar() },
-      { t: 'Importar backup', d: 'Troca as configurações deste perfil pelas de um backup', v: '', fn: () => backupImportar() },
-      ...rowsVisitante()
-    ];
-  }
   try {
     const origSetRows = setRows;
     setRows = function (cat) {
       defaults();
-      if (cat === 'extra') return rowsExtra();
       const rows = origSetRows(cat) || [];
       try {
         if (cat === 'visual') {
@@ -1616,7 +1586,7 @@
           );
         } else if (cat === 'geral') {
           rows.push(
-            { t: 'Novidades 1.40', d: 'Tema, coleções, replay, descanso e mais', v: 'Abrir', fn: () => { setCat = 'extra'; renderSettings(); } },
+            { t: 'Mais do StarkOS', d: 'Lista de desejos, coleções, teste de controle e sobre este PC', v: 'Abrir', fn: () => openExtra('menu') },
             ...rowsReplayAgenda()
           );
         } else if (cat === 'sistema') {
@@ -1625,7 +1595,7 @@
             { t: 'Importar backup', d: 'Troca as configurações deste perfil pelas de um backup', v: '', fn: () => backupImportar() },
             ...rowsVisitante()
           );
-        } else if (cat === 'diag' || cat === 'sobre') {
+        } else if (cat === 'diag') {
           rows.push(
             { t: 'Sobre este PC', d: 'Processador, memória, placa de vídeo e espaço livre', v: '', fn: () => openExtra('pcinfo') },
             { t: 'Teste de controle', d: 'Botões, analógicos, gatilhos e vibração ao vivo', v: '', fn: () => openExtra('padtest') }

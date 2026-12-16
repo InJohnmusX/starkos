@@ -53,3 +53,11 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
 - Tela cheia sem a barra preta; é a tela inicial do celular; o voltar nunca fecha o StarkOS.
 - Animações de abrir, instalar e desinstalar; sons; progresso de download da Play Store.
 - Papel de parede foto ou vídeo; tela de trocar de app; Controle do PC com código da TV.
+
+## 1.40.2 (cards vivos, tiles, notificações, ajustes enxutos, áudio, controle)
+- Cards da home vivos com movimento sutil, pausando fora da home/descanso e respeitando reduzir animações. Capturas recentes alterna fotos (~4 s) e vídeos mudos (~5 s) reais da Galeria, fundo nítido, sem travar a home.
+- Bloco da home sem nome dentro (o nome aparece fora, no hero); letra de reserva nunca aparece atrás de ícone/arte (era o "M" do Edge); Edge e YouTube têm arte vetorial própria.
+- Notificações próprias do StarkOS: uma por vez + contador, vidro/blur, ícone, barra de tempo, som opcional; respeitam "Avisos do StarkOS" desligado e reduzir animações. Estrela nova e subida de nível usam o mesmo desenho (toast especial).
+- Ajustes sem duplicadas: categoria "Novidades 1.40" removida (tudo vive na categoria própria ou em "Mais do StarkOS"); resgate só no Diagnóstico, versão só em Atualizações e sobre, relatório só no Diagnóstico, volume só em Som, backup/visitante só em Sistema, tema/descanso só em Aparência, replay só em Geral. Emuladores continuam só pela Biblioteca.
+- Áudio: ir pra tela inicial ou abrir outro jogo silencia só o jogo conhecido que ficou pra trás e restaura ao voltar (opção em Ajustes > Som, ligada por padrão, salva por perfil). YouTube/streaming/música/navegador nunca são silenciados; na dúvida não silencia. Desfocar a home NÃO restaura mais (abrir outro jogo desmutava o anterior).
+- Jogo mexendo atrás do menu/teclado: NÃO suspender o processo (travou o PC inteiro), NÃO minimizar sempre, sem backdrop, sem mudar o envio do chat, B não cai na home. Jogo com anti-cheat lê o controle direto (XInput) mesmo sem foco; sem driver (HidHide, só com aprovação do João) não há isolamento seguro — o StarkOS avisa uma vez por jogo, com calma, que é limite do Windows e não punição do jogo.

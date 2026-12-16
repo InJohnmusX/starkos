@@ -641,3 +641,56 @@ body.haswall #bgart,body.islive #bgart,body.instore #bgart{display:none}
 #activity{margin-bottom:12px}
 .actcard{background:linear-gradient(140deg,#1d3270,#0d1a3d)}
 .minibars i{min-height:8px}
+
+/* ================= 1.40.2: tiles limpos, cards vivos, capturas nítidas ================= */
+.tile .letter.oculta,.card .pic .letter.oculta,.gpcover .letter.oculta,.weekpic .letter.oculta{display:none!important}
+.tile .brandart,.card .pic .brandart,.gpcover .brandart,.weekpic .brandart{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;z-index:1}
+#heroName{overflow-wrap:anywhere;max-width:64vw}
+.card>span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25;min-height:2.5em}
+.acttxt b,.acttxt em{text-shadow:0 2px 10px rgba(0,0,0,.85)}
+
+/* movimento sutil por card: parallax/brilho (continuar), cintilação (estrelas),
+   barras respirando (resumo). Pausa fora da home e no descanso; reduzir
+   animações desliga tudo (classe a11y-reduzir + media query abaixo). */
+@keyframes actPan{from{transform:scale(1.06) translate(-1.2%,0)}to{transform:scale(1.12) translate(1.2%,-1.5%)}}
+@keyframes actShine{0%,55%{transform:translateX(-130%) skewX(-18deg)}85%,100%{transform:translateX(240%) skewX(-18deg)}}
+@keyframes actTwinkle{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes actBar{from{transform:scaleY(.72)}to{transform:scaleY(1)}}
+.actcard .actbg{animation:actPan 16s ease-in-out infinite alternate}
+.actcard[data-act="continuar"]::after,.actcard[data-act="resumo"]::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent);transform:translateX(-130%) skewX(-18deg);animation:actShine 7s ease-in-out infinite;pointer-events:none;z-index:1}
+.actcard[data-act="resumo"]::after{animation-delay:3.5s}
+.actcard[data-act="estrelas"] .actbg-svg circle,.actcard[data-act="estrelas"] .actbg-svg path{animation:actTwinkle 2.8s ease-in-out infinite}
+.actcard[data-act="estrelas"] .actbg-svg *:nth-child(3n){animation-delay:.9s}
+.actcard[data-act="estrelas"] .actbg-svg *:nth-child(4n){animation-delay:1.7s}
+.actcard[data-act="estrelas"] .actbg-svg line{animation:actTwinkle 5s ease-in-out infinite}
+.minibars i{transform-origin:bottom;animation:actBar 2.6s ease-in-out infinite alternate}
+.minibars i:nth-child(2n){animation-delay:.5s}.minibars i:nth-child(3n){animation-delay:1s}
+.actico,.acttxt{z-index:2}
+body:not(.na-home) .actcard *,body.descansando .actcard *{animation-play-state:paused!important}
+body.a11y-reduzir .actcard *,body.a11y-reduzir .actcard::after{animation:none!important}
+@media (prefers-reduced-motion:reduce){.actcard *,.actcard::after{animation:none!important}}
+
+/* capturas recentes: fundo nítido (sem blur, escurecimento só embaixo) */
+.capshow{position:absolute;inset:0;overflow:hidden}
+.caplayer{position:absolute;inset:0;opacity:0;transition:opacity .8s ease}
+.caplayer.on{opacity:1}
+.caplayer img,.caplayer video{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(1.08)}
+.actcard[data-act="capturas"] .actshade{background:linear-gradient(0deg,rgba(3,7,20,.88) 0%,rgba(3,7,20,.38) 38%,transparent 62%)}
+body.a11y-reduzir .caplayer{transition:none}
+
+/* notificação própria (toast): vidro, ícone, barra de tempo, contador de fila */
+#toast{left:auto!important;right:3vw;top:11vh!important;transform:none;display:flex;align-items:center;gap:14px;max-width:min(560px,86vw);background:rgba(10,20,48,.82);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:16px 20px 20px;font-size:17px;font-weight:600;box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(14px) saturate(1.3);overflow:hidden}
+#toast[hidden]{display:none!important}
+#toast:not([hidden]){animation:toastConsoleIn .32s cubic-bezier(.2,.9,.25,1)}
+#toast.sai{opacity:0;transform:translateX(24px);transition:opacity .22s ease,transform .22s ease}
+@keyframes toastConsoleIn{from{opacity:0;transform:translateX(48px)}to{opacity:1;transform:none}}
+.toastico{flex:none;width:42px;height:42px;border-radius:50%;background:rgba(120,170,255,.2);display:flex;align-items:center;justify-content:center;color:#bcd6ff}
+.toastico svg{width:24px;height:24px}
+#toast.tipo-estrela .toastico{background:rgba(255,210,63,.22);color:#ffd76a}
+#toast.tipo-ok .toastico{background:rgba(88,214,69,.2);color:#a8e88f}
+#toast.tipo-alerta .toastico{background:rgba(255,107,129,.2);color:#ffb3c0}
+.toasttxt{line-height:1.35}
+.toastfila{flex:none;background:rgba(255,255,255,.16);border-radius:999px;padding:3px 10px;font-size:14px}
+.toastbar{position:absolute;left:0;bottom:0;height:4px;background:linear-gradient(90deg,#3d6bff,#7aa2ff);border-radius:0 4px 4px 0}
+body.a11y-reduzir #toast{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){#toast{animation:none!important;transition:none!important}}

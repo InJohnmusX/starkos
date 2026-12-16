@@ -248,23 +248,36 @@ public static class StarkHelper {
     foreach (var m in new[] { "spotify", "deezer", "tidal", "amazon music", "amazonmusic", "applemusic", "itunes", "musicbee", "aimp", "foobar2000", "winamp", "vlc", "youtube music", "soundcloud", "groove", "music.ui" }) if (n.Contains(m)) return true;
     return false;
   }
+  // navegador/streaming/musica NUNCA sao silenciados como "jogo em segundo plano":
+  // YouTube, Twitch e cia continuam tocando na tela inicial. Na duvida, nao silencia.
+  static bool IsStreamingApp(string n) {
+    if (IsMusicApp(n)) return true;
+    foreach (var m in new[] { "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "arc", "discord", "telegram", "whatsapp", "netflix", "prime video", "disney", "hbo", "max", "globoplay", "crunchyroll", "plex", "kodi", "stremio", "mpc-hc", "potplayer", "zoom", "teams", "obs" }) if (n == m || n.Contains(m)) return true;
+    return false;
+  }
+  // Silencia SO o jogo conhecido (pid que o StarkOS acompanha) e lembra quem foi
+  // silenciado: ao voltar pra ele, restaura o mudo/volume de antes (o volume em
+  // si nao muda). Quem ja estava mudo por conta propria continua mudo.
+  // MuteGame(0,false) restaura todos (seguranca: fechar tudo / desligar a opcao).
   static void MuteGame(uint gamePid, bool mute) {
     try {
       var en = (IMMEnum)(new MMEnum()); IMMDev dev; if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0) return;
       Guid iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"); object o; dev.Activate(ref iid, 23, IntPtr.Zero, out o);
       var mgr = (ISessMgr2)o; ISessEnum se; mgr.GetSessionEnumerator(out se); int n; se.GetCount(out n);
       string gname = gamePid != 0 ? PName(gamePid) : "";
-      if (mute && IsMusicApp(gname)) return; // app de música: continua tocando com a tela inicial na frente
+      if (mute && (gamePid == 0 || gname == "" || IsStreamingApp(gname))) return;
       for (int i = 0; i < n; i++) {
         ISessCtl2 c; se.GetSession(i, out c); uint p; c.GetProcessId(out p);
         var v = (ISimpleVol)c; Guid g0 = Guid.Empty;
         if (mute) {
-          if (p == 0 || (p != gamePid && (gname == "" || PName(p) != gname))) continue;
+          if (p == 0 || (p != gamePid && PName(p) != gname)) continue;
           bool m; v.GetMute(out m); if (m) continue;
           v.SetMute(true, ref g0); mutedPids.Add(p);
-        } else if (mutedPids.Contains(p)) v.SetMute(false, ref g0);
+        } else if (gamePid == 0 ? mutedPids.Contains(p) : (p == gamePid || (gname != "" && PName(p) == gname)) && mutedPids.Contains(p)) {
+          v.SetMute(false, ref g0); mutedPids.Remove(p);
+        }
       }
-      if (!mute) mutedPids.Clear();
+      if (!mute && gamePid == 0) mutedPids.Clear();
     } catch {}
   }
   static Dictionary<uint, bool> gameCache = new Dictionary<uint, bool>();
@@ -643,7 +656,7 @@ public static class StarkHelper {
               }, IntPtr.Zero);
               if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
             }
-            else if (cmd == "overlay|on") { overlayMode = true; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); } // solta o clique do A: senão o botão ficava apertado no jogo quando o menu abria
+            else if (cmd == "overlay|on") { overlayMode = true; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); if (ovHwnd != IntPtr.Zero && IsWindow(ovHwnd)) Front(ovHwnd); } // solta o clique do A e puxa o foco pro menu na hora: jogo que respeita o foco para de ler o controle por tras
             else if (cmd == "overlay|off") { overlayMode = false; kbdMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             // teclado ao vivo: o controle navega no teclado (PAD, sem virar mouse), mas o foco do
             // Windows fica no app/jogo/campo — cada letra aparece na hora onde a pessoa está escrevendo.
@@ -714,8 +727,8 @@ public static class StarkHelper {
             else if (cmd == "keepsteam|on") keepSteam = true;
             else if (cmd == "keepsteam|off") keepSteam = false;
             else if (cmd == "killbg") { foreach (var n in BG) { if (keepSteam && n.StartsWith("steam")) continue; foreach (var p in Process.GetProcessesByName(n)) { try { if ((uint)p.Id != gamePid) p.Kill(); } catch {} } } }
-            else if (cmd == "gamemute|on") MuteGame(gamePid, true);
-            else if (cmd == "gamemute|off") MuteGame(0, false);
+            else if (cmd.StartsWith("gamemute|on")) { uint mp; MuteGame(cmd.Length > 12 && uint.TryParse(cmd.Substring(12), out mp) ? mp : gamePid, true); }
+            else if (cmd.StartsWith("gamemute|off")) { uint mp; MuteGame(cmd.Length > 13 && uint.TryParse(cmd.Substring(13), out mp) ? mp : 0, false); }
             else if (cmd == "snap|on") { snapWin = game; snapOn = game != IntPtr.Zero; }
             else if (cmd == "snap|off") snapOn = false;
             else if (cmd == "gamemouse|on") { gameMouse = true; restX = 0; restY = 0; lastCursorForce = 0; ShowCursor(); } // força a setinha na hora, mesmo sem mouse físico
@@ -1170,7 +1183,7 @@ async function qrClose(g) { // fecha de verdade (arvore de processos). false = n
       await new Promise(r => setTimeout(r, 800));
       const resto = await qrProcInfo(matar);
       if (!matar.some(pid => resto[pid] && qrIdentityOk(g, pid, resto[pid]))) {
-        if (helperGame && matar.includes(+helperGame.pid)) { helperGame = null; sendCmd('gamemute|off'); }
+        if (helperGame && matar.includes(+helperGame.pid)) helperGame = null;
         qrRemove(g); sendRunning();
         log('Quick Resume: ' + g.name + ' fechado');
         return true;
@@ -1182,7 +1195,7 @@ async function qrClose(g) { // fecha de verdade (arvore de processos). false = n
   finally { g.closing = false; }
 }
 function qrBringFront(g) { // jogo ja aberto: so traz pra frente, nao abre de novo
-  sendCmd('homeprio|off'); sendCmd('gamemute|off');
+  sendCmd('homeprio|off'); unmuteGamePid(g.pid); muteBackgroundGames(g.pid);
   if (helperGame && +helperGame.pid === g.pid) { sendCmd('resume'); return; } // e o jogo que o ajudante esta cuidando (restaura se minimizou)
   if (!g.pid) return; // ainda abrindo: a janela aparece sozinha
   sendCmd('frontpid|' + g.pid);
@@ -1471,10 +1484,11 @@ function onHelper(line) {
     // (o Cursor continua ligado quando o launcher passa para o jogo; ele só desliga quando o jogo fecha)
     if (!helperGame || helperGame.pid !== pid) minNoticeShown = false; // jogo novo: pode avisar uma vez da minimização
     helperGame = { pid, hwnd, title: title || 'Jogo aberto', id, name: qr ? qr.name : (pendingLaunch && id === pendingLaunch.id ? pendingLaunch.name : (helperGame && helperGame.pid === pid ? helperGame.name : null)) };
+    audioForegroundGame(+pid);
     sendRunning();
   }
   else if (line === 'NOGAME') {
-    helperGame = null; gameMinimized = false; minNoticeShown = false; sendRunning(); sendCmd('gamemute|off');
+    helperGame = null; gameMinimized = false; minNoticeShown = false; sendRunning();
     setTimeout(() => qrVerify(), 1500); // o jogo da frente fechou: confere se o outro continua aberto
     // o Cursor só desliga sozinho se o jogador voltou mesmo pra tela inicial sem nada aberto
     // (antes desligava quando um app trocava de janela — tela de carregamento, launcher — e a setinha sumia)
@@ -1490,20 +1504,81 @@ function gameInfo() {
 }
 function sendRunning() { win && win.webContents.send('running', gameInfo()); }
 
-let noticeWin = null, noticeT = null;
-function notice(title, text, img) {
+// Preferências de aviso do perfil atual (Ajustes > Geral/Som/Aparência)
+function avisoPrefs() {
+  try {
+    const c = cfgRead() || {};
+    return { avisos: c.avisos !== false, sons: c.sounds !== false, reduzir: !!(c.a11y && c.a11y.reduzir) };
+  } catch (e) { return { avisos: true, sons: true, reduzir: false }; }
+}
+// Áudio do jogo em segundo plano (Ajustes > Som, ligado por padrão): ir pra
+// tela inicial ou abrir outro jogo silencia SÓ o jogo conhecido que ficou pra
+// trás; voltar pra ele restaura. YouTube/streaming/música/navegador nunca são
+// silenciados (o ajudante recusa esses processos e o app web de streaming nem
+// é mutado aqui). Jogo na nuvem (xCloud/GeForce NOW/Luna) conta como jogo.
+const CLOUD_KEYS = ['xcloud', 'gfn', 'luna'];
+function silenciarLigado() { try { return (cfgRead() || {}).silenciarJogoFundo !== false; } catch (e) { return true; } }
+function muteBackgroundGames(exceptPid, skipCloud) {
+  if (!silenciarLigado()) return;
+  const pids = new Set();
+  if (helperGame && +helperGame.pid) pids.add(+helperGame.pid);
+  for (const g of openGames) for (const pid of (g.pids || [])) if (+pid) pids.add(+pid);
+  for (const pid of pids) if (pid !== +exceptPid) sendCmd('gamemute|on|' + pid);
+  if (!skipCloud && appWin && !appWin.isDestroyed() && CLOUD_KEYS.includes(appWin.__key)) appWin.webContents.setAudioMuted(true);
+}
+function unmuteGamePid(pid) { if (+pid) sendCmd('gamemute|off|' + (+pid)); }
+function audioHome() { // tela inicial na frente
+  muteBackgroundGames(0);
+  // streaming continua tocando na home; só jogo na nuvem silencia
+  if (appWin && !appWin.isDestroyed() && !CLOUD_KEYS.includes(appWin.__key)) appWin.webContents.setAudioMuted(false);
+}
+function audioForegroundGame(pid) { // um jogo/app veio pra frente: ele toca, os outros jogos silenciam
+  unmuteGamePid(pid);
+  muteBackgroundGames(pid);
+}
+// Notificação própria do StarkOS: uma por vez no canto, com contador da fila,
+// barra de tempo e som próprio opcional. Respeita "Avisos do StarkOS"
+// desligado (só passa o essencial) e reduzir animações.
+let noticeWin = null, noticeT = null, noticeFila = [], noticeAtual = null;
+function notice(title, text, img, opts) {
+  opts = opts || {};
+  const prefs = avisoPrefs();
+  if (!prefs.avisos && !opts.essencial) return;
+  const item = { title: String(title || ''), text: String(text || ''), img: img || '', tipo: opts.tipo || 'info' };
+  if (noticeAtual && noticeAtual.title === item.title && noticeAtual.text === item.text) return;
+  if (noticeFila.some(x => x.title === item.title && x.text === item.text)) return;
+  noticeFila.push(item);
+  if (noticeFila.length > 6) noticeFila.splice(0, noticeFila.length - 6);
+  noticeProxima();
+}
+function noticeProxima() {
+  if (noticeAtual || !noticeFila.length) return;
+  noticeAtual = noticeFila.shift();
   try {
     const { screen } = require('electron');
     const b = screen.getPrimaryDisplay().bounds;
     if (!noticeWin || noticeWin.isDestroyed()) {
-      noticeWin = new BrowserWindow({ x: b.x + b.width - 460, y: b.y + 30, width: 430, height: 110, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+      noticeWin = new BrowserWindow({ x: b.x + b.width - 480, y: b.y + 28, width: 452, height: 128, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js') } });
       noticeWin.setAlwaysOnTop(true, 'screen-saver'); noticeWin.setIgnoreMouseEvents(true);
       noticeWin.setContentProtection(true); // não sai nas gravações e capturas
       noticeWin.loadFile(path.join(__dirname, 'src', 'notice.html'));
     }
-    const send = () => { noticeWin.webContents.send('notice', { title, text, img }); noticeWin.showInactive(); clearTimeout(noticeT); noticeT = setTimeout(() => noticeWin && !noticeWin.isDestroyed() && noticeWin.hide(), 4500); };
+    const prefs = avisoPrefs();
+    const dur = Math.max(4200, Math.min(8000, 3200 + (noticeAtual.title.length + noticeAtual.text.length) * 28));
+    const send = () => {
+      noticeWin.webContents.send('notice', Object.assign({}, noticeAtual, {
+        fila: noticeFila.length, dur, som: prefs.sons, reduzir: prefs.reduzir
+      }));
+      noticeWin.showInactive();
+      clearTimeout(noticeT);
+      noticeT = setTimeout(() => {
+        if (noticeWin && !noticeWin.isDestroyed()) noticeWin.hide();
+        noticeAtual = null;
+        setTimeout(noticeProxima, 260);
+      }, dur);
+    };
     if (noticeWin.webContents.isLoading()) noticeWin.webContents.once('did-finish-load', send); else send();
-  } catch (e) { log('aviso: ' + e); }
+  } catch (e) { log('aviso: ' + e); noticeAtual = null; }
 }
 ipcMain.handle('notice', (e, t, x, i) => notice(t, x, i));
 
@@ -1675,6 +1750,7 @@ function showKbd(opts) {
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
   const g = gameInfo();
+  if (g.game && !g.web) avisaLimiteControle();
   kbdCollect = !!(gameMinimized && g.game && !g.web);
   kbdFromGame = !!(opts && opts.fromGame);
   kbdLive = !kbdCollect && !!(g.web || g.game || fromField); kbdBuffer = inicial; kbdTouched = false;
@@ -1860,6 +1936,22 @@ function createOverlay() {
   overlay.on('closed', () => { overlay = null; });
 }
 let overlayFromGame = false, perfT = null;
+let limiteControleAvisadoPara = null;
+// Jogos com anti-cheat (Roblox, Marvel Rivals...) leem o controle direto
+// (XInput), mesmo com o menu/teclado na frente. Sem um driver (HidHide, que
+// so entra com o Joao aprovando) nao existe isolamento seguro: suspender o
+// processo travou o PC inteiro no passado e minimizar sempre foi regressao.
+// Entao: menu/teclado funcionam igual, e o StarkOS avisa uma vez por jogo,
+// com calma, que o personagem pode mexer por tras.
+function avisaLimiteControle() {
+  if (!helperGame || gameMinimized) return;
+  const alvo = String(helperGame.title || '') + ' ' + String(helperGame.name || '') + ' ' + String(helperGame.id || '');
+  if (!/roblox|marvel|rivals|valorant|fortnite|apex|bloodstrike|pubg|cs2|dota|league|rainbowsix|destiny|elden|deltaforce|thefinals|overwatch|genshin/i.test(alvo)) return;
+  if (limiteControleAvisadoPara === helperGame.pid) return;
+  limiteControleAvisadoPara = helperGame.pid;
+  log('limite do controle sem driver: ' + alvo.trim() + ' le o controle mesmo com menu/teclado abertos');
+  notice('Menu e teclado neste jogo', 'Neste jogo o controle pode mexer no personagem enquanto o menu ou o teclado do StarkOS está aberto. É um limite do Windows sem um programa extra (driver) — me peça se quiser que eu instale a solução completa. Aviso do StarkOS, não é punição do jogo.');
+}
 // modo desempenho máximo: energia no máximo e fecha o que pesa em segundo plano
 let perfMode = false, oldScheme = null;
 // plano "Desempenho Máximo" do Windows (cria uma vez e guarda)
@@ -1926,6 +2018,7 @@ async function showOverlay() {
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
   overlay.webContents.send('overlay-info', await centerInfo(true));
   overlay.show(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
+  if (overlayFromGame) avisaLimiteControle();
   musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
@@ -2019,7 +2112,7 @@ function overlayAction(a) {
     else if (a === 'close') appWin.close();
     return;
   }
-  if (a === 'resume') { sendCmd('homeprio|off'); sendCmd('resume'); }
+  if (a === 'resume') { sendCmd('homeprio|off'); if (helperGame) unmuteGamePid(+helperGame.pid); sendCmd('resume'); }
   else if (a === 'home') goStark();
   else if (a === 'close') { const pidFechar = helperGame && +helperGame.pid; sendCmd('close'); helperGame = null; const gFechar = openGames.find(x => x.pids.includes(pidFechar)); if (gFechar) qrRemove(gFechar); sendRunning(); goStark(); }
 }
@@ -2033,6 +2126,7 @@ function bringToFront() {
 function goStark() {
   if (consoleApi) consoleApi.clearIntentional();
   windowsMode = false; setMode('starkos'); sendCmd('home'); sendCmd('hidetaskbar'); bringToFront();
+  audioHome();
   if (helperGame) sendCmd('homeprio|on'); // jogo aberto atrás: a tela inicial fica com a preferência (menu liso)
   // se o jogo não deixou a tela inicial aparecer, minimiza ele
   setTimeout(() => { if (win && !win.isFocused() && !(overlay && overlay.isVisible())) { sendCmd('home'); bringToFront(); } }, 1200);
@@ -2052,8 +2146,8 @@ function createWin() {
   log('criando janela');
   setTimeout(() => {
     if (!win) return;
-    win.on('focus', () => { if (windowsMode && !quitting) { windowsMode = false; setMode('starkos'); } if (helperGame) sendCmd('gamemute|on'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(true); });
-    win.on('blur', () => { sendCmd('snap|off'); sendCmd('gamemute|off'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(false); });
+    win.on('focus', () => { if (windowsMode && !quitting) { windowsMode = false; setMode('starkos'); } audioHome(); });
+    win.on('blur', () => { sendCmd('snap|off'); }); // quem restaura e a volta pro jogo (resume/GAME), nao o desfoco da home
   }, 0);
   win = new BrowserWindow({
     fullscreen: true, frame: false, backgroundColor: '#0a1530', show: true, skipTaskbar: false,
@@ -2481,7 +2575,11 @@ function cfgWrite(c) {
   cfgTimer = setTimeout(flushCfg, Math.max(0, Math.min(500, cfgDirtySince + 3000 - Date.now())));
 }
 ipcMain.handle('config:get', () => cfgRead());
-ipcMain.handle('config:set', (e, c) => { cfgWrite(c); return true; });
+ipcMain.handle('config:set', (e, c) => {
+  cfgWrite(c);
+  if (c && c.silenciarJogoFundo === false) { sendCmd('gamemute|off'); if (appWin && !appWin.isDestroyed()) appWin.webContents.setAudioMuted(false); }
+  return true;
+});
 let libT = null;
 // Abertura cache primeiro: a ultima lista de jogos/apps fica salva no PC. A tela inicial abre com
 // ela na hora e a procura de verdade roda em segundo plano; se algo mudou, avisa a tela (lib-changed)
@@ -2665,6 +2763,7 @@ ipcMain.handle('launch', async (e, item) => {
       qrEntry = qrCreate(item); qrSend();
     }
     try { estrelas.launched(item); } catch (e) {}
+    muteBackgroundGames(0); // outro jogo/app abrindo: o de tras silencia (streaming nao)
     sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
     const l = item.launch || {};
     if (l.type === 'webapp') { openWebApp(l.value); return ''; }
@@ -2725,7 +2824,7 @@ ipcMain.handle('games:close', async (e, id) => {
 });
 ipcMain.handle('game:resume', () => {
   const g = gameInfo();
-  if (g.game) { sendCmd('homeprio|off'); if (g.web) { appWin.show(); appWin.focus(); } else sendCmd('resume'); return true; }
+  if (g.game) { sendCmd('homeprio|off'); if (g.web) { appWin.webContents.setAudioMuted(false); appWin.show(); appWin.focus(); } else { if (helperGame) unmuteGamePid(+helperGame.pid); sendCmd('resume'); } return true; }
   const aberto = [...openGames].reverse().find(x => x.pid); // o jogo da frente fechou, mas o outro continua aberto atras
   if (aberto) { qrBringFront(aberto); return true; }
   return false;
@@ -3370,7 +3469,7 @@ function openWebApp(key, url) {
   if (def.ua) appWin.webContents.setUserAgent(def.ua);
   appWin.webContents.setWindowOpenHandler(({ url: u }) => { appWin.loadURL(u); return { action: 'deny' }; });
   appWin.loadURL(url || def.url);
-  appWin.on('focus', () => { lastActive = 'web'; }); // entrar num app NÃO liga o Cursor: só o menu do meio liga
+  appWin.on('focus', () => { lastActive = 'web'; appWin.webContents.setAudioMuted(false); muteBackgroundGames(0, true); }); // entrar num app NÃO liga o Cursor: só o menu do meio liga
   appWin.on('closed', () => { appWin = null; sendRunning(); goStark(); if (key === 'steamedit') setTimeout(() => estrelas.refreshProfile(), 1500); });
   lastActive = 'web';
   sendRunning();
@@ -4340,7 +4439,7 @@ app.whenReady().then(() => {
   if (win && win.isVisible()) setTimeout(hideSplash, 2500); else if (win) win.once('show', () => setTimeout(hideSplash, 1500));
   setTimeout(hideSplash, 15000);
   playtime = readJson(playFile(), {});
-  estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
+  estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), prefs: avisoPrefs, toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);
   if (ccGet().hud) setTimeout(() => setHud(true), 6000);
   createWin();

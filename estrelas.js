@@ -62,7 +62,19 @@ function level() {
 }
 
 // ---------- aviso animado embaixo da tela ----------
-function popup(o) { popQueue.push(o); nextPop(); }
+function prefs() { try { return (C && C.prefs && C.prefs()) || {}; } catch (e) { return {}; } }
+function popup(o) {
+  const pf = prefs();
+  if (pf.avisos === false) return; // estrela acende igual, só não aparece o aviso
+  popQueue.push(Object.assign({}, o, { som: pf.sons !== false, reduzir: !!pf.reduzir }));
+  nextPop();
+}
+function popupNivel(antes, depois) {
+  if (!depois || depois.level <= (antes ? antes.level : 1)) return;
+  popup({ kind: 'nivel', t: 'dourada', tierName: 'Você subiu de nível', name: 'Nível ' + depois.level + ' · ' + depois.name,
+    desc: depois.points + ' pontos de estrela', points: depois.points, level: depois.level,
+    levelName: depois.name, into: depois.into, need: depois.need });
+}
 function nextPop() {
   if (popBusy || !popQueue.length) return;
   popBusy = true;
@@ -74,17 +86,23 @@ function nextPop() {
       popWin.setAlwaysOnTop(true, 'screen-saver'); popWin.setIgnoreMouseEvents(true);
       popWin.loadFile(path.join(__dirname, 'src', 'estrela.html'));
     }
+    o.dur = o.kind === 'nivel' || o.t === 'supernova' || o.complete ? 6500 : 5200;
     const go = () => { popWin.webContents.send('estrela', o); popWin.showInactive(); };
     if (popWin.webContents.isLoading()) popWin.webContents.once('did-finish-load', go); else go();
-    setTimeout(() => { if (popWin && !popWin.isDestroyed()) popWin.hide(); popBusy = false; setTimeout(nextPop, 400); }, o.t === 'supernova' || o.complete ? 6500 : 5200);
+    const dur = o.dur;
+    setTimeout(() => { if (popWin && !popWin.isDestroyed()) popWin.hide(); popBusy = false; setTimeout(nextPop, 400); }, dur);
   } catch (e) { popBusy = false; }
 }
 
 // ---------- liberar estrelas ----------
 function unlock(key, def, extra, silent) {
   if (S.unlocked[key]) return false;
+  const antes = level();
   S.unlocked[key] = { t: def.t, at: Date.now() };
-  if (!silent) popup(Object.assign({ name: def.n, desc: def.d, t: def.t, tierName: TIERS[def.t].nome, points: TIERS[def.t].pts }, extra || {}));
+  if (!silent) {
+    popup(Object.assign({ kind: 'estrela', name: def.n, desc: def.d, t: def.t, tierName: TIERS[def.t].nome, points: TIERS[def.t].pts }, extra || {}));
+    popupNivel(antes, level());
+  }
   C.toRenderer('ach-changed');
   return true;
 }
@@ -104,14 +122,16 @@ function checkAll() {
   }
   for (const d of OS_DEFS) if (d.ok(S)) unlock(`os:${d.k}`, d, { game: 'StarkOS' });
   const os = OS_DEFS.every(d => S.unlocked[`os:${d.k}`]);
-  if (os && !S.unlocked['const:starkos']) { S.unlocked['const:starkos'] = { t: 'supernova', at: Date.now() }; popup({ complete: true, name: 'Constelação StarkOS completa', desc: 'Você acendeu todas as estrelas do StarkOS', t: 'supernova', tierName: 'Constelação completa', points: 100 }); }
+  if (os && !S.unlocked['const:starkos']) { const antes = level(); S.unlocked['const:starkos'] = { t: 'supernova', at: Date.now() }; popup({ kind: 'estrela', complete: true, name: 'Constelação StarkOS completa', desc: 'Você acendeu todas as estrelas do StarkOS', t: 'supernova', tierName: 'Constelação completa', points: 100 }); popupNivel(antes, level()); }
   save();
 }
 function checkComplete(id) {
   const list = gameList(id);
   if (list.length && list.every(x => x.unlocked) && !S.unlocked['const:' + id]) {
+    const antes = level();
     S.unlocked['const:' + id] = { t: 'supernova', at: Date.now() };
-    popup({ complete: true, name: 'Constelação completa', desc: (S.games[id] || {}).name || '', game: (S.games[id] || {}).name, t: 'supernova', tierName: 'Constelação completa', points: 100 });
+    popup({ kind: 'estrela', complete: true, name: 'Constelação completa', desc: (S.games[id] || {}).name || '', game: (S.games[id] || {}).name, t: 'supernova', tierName: 'Constelação completa', points: 100 });
+    popupNivel(antes, level());
   }
 }
 

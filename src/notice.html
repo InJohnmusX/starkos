@@ -6,16 +6,20 @@
 <title>StarkOS - aviso</title>
 <style>
 html,body{margin:0;background:transparent;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;color:#fff}
-.n{margin:8px;display:flex;gap:14px;align-items:center;background:rgba(19,33,74,.96);border-radius:16px;padding:14px 16px;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:in .25s ease-out}
-@keyframes in{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
-.n img{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#1f3270;flex:none}
-.t{font-weight:700;font-size:17px}
-.x{font-size:14px;color:#c9d5f5;margin-top:3px}
-.k{font-size:12px;color:#9fb6ff;letter-spacing:1px}
+.n{position:relative;margin:8px;display:flex;gap:14px;align-items:center;background:rgba(10,20,48,.84);border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:16px 18px 20px;box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(16px) saturate(1.35);overflow:hidden;animation:in .34s cubic-bezier(.2,.9,.25,1)}
+.n.semanim{animation:none}
+@keyframes in{from{transform:translateX(56px);opacity:0}to{transform:none;opacity:1}}
+.n img{width:64px;height:64px;border-radius:14px;object-fit:cover;background:#1f3270;flex:none}
+.tx{flex:1;min-width:0}
+.k{font-size:12px;color:#9fc2ff;letter-spacing:1.6px;font-weight:700}
+.t{font-weight:700;font-size:18px;line-height:1.25;margin-top:2px}
+.x{font-size:15px;color:#dbe4ff;margin-top:3px;line-height:1.35}
+.fila{flex:none;background:rgba(255,255,255,.16);border-radius:999px;padding:3px 11px;font-size:14px;font-weight:700}
+.bar{position:absolute;left:0;bottom:0;height:4px;width:100%;background:linear-gradient(90deg,#3d6bff,#7aa2ff);border-radius:0 4px 4px 0}
 </style>
 </head>
 <body>
-<div class="n" id="n"><img id="i" src="store-icon.png" alt=""><div><div class="k">STARKOS</div><div class="t" id="t"></div><div class="x" id="x"></div></div></div>
+<div class="n" id="n"><img id="i" src="store-icon.png" alt=""><div class="tx"><div class="k">STARKOS</div><div class="t" id="t"></div><div class="x" id="x"></div></div><span class="fila" id="fila" hidden></span><i class="bar" id="bar"></i></div>
 <script src="notice.js"></script>
 </body>
 </html>
