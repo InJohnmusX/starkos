@@ -856,6 +856,7 @@
     defaults();
     if (extraPage === 'padtest') return renderPadTest(body);
     if (extraPage === 'emuladores') return renderEmuladores(body);
+    if (extraPage === 'modgow') return renderModGow(body);
     if (extraPage === 'wishlist') return renderWishlist(body);
     if (extraPage === 'pcinfo') return renderPcInfo(body);
     if (extraPage === 'audio') return renderAudio(body);
@@ -881,6 +882,7 @@
       '<div class="f14rowbtns"></div><div class="f14emu"><p class="muted">Procurando emuladores e ROMs...</p></div>';
     bindExtraBack(body);
     const btns = body.querySelector('.f14rowbtns');
+    btns.appendChild(navBtn('pill small', 'Mod Menu — God of War', () => { sndOk(); openExtra('modgow'); }));
     btns.appendChild(navBtn('pill small', '+ Pasta de ROMs', async () => {
       const r = await feat('pickFolder');
       const path = typeof r === 'string' ? r : r && (r.path || r.folder || r.dir);
@@ -951,6 +953,46 @@
       sec.appendChild(grid);
       box.appendChild(sec);
     }
+  }
+
+
+  // Mod Menu God of War: cheats pnach (a testar na ISO dele) + galeria de trajes
+  async function renderModGow(body) {
+    body.innerHTML = extraHead('Mod Menu — God of War', 'Cheats do PCSX2 sem mexer na ISO. Selo: a testar na sua versão dublada — só vira aprovado depois do seu teste. Ligar faz backup do save antes. Vale na próxima abertura do jogo.') +
+      '<div class="f14rowbtns"></div><div class="f14list"><p class="muted">Carregando...</p></div>';
+    bindExtraBack(body);
+    const st = window.stark && stark.modGow ? await stark.modGow('estado') : null;
+    const list = body.querySelector('.f14list'); if (!list || !list.isConnected) return;
+    if (!st || st.erro) { list.innerHTML = '<p class="muted">Não deu pra ler o Mod Menu agora.</p>'; return; }
+    let on = new Set(st.on || []);
+    const btns = body.querySelector('.f14rowbtns');
+    const aplicar = async () => { const r = await stark.modGow('aplicar', [...on]); toast(r && r.erro ? 'Erro: ' + r.erro : on.size ? 'Mod Menu ligado (' + on.size + ') — abra o God of War' : 'Mod Menu desligado — jogo normal'); renderExtra(); };
+    btns.appendChild(navBtn('round wide small danger', 'Desligar tudo', () => { on = new Set(); aplicar(); }));
+    list.innerHTML = '';
+    st.cheats.forEach(c => {
+      const row = el('div', 'f14listrow', '<div class="f14listtx"><b>' + esc(c.nome) + '</b><span>' + (on.has(c.id) ? 'Ligado · a testar' : 'Desligado') + '</span></div>');
+      row.appendChild(navBtn('pill small', on.has(c.id) ? 'Desligar' : 'Ligar', () => { on.has(c.id) ? on.delete(c.id) : on.add(c.id); aplicar(); }));
+      list.appendChild(row);
+    });
+    const skins = [
+      ['Chef of War', 'Traje oficial do jogo — Desafio dos Deuses. Orbes azuis x3.', 'linear-gradient(135deg,#f5f5f5,#c9a227)'],
+      ['Bubbles', 'Traje oficial do jogo — Desafio dos Deuses. Orbes verdes x3.', 'linear-gradient(135deg,#37b6ff,#0b5fa5)'],
+      ['Tycoonius', 'Traje oficial do jogo — Desafio dos Deuses. Dano x2, orbes vermelhas x4.', 'linear-gradient(135deg,#2b2b3a,#8a6d1f)'],
+      ['Dairy Bastard', 'Traje oficial do jogo — Desafio dos Deuses. Magia infinita.', 'linear-gradient(135deg,#fff,#222)'],
+      ['Ares Armor', 'Traje oficial do jogo — Desafio dos Deuses. Dano x2, defesa maior.', 'linear-gradient(135deg,#7a0d0d,#2b2b2b)'],
+      ['Kratos Dourado (recolor StarkOS)', 'Conceito original nosso — aplicar depende de dump de texturas no seu PC (pendente).', 'linear-gradient(135deg,#ffd700,#8a6d1f)'],
+      ['Kratos Gelo (recolor StarkOS)', 'Conceito original nosso — aplicar depende de dump de texturas no seu PC (pendente).', 'linear-gradient(135deg,#bfefff,#2563eb)'],
+      ['Kratos Sombra (recolor StarkOS)', 'Conceito original nosso — aplicar depende de dump de texturas no seu PC (pendente).', 'linear-gradient(135deg,#111,#4c1d95)']
+    ];
+    list.appendChild(el('h3', '', 'Galeria de trajes e skins'));
+    list.appendChild(el('p', 'muted', 'Trajes oficiais são do próprio jogo (desbloqueiam no Desafio dos Deuses; o cheat Tesouros/extras pode ajudar — a testar). Personagem de outro jogo seria modelo 3D de outra empresa: não dá pra prometer nem baixar. Recolors são conceitos nossos, ainda não aplicados.'));
+    const grid = el('div', 'f14romgrid');
+    skins.forEach(([nome, desc, bg]) => {
+      const card = el('div', 'f14rom', '<div style="height:90px;border-radius:10px;background:' + bg + '"></div><b>' + esc(nome) + '</b><div class="muted">' + esc(desc) + '</div>');
+      grid.appendChild(card);
+    });
+    list.appendChild(grid);
+    setFocus(btns.querySelector('.nav') || body.querySelector('#f14Back'), true);
   }
 
   // lista de desejos (página)

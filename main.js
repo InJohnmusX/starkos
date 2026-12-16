@@ -5697,6 +5697,62 @@ async function diagInfo() {
     logTail: sanitizeLog(registroTail(65536).split(/\r?\n/).filter(l => l.trim()).slice(-30).join('\n'))
   };
 }
+
+// ---------- Mod Menu God of War (PCSX2, cheats pnach; ISO intacta) ----------
+// Codigos simples documentados (base CheatDevicePS2/GPL via PS2Home) pra
+// SCUS-97399. A ISO dele e dublada/ripada (CRC 97464644): os enderecos sao do
+// executavel original e PRECISAM do teste real dele - selo "a testar", nunca
+// "aprovado" sem ele confirmar. Nada e baixado; pnach e texto gerado aqui.
+const GOW_CHEATS = [
+  ['magia', 'Magia infinita', ['20302D1C 42C80000']],
+  ['orbes', 'Orbes vermelhas no máximo', ['2076D7D8 0000EA60']],
+  ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018']],
+  ['penas', 'Penas de Fênix (magia maior)', ['00302D40 00000018']],
+  ['chaves', 'Chaves das Musas', ['00302D41 00000002']],
+  ['poderes', 'Todos os poderes/movimentos', ['10302D42 0000FFFF']],
+  ['tesouros', 'Desbloquear tesouros/extras', ['202A12C8 FFFFFFFF']],
+  ['combo', 'Combo no máximo', ['2076D650 0000270F']],
+  ['pulo', 'Pulo duplo infinito', ['201E8E2C 00000000']],
+  ['armas', 'Armas/magias nível máximo', ['2076D7F4 00000002','2076D7F8 00000002','2076D7FC 00000002','2076D800 00000002','2076D804 00000002','2076D808 00000005']]
+];
+function gowModFile() { return path.join(ud(), 'mod-gow.json'); }
+function gowModLoad() { try { return JSON.parse(fs.readFileSync(gowModFile(), 'utf8')); } catch (e) { return { on: [] }; } }
+function gowAplicar(on) {
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const raiz = path.join(local, 'Emuladores', 'PCSX2');
+  const cheatsDir = path.join(raiz, 'cheats'); fs.mkdirSync(cheatsDir, { recursive: true });
+  // backup do save antes de ligar qualquer cheat (uma vez por ativacao)
+  if (on.length) {
+    const saves = path.join(pastaJogosStark(), 'Saves', 'PS2');
+    const dest = path.join(pastaJogosStark(), 'Backups', 'mod-gow-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-'));
+    try { if (fs.existsSync(saves)) { fs.mkdirSync(dest, { recursive: true }); for (const f of fs.readdirSync(saves)) { const a = path.join(saves, f); if (fs.statSync(a).isFile()) fs.copyFileSync(a, path.join(dest, f)); } } } catch (e) { log('mod gow backup: ' + e); }
+  }
+  const linhas = ['gametitle=God of War (SCUS-97399) - Mod Menu StarkOS', ''];
+  for (const [id, nome, codes] of GOW_CHEATS) if (on.includes(id)) {
+    linhas.push('[Cheats\\' + nome + ']');
+    for (const c of codes) { const [addr, val] = c.split(' '); linhas.push('patch=1,EE,' + addr + ',extended,' + val); }
+    linhas.push('');
+  }
+  // CRC da ISO dele + CRC original (se trocar de ISO, continua valendo)
+  for (const crc of ['97464644', 'D6385328']) fs.writeFileSync(path.join(cheatsDir, 'SCUS-97399_' + crc + '.pnach'), linhas.join('\n'));
+  // EnableCheats no PCSX2.ini (so liga se houver cheat ligado)
+  try {
+    const ini = path.join(raiz, 'inis', 'PCSX2.ini'); let t = fs.readFileSync(ini, 'utf8');
+    t = /^EnableCheats\s*=.*$/m.test(t) ? t.replace(/^EnableCheats\s*=.*$/m, 'EnableCheats = ' + (on.length ? 'true' : 'false')) : t + '\nEnableCheats = ' + (on.length ? 'true' : 'false') + '\n';
+    fs.writeFileSync(ini, t);
+  } catch (e) { log('mod gow ini: ' + e); }
+  fs.writeFileSync(gowModFile(), JSON.stringify({ on }));
+  log('mod gow: ' + (on.length ? on.join(',') : 'tudo desligado'));
+  return { on };
+}
+ipcMain.handle('mod:gow', (e, acao, dados) => {
+  try {
+    if (acao === 'estado') return { on: gowModLoad().on || [], cheats: GOW_CHEATS.map(([id, nome]) => ({ id, nome })) };
+    if (acao === 'aplicar') return gowAplicar(Array.isArray(dados) ? dados.filter(id => GOW_CHEATS.some(c => c[0] === id)) : []);
+  } catch (err) { log('mod gow: ' + err); return { erro: String(err && err.message || err) }; }
+  return null;
+});
+
 ipcMain.handle('diag:info', () => diagInfo());
 ipcMain.handle('diag:copy', async () => {
   const info = await diagInfo();

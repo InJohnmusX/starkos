@@ -206,3 +206,8 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   = so teclado e mouse; sem dados = Sem informacao confirmada, nunca inventar.
   Filtro 'So jogos com controle' usa category2=28. 1.41.7 tambem preserva
   deadzone/Guide no perfil PCSX2 (instalador batendo com o codigo do main).
+- Mod Menu God of War (1.41.9): cheats pnach gerados pelo StarkOS (CRC da
+  ISO dele 97464644 + original D6385328), ISO intacta, backup do save antes
+  de ligar, Desligar tudo volta ao normal. Codigos documentados mas selo
+  'a testar' ate o teste real dele na ISO dublada. Skins: trajes oficiais
+  do jogo + recolors conceito; personagem de outro jogo nao e prometido.
