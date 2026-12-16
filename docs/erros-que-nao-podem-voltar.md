@@ -268,3 +268,13 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   Olhos/penas: barra cresce ao salvar/reabrir (rotulado). Grafico:
   margem medida (PCSX2 ~0,5 nucleo, GPU ~30% em 1.5x) -> 2x + AF4 so
   no gamesettings SCUS-97399; global PS2 segue 1.5x.
+
+- Teste real 1.42.3 (Joao, 16/12 11:58) -> 1.42.4: Vida infinita ligada
+  mas barra verde desgastava ao apanhar. Causa: 0x302D18 e copia
+  save/display (vizinho da magia), nao o HP real. Codigo documentado
+  CheatDevicePS2: E001453B 1079597E + 20795978 43480000 (HP do objeto,
+  guarda condicional) e maximo 2079597C. PINE confere a guarda (le
+  16bit) antes de escrever, freeze de vida a 80 ms, e pedido PINE com
+  socket ocupado retorna 'busy' sem fechar a conexao (antes cb(null)
+  era tratado como erro e derrubava o socket). Selo a testar ate dano
+  real com a barra parada.

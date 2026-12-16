@@ -5829,9 +5829,11 @@ async function diagInfo() {
 const GOW_CHEATS = [
   // selo por item: aprovado so o que o Joao confirmou no teste real
   // (1.42.2, 16/12 11:39: magia, orbes, olhos e pulo duplo). Vida
-  // infinita: HP float em 0x302D18, vizinho da magia (0x302D1C) e da
-  // furia (0x302D20) - lido 100/100/100 na RAM dele; congela em 200.
-  ['vida', 'Vida infinita', ['20302D18 43480000'], 'na hora', 'a testar'],
+  // infinita (1.42.4): 0x302D18 era copia save/display - Joao apanhava e
+  // a barra verde desgastava. Codigo documentado (CheatDevicePS2): HP
+  // real do objeto em 0x795978, maximo 0x79597C, guarda condicional
+  // E001453B 1079597E (so escreve se o objeto e o Kratos). Freeze rapido.
+  ['vida', 'Vida infinita', ['E001453B 1079597E','20795978 43480000','2079597C 43480000'], 'na hora', 'a testar'],
   ['magia', 'Magia infinita', ['20302D1C 42C80000'], 'na hora', 'aprovado'],
   ['orbes', 'Orbes vermelhas no máximo', ['20302D28 0000EA60','2076D7D8 0000EA60'], 'na hora', 'aprovado'],
   ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018'], 'fica no save · a barra cresce ao salvar/reabrir', 'aprovado'],
@@ -5879,12 +5881,13 @@ function pineMsg(cmds) { // cmds: [[opcode, Buffer args],...] -> pacote PINE
   head.writeUInt32LE(4 + corpo.length, 0); return Buffer.concat([head, corpo]);
 }
 function pinePede(cmds, cb) {
-  if (!pineSock || pineBusy) return cb && cb(null);
+  if (!pineSock) return cb && cb(null);
+  if (pineBusy) return cb && cb('busy'); // ocupado nao e erro: nao fecha o socket (1.42.4)
   pineBusy = true; let buf = Buffer.alloc(0); let feito = false;
-  const fim = r => { if (feito) return; feito = true; pineBusy = false; if (pineSock) { pineSock.removeListener('data', onData); } cb && cb(r); };
+  const timer = setTimeout(() => fim(null), 1500);
+  const fim = r => { if (feito) return; feito = true; clearTimeout(timer); pineBusy = false; if (pineSock) { pineSock.removeListener('data', onData); } cb && cb(r); };
   const onData = d => { buf = Buffer.concat([buf, d]); if (buf.length >= 4 && buf.length >= buf.readUInt32LE(0)) fim(buf); };
   pineSock.on('data', onData);
-  setTimeout(() => fim(null), 1500);
   try { pineSock.write(pineMsg(cmds)); } catch (e) { fim(null); }
 }
 let pineUltimoLog = '';
@@ -5921,9 +5924,11 @@ function pineConecta() {
   s.on('error', () => { pineEstado = 'sem-conexao'; pineFecha(); });
   s.on('close', () => { if (pineSock === s) { pineSock = null; pineOk = false; pineBusy = false; } });
 }
-function gowEscritas(on) { // codigo PS2: 0=8bit 1=16bit 2=32bit no 1o digito do endereco
+function gowEscritas(on, vidaOk) { // codigo PS2: 0=8bit 1=16bit 2=32bit; E=condicional (so pnach/guarda)
   const cmds = [];
   for (const [id, , codes] of GOW_CHEATS) if (on.includes(id)) for (const c of codes) {
+    if (c[0] === 'E') continue; // condicional nao e escrita: guarda conferida antes (vidaOk)
+    if (id === 'vida' && !vidaOk) continue; // sem guarda confirmada, nao escreve no objeto
     const [a, v] = c.split(' '); const tipo = a[0]; const addr = parseInt(a, 16) & 0x0fffffff; const val = parseInt(v, 16) >>> 0;
     const args = Buffer.alloc(4 + (tipo === '0' ? 1 : tipo === '1' ? 2 : 4));
     args.writeUInt32LE(addr, 0);
@@ -5932,26 +5937,41 @@ function gowEscritas(on) { // codigo PS2: 0=8bit 1=16bit 2=32bit no 1o digito do
   }
   return cmds;
 }
-let gowFreezeT = null;
+let gowFreezeT = null, gowFreezeMs = 0;
 function gowFreezeSync() {
   const on = gowModLoad().on || [];
   const quer = on.length && gowRodando();
+  const ms = on.includes('vida') ? 80 : 400; // vida: barra nao pode cair visivelmente entre escritas
+  if (quer && gowFreezeT && ms !== gowFreezeMs) { clearInterval(gowFreezeT); gowFreezeT = null; }
   if (quer && !gowFreezeT) {
+    gowFreezeMs = ms;
+    const escreve = (atual, vidaOk) => pinePede(gowEscritas(atual, vidaOk), r => {
+      if (r === 'busy') return;
+      if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
+      if (!pineVerificou) {
+        pineVerificou = true;
+        const alvo = atual.includes('vida') && vidaOk ? [0x00795978, 0x43480000, 'vida'] : atual.includes('orbes') ? [0x00302D28, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
+        if (alvo) { const a = Buffer.alloc(4); a.writeUInt32LE(alvo[0], 0); setTimeout(() => pinePede([[2, a]], rr => { if (rr === 'busy') { pineVerificou = false; return; } const v = rr && rr.length >= 9 && rr[4] === 0 ? rr.readUInt32LE(5) : null; log('mod gow: PINE escreveu e leu de volta ' + alvo[2] + '=' + (v == null ? '?' : '0x' + v.toString(16)) + (v === alvo[1] ? ' (confere)' : ' (esperado 0x' + alvo[1].toString(16) + ')')); }), 60); }
+      }
+    });
     gowFreezeT = setInterval(() => {
       const atual = gowModLoad().on || [];
       if (!atual.length || !gowRodando()) return gowFreezeSync();
       if (!pineSock) { if (++pineFalhas % 5 === 1) pineConecta(); return; }
-      if (pineOk) pinePede(gowEscritas(atual), r => {
-        if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
-        if (!pineVerificou) { // le de volta uma vez: prova que a escrita pegou na memoria
-          pineVerificou = true;
-          const alvo = atual.includes('orbes') ? [0x00302D28, 0x0000EA60, 'orbes'] : atual.includes('magia') ? [0x00302D1C, 0x42C80000, 'magia'] : null;
-          if (alvo) { const a = Buffer.alloc(4); a.writeUInt32LE(alvo[0], 0); setTimeout(() => pinePede([[2, a]], rr => { const v = rr && rr.length >= 9 && rr[4] === 0 ? rr.readUInt32LE(5) : null; log('mod gow: PINE escreveu e leu de volta ' + alvo[2] + '=' + (v == null ? '?' : '0x' + v.toString(16)) + (v === alvo[1] ? ' (confere)' : ' (esperado 0x' + alvo[1].toString(16) + ')')); }), 60); }
-        }
-      });
-    }, 400);
+      if (!pineOk) return;
+      if (atual.includes('vida')) { // guarda E001453B 1079597E: le 16bit, so escreve se for o Kratos
+        const a = Buffer.alloc(4); a.writeUInt32LE(0x0079597E, 0);
+        pinePede([[1, a]], r => {
+          if (r === 'busy') return;
+          if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); return; }
+          const guarda = r.length >= 7 ? r.readUInt16LE(5) : null;
+          if (guarda !== 0x453B) pineLog('mod gow: vida infinita aguardando guarda do Kratos (lido ' + (guarda == null ? '?' : '0x' + guarda.toString(16)) + '), nao escreve');
+          escreve(atual, guarda === 0x453B);
+        });
+      } else escreve(atual, false);
+    }, ms);
     if (gowFreezeT.unref) gowFreezeT.unref();
-  } else if (!quer && gowFreezeT) { clearInterval(gowFreezeT); gowFreezeT = null; pineFecha(); pineEstado = 'desconhecido'; }
+  } else if (!quer && gowFreezeT) { clearInterval(gowFreezeT); gowFreezeT = null; gowFreezeMs = 0; pineFecha(); pineEstado = 'desconhecido'; }
 }
 setInterval(() => { try { gowFreezeSync(); if (!gowRodando()) gowBootOn = []; } catch (e) {} }, 2000).unref?.();
 function gowEstado(msg) {
