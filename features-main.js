@@ -715,7 +715,10 @@ module.exports = function registerFeatures(ctx) {
           const chaveRom = p.toLowerCase();
           if (romVistos.has(chaveRom)) continue; // pastas sobrepostas não duplicam
           romVistos.add(chaveRom);
-          const hint = (ROM_EMU_HINT[ext] || []).find(n => installed.has(n)) || null;
+          // imagem de disco: a pasta do sistema diz o emulador (PS2->PCSX2...)
+          const pastaHint = /[\\/]PS2[\\/]/i.test(p) ? ['PCSX2'] : /[\\/]PSP[\\/]/i.test(p) ? ['PPSSPP']
+            : /[\\/]GameCube-Wii[\\/]/i.test(p) ? ['Dolphin'] : /[\\/]GBA[\\/]/i.test(p) ? ['mGBA'] : [];
+          const hint = [...pastaHint, ...(ROM_EMU_HINT[ext] || [])].find(n => installed.has(n)) || null;
           roms.push({
             name: cleanRomName(en.name), fileName: en.name, path: p, ext,
             system: ROM_SYSTEM[ext], emu: hint
@@ -740,11 +743,26 @@ module.exports = function registerFeatures(ctx) {
     const romPath = arg && (typeof arg.rom === 'string' ? arg.rom : arg.rom && arg.rom.path);
     if (!emuPath || !isFile(String(emuPath))) return { ok: false, error: 'emulador-nao-encontrado' };
     if (!romPath || !isFile(String(romPath))) return { ok: false, error: 'rom-nao-encontrada' };
+    // capa/imagem/texto nunca abre como jogo (Biblioteca so lista ROM valida)
+    const romExt = path.extname(String(romPath)).toLowerCase().replace('.', '');
+    if (!ROM_SYSTEM[romExt]) return { ok: false, error: 'nao-e-jogo', msg: 'Isso não é um jogo (é capa, imagem ou texto), então não abri nada.' };
     if (IS_WIN && !/\.exe$/i.test(String(emuPath))) return { ok: false, error: 'emulador-invalido' };
     const base = path.basename(String(emuPath)).toLowerCase();
     const rom = String(romPath);
     let args = [rom];
-    if (base.startsWith('dolphin')) args = ['-b', '-e', rom];
+    if (base.startsWith('pcsx2')) {
+      // sem BIOS: mensagem clara dentro do StarkOS, sem abrir programa nenhum
+      const casa = os.homedir();
+      const temBios = [path.join(casa, 'Documents', 'Jogos StarkOS', 'BIOS'),
+        path.join(path.dirname(String(emuPath)), 'bios'),
+        path.join(casa, 'Documents', 'PCSX2', 'bios')].some(dir => {
+        try { return fs.readdirSync(dir).some(f => (/\.(bin|rom|nvm)$/i.test(f) || /bios/i.test(f)) && isFile(path.join(dir, f)) && fs.statSync(path.join(dir, f)).size >= 512 * 1024); } catch (e) { return false; }
+      });
+      if (!temBios) return { ok: false, error: 'sem-bios', msg: 'Falta a BIOS do PlayStation 2: coloque o arquivo da sua BIOS em Documentos\\Jogos StarkOS\\BIOS e aperte de novo. Não abri nada.' };
+      args = ['-fullscreen', rom];
+    }
+    else if (base.startsWith('ppsspp')) args = ['--fullscreen', rom];
+    else if (base.startsWith('dolphin')) args = ['-b', '-C', 'Dolphin.Display.Fullscreen=True', '-e', rom];
     else if (base.startsWith('cemu')) args = ['-g', rom];
     else if (base.startsWith('retroarch')) {
       // RetroArch precisa de core: procura um core conhecido ao lado dele

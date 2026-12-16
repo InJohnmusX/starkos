@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.3 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.3"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.4 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.4"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -438,6 +438,15 @@ const regras = [
   ['1.41.3 cancelar descompactacao: botao Cancelar mata o 7z, limpa parcial e volta pra compactado',
     () => /dl:cancelExtract/.test(main) && /cancelExtract/.test(app) && /dlCancelExtract/.test(pre)
       && /Descompactação cancelada/.test(main)],
+
+  ['1.41.4 Abrir jogo nunca abre capa/imagem/txt e sem BIOS nao abre programa nenhum',
+    () => /capa\/imagem\/texto NUNCA/.test(main) && /sem abrir programa/.test(app)
+      && !/Abrir a pasta da BIOS/.test(app) && !/Abrir a pasta do patch/.test(app)
+      && /nao-e-jogo/.test(fmain) && /sem-bios/.test(fmain)],
+  ['1.41.4 duplo clique nao dispara duas aberturas (Downloads e Biblioteca)',
+    () => /dlAbrindoJogo/.test(app) && /dataset\.abrindo/.test(f14)],
+  ['1.41.4 Biblioteca: ISO na pasta PS2 aponta PCSX2 e launchRom valida extensao',
+    () => /pastaHint/.test(fmain) && /ROM_SYSTEM\[romExt\]/.test(fmain) && /-fullscreen/.test(fmain)],
 
 ];
 let falhas = 0;

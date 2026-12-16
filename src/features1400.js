@@ -936,13 +936,15 @@
       roms.forEach(rom => {
         const nome = typeof rom === 'string' ? rom : (rom.name || rom.nome || rom.path || 'ROM');
         const b = navBtn('f14rom', nome, async () => {
+          if (b.dataset.abrindo) return; // duplo clique nao abre duas vezes
+          b.dataset.abrindo = '1'; setTimeout(() => { delete b.dataset.abrindo; }, 1500);
           sndOk();
           const emuPath = (g.emu && (g.emu.path || g.emu.exe)) ||
             (rom.emu && emuPorNome[rom.emu] && emuPorNome[rom.emu].path) || '';
           if (!emuPath) return toast('Não achei o emulador pra abrir ' + nome + ' neste PC');
           toast('Abrindo ' + nome + '...');
           const rr = await feat('launchRom', { emu: emuPath, rom: rom.path || rom });
-          if (!okOf(rr) && rr !== true) toast('Não deu pra abrir ' + nome);
+          if (!okOf(rr) && rr !== true) toast((rr && rr.msg) || ('Não deu pra abrir ' + nome));
         });
         grid.appendChild(b);
       });
