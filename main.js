@@ -424,6 +424,16 @@ public static class StarkHelper {
   }
   static bool Alive(uint pid) { try { return !Process.GetProcessById((int)pid).HasExited; } catch { return false; } }
   static string PName(uint pid) { try { return Process.GetProcessById((int)pid).ProcessName.ToLower(); } catch { return ""; } }
+  static uint fp0() { uint p; IntPtr f = GetForegroundWindow(); if (f == IntPtr.Zero) return 0; GetWindowThreadProcessId(f, out p); return p; }
+  // processo elevado (admin): clique injetado de processo comum nao chega nele (UIPI)
+  [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr h, uint access, out IntPtr token);
+  [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token, int cls, ref int info, int len, out int ret);
+  static bool IsElevated(uint pid) {
+    IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return false;
+    IntPtr tok = IntPtr.Zero;
+    try { if (!OpenProcessToken(h, 0x0008, out tok)) return false; int elev = 0, ret; return GetTokenInformation(tok, 20, ref elev, 4, out ret) && elev != 0; }
+    catch { return false; } finally { if (tok != IntPtr.Zero) CloseHandle(tok); CloseHandle(h); }
+  }
   // imagem do jogo pro fundo da tela inicial, tirada direto da janela do jogo (funciona mesmo com o StarkOS na frente)
   static volatile bool snapOn = false; static IntPtr snapWin = IntPtr.Zero; static string snapDir = "";
   static void SnapLoop() {
@@ -672,8 +682,8 @@ public static class StarkHelper {
               }, IntPtr.Zero);
               if (found != IntPtr.Zero && GetForegroundWindow() != found) Front(found);
             }
-            else if (cmd == "overlay|on") { overlayMode = true; overlayFailSent = false; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); if (ovHwnd != IntPtr.Zero && IsWindow(ovHwnd)) Front(ovHwnd); } // solta o clique do A e puxa o foco pro menu na hora: jogo que respeita o foco para de ler o controle por tras
-            else if (cmd == "overlay|off") { overlayMode = false; kbdMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
+            else if (cmd == "overlay|on") { overlayMode = true; Out("LOG|overlay|on frente=" + PName(fp0())); overlayFailSent = false; kbdMode = false; mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); ShowCursor(); if (ovHwnd != IntPtr.Zero && IsWindow(ovHwnd)) Front(ovHwnd); } // solta o clique do A e puxa o foco pro menu na hora: jogo que respeita o foco para de ler o controle por tras
+            else if (cmd == "overlay|off") { overlayMode = false; Out("LOG|overlay|off"); kbdMode = false; if (gameMouse) ShowCursor(); else if (DateTime.UtcNow.Ticks - lastPad < 300000000) HideCursor(); }
             // teclado ao vivo: o controle navega no teclado (PAD, sem virar mouse), mas o foco do
             // Windows fica no app/jogo/campo — cada letra aparece na hora onde a pessoa está escrevendo.
             // Diferente do menu do meio, ninguém puxa a janela do teclado pra frente (kbdMode).
@@ -882,6 +892,10 @@ public static class StarkHelper {
                 }
                 if (!done.Contains(fg.ToInt64())) {
                   done.Add(fg.ToInt64());
+                  if (IsWorkApp(fp)) { // TikTok/OBS adotado como APP: maximiza, menu por cima, Cursor clica
+                    Out("LOG|app de trabalho adotado: " + PName(fp) + (IsElevated(fp) ? " (elevado/admin: clique precisa do ajudante admin)" : ""));
+                    if (!IsZoomed(fg)) ShowWindowAsync(fg, 3);
+                  }
                   if (pend != null && DateTime.UtcNow < pendUntil) { string k2 = (pend == "app" && IsGameProc(fp, c)) ? "game" : pend; pidKind[fp] = k2; MakeFull(fg, k2 == "game"); }
                   else {
                     // qualquer janela grande (Steam, apps...) ocupa a tela toda
@@ -1459,7 +1473,7 @@ function onHelper(line) {
     notice('Menu do StarkOS', 'Este aplicativo não deixou o menu ficar por cima, então ele foi fechado e o controle voltou pra ele. Aperte o botão do meio de novo se quiser tentar outra vez.');
     return;
   }
-  if (line.startsWith('FGFAIL|')) { problem('Aviso do StarkOS: o menu não conseguiu ficar na frente do jogo (' + line.slice(7) + ')', 'Isso é o StarkOS avisando, não é punição nem proibição do jogo. O controle pode ter mexido no jogo por trás do menu.'); return; }
+  if (line.startsWith('FGFAIL|')) { log('FGFAIL: menu nao assumiu a frente de ' + line.slice(7) + ' (recuperacao continua fecha o menu se ele ficar sem foco)'); return; }
   if (line === 'ACPAUSE') { notice('Cursor ligado neste jogo', 'Aviso do StarkOS, não é punição do jogo. Se a setinha não aparecer, coloque o jogo em janela sem bordas nas configurações de vídeo do jogo. Use o Cursor só para clicar no que precisa e desligue no menu do botão do meio.'); return; }
   if (line.startsWith('GAMEMIN|')) { // jogo minimizado pro menu aparecer (tela cheia exclusiva/anti-cheat)
     gameMinimized = true;
@@ -1473,8 +1487,9 @@ function onHelper(line) {
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
   if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); if (hidApi) hidApi.ensure(); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
-  else if (line === 'COMBO') { if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
-  else if (line === 'GUIDE') {
+  else if (line.startsWith('LOG|')) log('ajudante: ' + line.slice(4));
+  else if (line === 'COMBO') { log('COMBO (botao do meio fora da home)'); if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
+  else if (line === 'GUIDE') { log('GUIDE (botao do meio)');
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) { hideKbd(); return; }
     if (overlay && overlay.isVisible()) overlayAction(overlayFromGame ? 'resume' : 'hide');
     else { if (appWin && !appWin.isDestroyed() && appWin.isFocused()) lastActive = 'web'; showOverlay(); }
@@ -1482,7 +1497,7 @@ function onHelper(line) {
   else if (line === 'UACOK') log('tela de permissão do Windows na área normal (dá pra clicar com o Cursor)');
   else if (line.startsWith('UACFAIL|')) uacFalhou(line.slice(8)); // nunca problem(): era o aviso de erro a cada abertura/atualização
   else if (line === 'PADUSE') lastPadTime = Date.now();
-  else if (line.startsWith('EMU|')) { emuOn = line === 'EMU|1'; updateCursorWin(); } // controle virou mouse: mostra a setinha própria
+  else if (line.startsWith('EMU|')) { emuOn = line === 'EMU|1'; log('EMU|' + (emuOn ? '1 controle virou mouse' : '0 controle normal')); updateCursorWin(); } // controle virou mouse: mostra a setinha própria
   else if (line === 'KBD') { // Y no modo mouse: sempre o teclado do StarkOS, igual ao menu do meio
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd();
     else if (!(overlay && overlay.isVisible())) showKbd();
@@ -1795,7 +1810,7 @@ function showKbd(opts) {
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
   const g = gameInfo();
-  if ((g.game || fromField) && hidApi) hidApi.cloakWant(true); // teclado sobre jogo/app: o controle some para o jogo
+  if (hidApi) hidApi.cloakWant(true); // teclado aberto: controle some para o jogo, venha do menu, do Y ou do clique (condicionar ao jogo detectado desligava o cloak na transição menu->teclado)
   if (g.game && !g.web) avisaLimiteControle();
   kbdCollect = !!(gameMinimized && g.game && !g.web);
   kbdFromGame = !!(opts && opts.fromGame);
@@ -2079,6 +2094,7 @@ function setHud(on) {
   sendCmd('perf|get');
 }
 let ovHideTk = 0;
+let ovWatchT = null; // vigia continuo do menu preso (showOverlay/hideOverlay)
 async function showOverlay() {
   if (hidApi) hidApi.cloakWant(true); // menu aberto: o jogo não enxerga o controle por trás
   if (!overlay) createOverlay();
@@ -2086,21 +2102,39 @@ async function showOverlay() {
   overlayFromGame = !(win && win.isFocused());
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois
   overlay.webContents.send('overlay-info', await centerInfo(true));
-  overlay.show(); overlay.focus(); updateCursorWin(); // menu aberto: some a setinha própria
+  overlay.show(); overlay.focus(); updateCursorWin(); log('menu do meio aberto (overlay|on, veio de ' + (overlayFromGame ? 'jogo/app' : 'home') + ')'); // menu aberto: some a setinha própria
   if (overlayFromGame) avisaLimiteControle();
   musicRefresh(0);
   wifiInfo().then(w => { wifiLast = w; if (overlay && overlay.isVisible()) overlay.webContents.send('overlay-info', { wifiOnly: true, wifi: w }); }).catch(() => {});
   sendCmd('overlay|on'); sendCmd('vol|get'); sendCmd('bat|get'); sendCmd('perf|get');
-  // rede de seguranca: menu aberto mas sem foco depois de 3,5 s = estado preso (controle
-  // navegando num menu invisivel, Cursor congelado). Fecha o menu e devolve o app.
+  // rede de seguranca CONTINUA: menu aberto mas sem foco por mais de ~2 s = estado
+  // preso (controle navegando num menu invisivel, Cursor congelado), nao importa
+  // quem esta na frente (jogo, app ou a propria home). Antes era uma checagem
+  // unica aos 3,5 s e o OVERLAYFAIL do ajudante nao disparava com a home na
+  // frente: o menu ficava preso para sempre (TikTok, 2026-12-16).
   const ovTk = ovHideTk;
-  setTimeout(() => { if (overlay && overlay.isVisible() && !overlay.isFocused() && ovTk === ovHideTk) { log('menu sem foco: recuperando sozinho'); hideOverlay(); sendCmd('resume'); } }, 3500);
+  let semFocoDesde = 0;
+  clearInterval(ovWatchT);
+  ovWatchT = setInterval(() => {
+    if (!overlay || overlay.isDestroyed() || !overlay.isVisible() || ovTk !== ovHideTk) { clearInterval(ovWatchT); ovWatchT = null; return; }
+    if (overlay.isFocused()) { semFocoDesde = 0; return; }
+    if (!semFocoDesde) { semFocoDesde = Date.now(); return; }
+    if (Date.now() - semFocoDesde > 2000) {
+      clearInterval(ovWatchT); ovWatchT = null;
+      log('menu preso sem foco por ' + Math.round((Date.now() - semFocoDesde) / 1000) + 's: fechando o menu e devolvendo o controle (overlay|off)');
+      hideOverlay();
+      if (overlayFromGame) sendCmd('resume'); else goStark();
+    }
+  }, 500);
+  if (ovWatchT.unref) ovWatchT.unref();
   clearInterval(perfT); perfT = setInterval(() => { if (overlay && overlay.isVisible()) sendCmd('perf|get'); else clearInterval(perfT); }, 2000);
   try { sendCmd('fronthwnd|' + overlay.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
   // o jogo fica pausado por baixo (o controle mexe só no menu) — o ajudante só pausa depois que o menu estiver mesmo na frente
   // (pausa do jogo por baixo do menu desligada: estava travando o PC em alguns jogos)
 }
 function hideOverlay() {
+  clearInterval(ovWatchT); ovWatchT = null;
+  log('menu do meio fechando (overlay|off)');
   if (hidApi && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())) hidApi.cloakWant(false); // voltou: controle visível de novo
   sendCmd('freeze|off'); sendCmd('overlay|off');
   // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
@@ -2170,7 +2204,7 @@ function overlayAction(a) {
   if (a === 'closeall') { if (appWin && !appWin.isDestroyed()) appWin.close(); qrClear(); sendCmd('closeall'); goStark(); return; }
   if (a === 'kbd') { showKbd({ fromGame: overlayFromGame }); return; } // teclado por cima do jogo (ou coletando, se o jogo foi minimizado pro menu aparecer)
   if (a === 'cursor') { // Cursor: o controle vira mouse em qualquer lugar (apps e jogos) até desligar
-    gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off'));
+    gameMouse = !gameMouse; sendCmd('gamemouse|' + (gameMouse ? 'on' : 'off')); log('gamemouse|' + (gameMouse ? 'on (Cursor ligado)' : 'off (Cursor desligado)'));
     if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', gameMouse); // na tela do StarkOS o controle passa a mexer só a setinha
     notice(gameMouse ? 'Cursor ligado' : 'Cursor desligado', gameMouse ? 'Analógico esquerdo move · A clica · B volta · X clique direito · analógico direito rola pra cima, pra baixo e pros lados. Abra o menu do meio pra desligar' : 'O controle voltou ao normal');
     back(); return;
@@ -4120,7 +4154,7 @@ function runLocalWinget(d, wargs) {
 }
 ipcMain.handle('dl:pause', (e, id) => {
   if (id === 'upd') return 'upd';
-  const d = downloads.get(id); if (!d) return;
+  const d = downloads.get(id); if (!d || d.kind === 'arc') return;
   if (d.kind === 'steam') { shell.openExternal('steam://open/downloads'); return 'steam'; }
   if (d.proc) { d.stopped = 'pause'; exec('taskkill /PID ' + d.proc.pid + ' /T /F', { windowsHide: true }); }
   else if (d.job && d.adminPid) { d.stopped = 'pause'; adminKill(d.adminPid); }
@@ -4128,7 +4162,7 @@ ipcMain.handle('dl:pause', (e, id) => {
   return 'ok';
 });
 ipcMain.handle('dl:resume', (e, id) => { if (id === 'upd') return updDownload(); const d = downloads.get(id);
-  if (d && d.kind === 'steam') { shell.openExternal('steam://open/downloads'); return 'steam'; } if (d && (d.state === 'pausado' || d.state === 'erro')) { d.state = 'na fila'; d.msg = ''; dlSend(); runQueue(); } });
+  if (d && d.kind === 'arc') { if (d.state === 'erro' || d.state === 'compactado') extractArchive(d); return 'ok'; } if (d && d.kind === 'steam') { shell.openExternal('steam://open/downloads'); return 'steam'; } if (d && (d.state === 'pausado' || d.state === 'erro')) { d.state = 'na fila'; d.msg = ''; dlSend(); runQueue(); } });
 ipcMain.handle('dl:cancel', (e, id) => {
   if (id === 'upd') { downloads.delete('upd'); dlSend(); return; }
   const d = downloads.get(id); if (!d) return;

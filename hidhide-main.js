@@ -173,6 +173,14 @@ function init(opts) {
     const helperOk = !!helperExe && listaTem(apps, helperExe);
     const devsOk = esconder.every(d => devs.some(x => norm(x) === norm(d)));
     lastEnsure = Date.now();
+    if (!esconder.length) {
+      // nenhum controle encontrado pra esconder: cloak ligaria sem esconder
+      // nada e o jogo continuaria mexendo atrás, com o StarkOS achando que
+      // isolou. Não-pronto honesto até um controle aparecer.
+      ready = false; motivo = 'sem-controle';
+      log('hidhide: nenhum controle de jogo encontrado pra esconder; isolamento não liga');
+      return status();
+    }
     if (!invOff || !starkOk || !helperOk || !devsOk) {
       ready = false; motivo = 'incompleto';
       log('hidhide: isolamento incompleto (inversão desligada=' + invOff + ', StarkOS liberado=' + starkOk + ', ajudante liberado=' + helperOk + ', controles escondidos=' + devsOk + ')');
@@ -198,6 +206,7 @@ function init(opts) {
     // não ficaram prontas (ex.: ajudante acabou de subir no executável).
     if (desired && !emergency && helperKind() === 'exe' && (Date.now() - lastEnsure > 15000 || (!ready && Date.now() - lastEnsureTry > 5000))) await ensureInner();
     const quer2 = desired && ready && !emergency && helperKind() === 'exe';
+    if (desired && !quer2) log('hidhide: menu/teclado pediram isolamento, mas ele não está pronto (' + motivo + ')');
     if (quer2 === actual) return status();
     const r = await run([quer2 ? '--cloak-on' : '--cloak-off']);
     if (r.ok) {

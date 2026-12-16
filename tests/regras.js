@@ -36,7 +36,7 @@ const regras = [
       && /gameMinimized = false/.test(main)],
   ['Menu do botão do meio: sem aviso de problema repetido quando minimizar resolve; aviso deixa claro que é do StarkOS',
     () => /if \(frontTries == 12\) Out\("FGFAIL\|"/.test(helper) && !/frontTries == 6/.test(helper)
-      && /Aviso do StarkOS: o menu não conseguiu ficar na frente/.test(main) && /não é punição nem proibição do jogo/.test(main)
+      && /FGFAIL: menu nao assumiu a frente de/.test(main) && !/FGFAIL\|'\)\) \{ problem\(/.test(main) && /não é punição do jogo/.test(main)
       && /line\.startsWith\('GAMEMIN\|'\)/.test(main) && /minNoticeShown/.test(main)],
   ['Teclado virtual: jogo minimizado coleta o texto e ao enviar restaura, foca, clica onde a setinha estava e digita + Enter',
     () => { const b = fnBody(main, 'function showKbd'); const h = fnBody(main, 'function hideKbd');
@@ -151,7 +151,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.7"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.8"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -261,7 +261,7 @@ const regras = [
       && /desired && ready && !emergency && helperKind\(\) === 'exe'/.test(hid)],
   ['1.40.5 isolamento: menu/teclado sobre jogo escondem; fechar, voltar e enviar mostram de novo',
     () => /function showOverlay[\s\S]*?cloakWant\(true\)/.test(main) && /function hideOverlay[\s\S]*?cloakWant\(false\)/.test(main)
-      && /\(g\.game \|\| fromField\) && hidApi\) hidApi\.cloakWant\(true\)/.test(main)
+      && /if \(hidApi\) hidApi\.cloakWant\(true\); \/\/ teclado aberto/.test(main)
       && /function hideKbd[\s\S]*?cloakWant\(false\)/.test(main) && /--cloak-on/.test(hid) && /--cloak-off/.test(hid)],
   ['1.40.5 isolamento: cloak nunca fica ligado fora de menu/teclado (vigia, abertura, tela inicial, Windows, fechar, atualizar)',
     () => /cloak sobrou ligado fora do menu\/teclado/.test(hid) && /menuOuTecladoAberto/.test(hid)
@@ -281,7 +281,7 @@ const regras = [
   ['menu que nao assume a frente de app se recupera sozinho: nunca estado preso nem Cursor congelado',
     () => /OVERLAYFAIL\|/.test(helper) && /overlayFailSent = true; overlayMode = false/.test(helper)
       && /line\.startsWith\('OVERLAYFAIL\|'\)[\s\S]*?hideOverlay\(\); sendCmd\('resume'\)/.test(main)
-      && /menu sem foco: recuperando sozinho/.test(main)
+      && /menu preso sem foco/.test(main) && /ovWatchT = setInterval/.test(main)
       && /helperSeen > 8000[\s\S]*?restartHelper\(\)/.test(main)],
   ['1.40.5 isolamento: sem o programa instalado, comportamento de antes e aviso honesto; pronto nao avisa',
     () => /sem-hidhide/.test(hid) && /hidApi && hidApi\.ready\(\)\) return/.test(main)
@@ -303,10 +303,29 @@ const regras = [
       && /-bsp1/.test(main) && /while \(fs\.existsSync\(dest\)\)/.test(main)
       && /state: 'compactado'/.test(main) && /compactado: 'Arquivo compactado'/.test(app)
       && !/unlinkSync\(d\.file\)|rmSync\(d\.file/.test(main)],
+  ['menu preso: recuperacao CONTINUA independente da frente (inclusive home), log diagnostico GUIDE/overlay/gamemouse/EMU',
+    () => /ovWatchT = setInterval\(\(\) => \{[\s\S]*?overlay\.isFocused\(\)[\s\S]*?Date\.now\(\) - semFocoDesde > 2000[\s\S]*?hideOverlay\(\)/.test(main)
+      && !/setTimeout\(\(\) => \{ if \(overlay && overlay\.isVisible\(\) && !overlay\.isFocused\(\)/.test(main)
+      && /log\('GUIDE/.test(main) && /log\('menu do meio aberto \(overlay\|on/.test(main)
+      && /log\('gamemouse\|/.test(main) && /log\('EMU\|/.test(main)
+      && /LOG\|overlay\|on frente=/.test(helper) && /line\.startsWith\('LOG\|'\)/.test(main)
+      && /FGFAIL: menu nao assumiu/.test(main) && !/FGFAIL\|'\)\) \{ problem\(/.test(main)],
+  ['TikTok/app trabalho adotado maximizado como app, elevacao logada (clique UIPI)',
+    () => /app de trabalho adotado: /.test(helper) && /IsElevated\(fp\)/.test(helper)
+      && /static bool IsElevated/.test(helper) && /if \(!IsZoomed\(fg\)\) ShowWindowAsync\(fg, 3\);/.test(helper)],
+  ['vigia: motivo real gravado (trap + saida em arquivo), nunca loop sem motivo',
+    () => /trap \{[^}]*vigia\.erro\.txt/.test(cmain) && /vigia\.saida\.txt/.test(cmain)
+      && !/detached: true, stdio: 'ignore' \}\);\n      vigiaChild/.test(cmain)],
   ['1.40.7 descompactar seguro: lista antes, recusa senha, caminho pra fora da pasta e zip bomb',
     () => /\['l', '-slt', '-ba'/.test(main) && /Encrypted =/.test(main)
       && /norm\.split\('\/'\)\.includes\('\.\.'\)/.test(main) && /100000/.test(main)
       && /tem senha: descompacte pelo 7-Zip/.test(main) && /acha7z/.test(main)],
+
+  ['1.40.8 teclado sempre pede isolamento (menu, Y ou clique) e sem controle nao finge que isolou',
+    () => /if \(hidApi\) hidApi\.cloakWant\(true\); \/\/ teclado aberto/.test(main)
+      && !/\(g\.game \|\| fromField\) && hidApi\) hidApi\.cloakWant/.test(main)
+      && /motivo = 'sem-controle'/.test(hid) && /nenhum controle de jogo encontrado/.test(hid)
+      && /pediram isolamento, mas ele não está pronto/.test(hid)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {
