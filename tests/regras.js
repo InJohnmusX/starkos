@@ -3,6 +3,7 @@
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
 const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), smain = R('saves-main.js'), pkg = R('package.json');
+const updScr = R('src/update-screen.js'), updCss = R('src/update-screen.css'), instNsh = R('build/installer.nsh');
 const hid = R('hidhide-main.js'), compilaAjudante = R('tools/compilar-ajudante.js'), depoisEmpacotar = R('tools/depois-de-empacotar.js');
 const css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
@@ -151,7 +152,7 @@ const regras = [
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
   ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.6 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.8"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.9"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -316,16 +317,49 @@ const regras = [
   ['vigia: motivo real gravado (trap + saida em arquivo), nunca loop sem motivo',
     () => /trap \{[^}]*vigia\.erro\.txt/.test(cmain) && /vigia\.saida\.txt/.test(cmain)
       && !/detached: true, stdio: 'ignore' \}\);\n      vigiaChild/.test(cmain)],
-  ['1.40.7 descompactar seguro: lista antes, recusa senha, caminho pra fora da pasta e zip bomb',
-    () => /\['l', '-slt', '-ba'/.test(main) && /Encrypted =/.test(main)
+  ['descompactar seguro: lista antes, caminho pra fora da pasta e zip bomb recusados',
+    () => /\['l', '-slt', '-ba', passArg/.test(main) && /Encrypted =/.test(main)
       && /norm\.split\('\/'\)\.includes\('\.\.'\)/.test(main) && /100000/.test(main)
-      && /tem senha: descompacte pelo 7-Zip/.test(main) && /acha7z/.test(main)],
+      && /acha7z/.test(main)],
+  ['descompactar com senha: tela do StarkOS pede no teclado do controle, mascarado com Ver, errada pede de novo',
+    () => /function arcPedeSenha/.test(main) && /state = 'senha'/.test(main)
+      && /Senha errada: tente de novo/.test(main) && /dl:extractPass/.test(main)
+      && /dlExtractPass/.test(pre) && /askSecret\(titulo\)/.test(app)
+      && /Digitar senha/.test(app) && /senha: 'Precisa de senha'/.test(app)
+      && /arcSenhaVista/.test(app)],
+  ['senha do compactado nunca salva nem vai pro log; 7-Zip nunca espera digitacao escondida',
+    () => /delete o\.senha/.test(main) && /pass = null/.test(main) && /pw = null/.test(app)
+      && /askVal = ''; \$\('askQ'\)\.textContent = ''/.test(app)
+      && /const passArg = '-p' \+ \(pass \|\| ''\)/.test(main)
+      && /stdio: \['ignore', 'pipe', 'pipe'\]/.test(main)
+      && !/log\([^)]*pass/.test(main) && !/d\.senha\s*=/.test(main)
+      && /kind !== 'arc'/.test(main)],
 
   ['1.40.8 teclado sempre pede isolamento (menu, Y ou clique) e sem controle nao finge que isolou',
     () => /if \(hidApi\) hidApi\.cloakWant\(true\); \/\/ teclado aberto/.test(main)
       && !/\(g\.game \|\| fromField\) && hidApi\) hidApi\.cloakWant/.test(main)
       && /motivo = 'sem-controle'/.test(hid) && /nenhum controle de jogo encontrado/.test(hid)
       && /pediram isolamento, mas ele não está pronto/.test(hid)],
+  ['1.40.9 atualizacao estilo console: fluxo inteiro em tela cheia (verificando, notas, baixando com %, preparando, instalando, reiniciando, concluido, erro com tentar de novo)',
+    () => /id="updScreen"/.test(idx) && /update-screen\.js/.test(idx) && /update-screen\.css/.test(idx)
+      && /Verificando atualizações/.test(updScr) && /Atualização disponível/.test(updScr)
+      && /Baixando a atualização/.test(updScr) && /Pronto para instalar/.test(updScr)
+      && /Atualizando o StarkOS/.test(updScr) && /Reiniciando o StarkOS/.test(updScr)
+      && /StarkOS atualizado!/.test(updScr) && /Tentar de novo/.test(updScr)
+      && /sendUpd\('verificando'\)/.test(main) && /sendUpd\('baixando'/.test(main)
+      && /StarkUpdate\.handle\(d\)/.test(app) && /updScreen/.test(app)],
+  ['1.40.9 cobertura: processo separado sobrevive ao app, handshake antes de fechar, instalador silencioso e desktop nunca no caminho normal',
+    () => /atualizando\.json/.test(main) && /atualizando\.ps1/.test(main)
+      && /waitCoverReady\(4000\)/.test(main) && /quitAndInstall\(true, true\)/.test(main)
+      && /if \(!coverActive\) setMode\('windows'\)/.test(main)
+      && /isUpdated/.test(instNsh) && /nunca mostrar barra\/area de trabalho/.test(instNsh)
+      && /"createDesktopShortcut": false/.test(pkg)
+      && /TopMost = \$true/.test(main) && /BringToFront\(\)/.test(main)],
+  ['1.40.9 reinicio simples coberto: Energia tem Reiniciar o StarkOS e emergencia usa a mesma cobertura, vigia intacto',
+    () => /Reiniciar o StarkOS/.test(app) && /reiniciar-starkos/.test(app)
+      && /what === 'reiniciar-starkos'/.test(main) && /markIntentional\('reiniciar-starkos'\)/.test(main)
+      && /showCover\(\{ stage: 'reiniciando'/.test(main)
+      && /Voltar ao Windows 10 normal/.test(app) && /intencional/.test(cmain)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

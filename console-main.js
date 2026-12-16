@@ -30,6 +30,7 @@ const JANELA_TENTATIVAS_MS = 10 * 60 * 1000;
 const VIGIA_PS = String.raw`
 param([string]$Dir, [string]$Exe)
 $ErrorActionPreference = 'SilentlyContinue'
+trap { try { Set-Content -Path (Join-Path $Dir 'vigia.erro.txt') -Value (([DateTime]::UtcNow.ToString('o')) + ' erro: ' + $_.Exception.Message) -Encoding UTF8 } catch {}; exit 1 }
 # Um vigia por vez: quem segura o arquivo de trava é o vigia ativo.
 # 1.40.4: tenta por ~10 s antes de desistir (antivirus/backup/indexador pode
 # segurar o arquivo por um instante) e, se desistir, deixa o motivo gravado
@@ -239,9 +240,13 @@ module.exports = function consoleMain(ctx) {
       const ps1 = path.join(ud(), 'vigia.ps1');
       fs.writeFileSync(ps1, '\ufeff' + VIGIA_PS, 'utf8');
       const nasceu = Date.now();
+      // saida/erro do vigia vao para arquivo: antes era stdio 'ignore' e o
+      // loop de queda nao tinha motivo nenhum (sem vigia.vivo, sem erro).
+      let vigiaOut = 'ignore';
+      try { vigiaOut = fs.openSync(path.join(ud(), 'vigia.saida.txt'), 'a'); } catch (e) {}
       const p = spawn('powershell.exe',
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, ud(), process.execPath],
-        { windowsHide: true, detached: true, stdio: 'ignore' });
+        { windowsHide: true, detached: true, stdio: ['ignore', vigiaOut, vigiaOut] });
       vigiaChild = p;
       vigiaReligadas.push(Date.now());
       // backoff: 30 s, 60 s, 120 s... teto 5 min entre tentativas falhas
@@ -257,6 +262,10 @@ module.exports = function consoleMain(ctx) {
         try {
           const erro = fs.readFileSync(path.join(ud(), 'vigia.erro.txt'), 'utf8').trim();
           if (erro) motivo = erro.replace(/^\S+\s+/, '');
+          else {
+            const saida = fs.readFileSync(path.join(ud(), 'vigia.saida.txt'), 'utf8').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ');
+            if (saida) motivo += ': ' + saida.slice(0, 300);
+          }
         } catch (e) {}
         if (podeReligarVigia()) registrarQuedaVigia(motivo);
       });

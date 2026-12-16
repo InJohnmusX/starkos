@@ -1093,6 +1093,7 @@ function menuResgate(saude) {
 function menuEnergia() {
   modal('Energia', '', [
     { label: 'Voltar ao Windows 10 normal', fn: () => menuVoltarWindows() },
+    { label: 'Reiniciar o StarkOS', fn: () => { if (window.StarkUpdate) StarkUpdate.restarting(); S.power('reiniciar-starkos'); } },
     { label: 'Reiniciar o PC', fn: () => confirmar('Reiniciar o PC?', () => S.power('reiniciar')) },
     { label: 'Desligar o PC', danger: true, fn: () => confirmar('Desligar o PC?', () => S.power('desligar')) },
     { label: 'Fechar o StarkOS', fn: () => S.power('sair') },
@@ -1390,7 +1391,7 @@ function setRows(cat) {
     ];
   }
   return [
-    { t: 'Verificar atualizações', d: 'Procura uma versão nova do StarkOS', v: '', fn: () => { manualCheck = true; toast('Procurando atualizações...'); S.checkUpdate(); } },
+    { t: 'Verificar atualizações', d: 'Procura uma versão nova do StarkOS', v: '', fn: () => { manualCheck = true; if (window.StarkUpdate) StarkUpdate.check(); else S.checkUpdate(); } },
     { t: 'Novidades da atualização', d: 'O que muda na versão nova, em linguagem simples', v: '', fn: async () => {
       toast('Procurando as novidades...');
       const notas = await notasAtualizacao();
@@ -1547,7 +1548,7 @@ function askSecret(title, opts) {
     build();
   });
 }
-function closeAsk(v) { $('ask').hidden = true; modalOpen = false; const r = askResolve; askResolve = null; restoreFocus(); if (r) r(v); }
+function closeAsk(v) { $('ask').hidden = true; modalOpen = false; const r = askResolve; askResolve = null; askVal = ''; $('askQ').textContent = ''; restoreFocus(); if (r) r(v); }
 
 // ===================== Busca geral =====================
 let bq = '', bT = null, friendsCache = null;
@@ -1970,10 +1971,11 @@ function saveClip() {
 
 // ===================== Downloads =====================
 const fmtB = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : (b / 1048576).toFixed(0) + ' MB';
-const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído', compactado: 'Arquivo compactado', descompactando: 'Descompactando' };
+const STATE_TXT = { aguardando: 'Confirme na janela da Steam', 'na fila': 'Na fila', baixando: 'Baixando', instalando: 'Instalando', pausado: 'Pausado', erro: 'Erro', concluido: 'Concluído', compactado: 'Arquivo compactado', descompactando: 'Descompactando', senha: 'Precisa de senha' };
 function dlInfo(d) {
   if (d.kind === 'arc' && d.state === 'compactado') return fmtB(d.total) + ' · aperte Descompactar e acompanhe aqui';
   if (d.kind === 'arc' && d.state === 'descompactando') return d.msg || 'Descompactando...';
+  if (d.kind === 'arc' && d.state === 'senha') return d.msg || 'Este arquivo tem senha: digite no teclado do StarkOS';
   if (d.kind === 'arc' && d.state === 'concluido') return d.msg || 'Pronto!';
   if (d.state === 'erro') return d.msg || 'Deu erro';
   if (d.kind === 'upd' && d.state === 'concluido') return 'Pronta! Reinicie o StarkOS pra terminar';
@@ -2010,8 +2012,8 @@ function renderDownloads() {
         <div class="bar${d.kind === 'web' && d.state === 'baixando' ? ' indet' : ''}"><i style="width:${d.kind === 'web' && d.state === 'baixando' ? 30 : d.percent || 0}%"></i></div>
         <div class="dlinfo">${esc(dlInfo(d))}${d.total && d.state !== 'compactado' && d.state !== 'concluido' ? ' · ' + (d.percent || 0) + '%' : ''}</div>
       </div>
-      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro') ? `
-        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="extract">Descompactar</button>
+      <div class="dlact">${d.kind === 'arc' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="openDest">Abrir pasta</button>` : d.kind === 'arc' && (d.state === 'compactado' || d.state === 'erro' || d.state === 'senha') ? `
+        <button class="round wide nav" data-dl="${esc(d.id)}" data-act="extract">${d.state === 'senha' ? 'Digitar senha' : 'Descompactar'}</button>
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'arc' ? `<button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : d.kind === 'upd' && d.state === 'concluido' ? `<button class="round wide nav" data-dl="upd" data-act="install">Reiniciar agora</button>` : d.state === 'concluido' ? '' : d.kind === 'web' || d.kind === 'ms' ? `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="hide">Ocultar</button>` : `
         <button class="round wide nav" data-dl="${esc(d.id)}" data-act="${d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'}">${d.state === 'pausado' || d.state === 'erro' ? 'Continuar' : 'Pausar'}</button>
@@ -2021,12 +2023,25 @@ function renderDownloads() {
   box.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => dlAction(b.dataset.dl, b.dataset.act));
   if (keep) { const k = [...box.querySelectorAll('[data-dl]')].find(b => b.dataset.dl + b.dataset.act === keep); if (k) setFocus(k, true); else if (!focused || !focused.isConnected) setFocus(box.querySelector('.nav') || $('btnDlClear'), true); }
 }
+let arcSenhaPedindo = null; const arcSenhaVista = new Set();
+async function pedeSenhaArc(d, forcar) {
+  const chave = d.id + ':' + (d.senhaPedido || 0);
+  if (arcSenhaPedindo || (!forcar && arcSenhaVista.has(chave))) return;
+  if (modalOpen && $('ask').hidden) return; // outra tela aberta: o botao Digitar senha continua la
+  arcSenhaPedindo = d.id; arcSenhaVista.add(chave);
+  try {
+    const titulo = (d.senhaErro ? 'Senha errada, tente de novo: ' : 'Senha do arquivo: ') + d.name;
+    let pw = await askSecret(titulo); // teclado do StarkOS, mascarado, Ver/Esconder, B cancela, OK confirma
+    if (pw) { toast('Descompactando: acompanhe o progresso aqui'); await ST.dlExtractPass(d.id, pw); }
+    pw = null; // senha nao fica guardada na tela
+  } finally { arcSenhaPedindo = null; }
+}
 async function dlAction(id, act) {
   if (act === 'pause') { const r = await ST.dlPause(id); if (r === 'upd') return toast('A atualização não pode ser pausada, mas termina sozinha'); if (r === 'steam') toast('A pausa dos jogos da Steam fica na tela de downloads da Steam'); }
   else if (act === 'resume') { const r = await ST.dlResume(id); if (r === 'steam') toast('Aperte "Continuar" na tela de downloads da Steam'); }
   else if (act === 'cancel') confirmar('Cancelar o download?', () => ST.dlCancel(id));
   else if (act === 'hide') ST.dlHide(id);
-  else if (act === 'extract') { toast('Descompactando: acompanhe o progresso aqui'); ST.dlExtract(id); }
+  else if (act === 'extract') { const d = dls.find(x => x.id === id); if (d && d.state === 'senha') pedeSenhaArc(d, true); else { toast('Descompactando: acompanhe o progresso aqui'); ST.dlExtract(id); } }
   else if (act === 'openDest') ST.dlOpenDest(id);
   else if (act === 'install') S.installUpdate();
 }
@@ -2055,7 +2070,7 @@ $('dsExit').onclick = () => { sndBack(); hideDlScreen(); };
 $('dsPause').onclick = () => { const d = dls.find(x => x.id === dsId); if (d) dlAction(d.id, d.state === 'pausado' || d.state === 'erro' ? 'resume' : 'pause'); };
 $('dsCancel').onclick = () => { const id = dsId; hideDlScreen(); confirmar('Cancelar o download?', () => ST.dlCancel(id)); };
 
-ST.onDownloads(list => { dlsCarregou = true; dlsErro = false; dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons(); });
+ST.onDownloads(list => { const precisa = list.find(d => d.kind === 'arc' && d.state === 'senha'); if (precisa) pedeSenhaArc(precisa, false); dlsCarregou = true; dlsErro = false; dls = list.sort((a, b) => (a.state === 'concluido') - (b.state === 'concluido') || b.started - a.started); renderDownloads(); updDlScreen(); if (window.storeRefreshButtons) storeRefreshButtons(); });
 function carregaDownloads() { ST.dlList().then(l => { dls = Array.isArray(l) ? l : []; dlsCarregou = true; renderDownloads(); }).catch(() => { dlsErro = true; renderDownloads(); }); }
 ST.onDlDone(async d => {
   toast(d.name + ' terminou de baixar!');
@@ -2085,6 +2100,7 @@ async function notasAtualizacao(versao) {
   return notasSimples(r);
 }
 S.onUpdate(async d => {
+  if (window.StarkUpdate && await StarkUpdate.handle(d)) { manualCheck = false; return; }
   if (d.state === 'disponivel') {
     const notas = await notasAtualizacao(d.version);
     modal('Atualização disponível', `A versão ${d.version} do StarkOS está pronta pra baixar.` + (notas ? '\n\nO que muda:\n' + notas : '\n\nEla traz melhorias e correções pro StarkOS.'), [
@@ -2169,7 +2185,8 @@ function setFocus(el, silent) {
   else if (!silent) sndMove();
 }
 // dentro da loja, a seleção fica só na loja (as abas de cima, como Downloads e Amigos, ficam de fora; o B volta pro início)
-function navRoot() { return !$('ask').hidden ? $('ask') : !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : view === 'store' ? $('viewStore') : $('main'); }
+window.__starkSetFocus = setFocus; window.__starkRestoreFocus = restoreFocus; window.__starkUpdateNotes = notasAtualizacao;
+function navRoot() { return !$('updScreen').hidden ? $('updScreen') : !$('ask').hidden ? $('ask') : !$('dlScreen').hidden ? $('dlScreen') : modalOpen ? $('modal') : view === 'store' ? $('viewStore') : $('main'); }
 function navCandidates() { return [...navRoot().querySelectorAll('.nav')].filter(e => e.offsetParent !== null && !e.disabled); }
 function move(dir) {
   if (welcomeOn) return press(dir);
@@ -2258,6 +2275,7 @@ function press(btn) {
   }
   if (btn === 'a') { if (focused) { if (!focused.classList.contains('tile')) sndOk(); focused.click(); } return; }
   if (btn === 'b') {
+    if (window.StarkUpdate && StarkUpdate.isOpen()) { if (StarkUpdate.closeIfIdle()) sndBack(); return; }
     if (ld) { sndBack(); return hideLoading(); }
     if (!$('dlScreen').hidden) { sndBack(); return hideDlScreen(); }
     if (modalOpen) return closeModal();
@@ -2276,7 +2294,7 @@ function press(btn) {
     if (!optionsFor(focused) && btn === 'start') menuEnergia();
     return;
   }
-  if ((btn === 'lb' || btn === 'rb') && !modalOpen) {
+  if ((btn === 'lb' || btn === 'rb') && !modalOpen && $('updScreen').hidden) {
     const order = ['jogos', 'apps', 'amigos', 'downloads'];
     const i = Math.max(0, order.indexOf(['biblioteca', 'store', 'capturas', 'estrelas', 'busca', 'ajustes', 'jogo', 'resumo'].includes(view) ? 'jogos' : view));
     openView(order[(i + (btn === 'rb' ? 1 : order.length - 1)) % order.length]);

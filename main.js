@@ -1063,6 +1063,7 @@ if ($outF -eq 'none') { $outF = '' }
 
 let appWin = null, lastActive = 'native';
 let helper = null, helperGame = null, quitting = false, rendererPing = 0, pendingLaunch = null;
+let coverActive = false; // tela de cobertura (atualizar/reiniciar): desktop nunca aparece no caminho normal
 const kindById = {};
 // ---------- Quick Resume: no maximo 2 jogos abertos ----------
 // Abrir um 3o jogo fecha de verdade o que foi aberto ha mais tempo (o primeiro dos dois), com um
@@ -1483,7 +1484,7 @@ function onHelper(line) {
   }
   if (line === 'GAMERESTORE') { gameMinimized = false; log('jogo restaurado da minimização'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
-  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); if (hidApi) hidApi.shutdownSync(); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} if (consoleApi) consoleApi.markIntentional('reiniciar-starkos'); quitting = true; app.relaunch(); app.exit(0); return; }
+  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); if (hidApi) hidApi.shutdownSync(); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} if (consoleApi) consoleApi.markIntentional('reiniciar-starkos'); quitting = true; showCover({ stage: 'reiniciando', title: 'Reiniciando o StarkOS', info: 'Um instante: já volta para a tela inicial.', warn: 'Não desligue o PC.', percent: -1 }); setTimeout(() => { app.relaunch(); app.exit(0); }, 900); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
   if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); if (hidApi) hidApi.ensure(); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
@@ -2915,6 +2916,13 @@ ipcMain.handle('launch', async (e, item) => {
 ipcMain.handle('power', (e, what) => {
   if (consoleApi) consoleApi.markIntentional(what); // vigia não reabre em saída intencional
   if (what === 'desligar' || what === 'reiniciar') { if (hidApi) hidApi.cloakOffNow(what); sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
+  else if (what === 'reiniciar-starkos') {
+    if (hidApi) hidApi.cloakOffNow('reiniciar o StarkOS');
+    if (consoleApi) consoleApi.markIntentional('reiniciar-starkos');
+    flushCfg(); quitting = true;
+    showCover({ stage: 'reiniciando', title: 'Reiniciando o StarkOS', info: 'Um instante: já volta para a tela inicial.', warn: 'Não desligue o PC.', percent: -1 });
+    waitCoverReady(2500).then(() => { app.relaunch(); app.exit(0); });
+  }
   else if (what === 'windows') { if (hidApi) hidApi.cloakOffNow('voltar ao Windows'); windowsMode = true; setMode('windows'); startWindows(); updateCursorWin(); win.minimize(); }
   else if (what === 'sair') { if (hidApi) hidApi.cloakOffNow('fechar o StarkOS'); setMode('windows'); startWindows().then(() => setTimeout(() => app.quit(), 1500)); }
 });
@@ -3876,7 +3884,7 @@ function wingetSearch1(term, source) {
 
 // ===================== Downloads =====================
 const downloads = new Map();
-const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; return o; };
+const pub = d => { const o = Object.assign({}, d); delete o.proc; delete o.base; delete o.file; delete o.senha; return o; };
 function dlSend() { const list = [...downloads.values()].map(pub); win && win.webContents.send('downloads', list); }
 function dlSave() { writeJson(path.join(ud(), 'downloads.json'), [...downloads.values()].filter(d => d.state !== 'concluido' && d.kind !== 'web' && d.kind !== 'ms' && d.kind !== 'upd' && d.kind !== 'arc').map(pub)); }
 // a tela inicial achou um app novo: se ele estava na lista de downloads (instalador que não avisou que terminou), conclui
@@ -4401,8 +4409,10 @@ ipcMain.handle('dl:list', () => { scanArchives(); return [...downloads.values()]
 // Downloads com botão "Descompactar": o StarkOS usa o 7-Zip do PC, mostra o
 // progresso e deixa o resultado numa pasta ao lado, sem apagar o original.
 // Segurança: lista o conteúdo antes e recusa caminho que sai da pasta
-// (../, absoluto), arquivo com senha (aviso honesto), total absurdo
-// (zip bomb) e nunca sobrescreve pasta que já existe.
+// (../, absoluto), total absurdo (zip bomb) e nunca sobrescreve pasta que
+// já existe. Arquivo com senha pede a senha na tela do StarkOS (teclado do
+// controle): ela vive só na memória desta tentativa — nunca em config,
+// registro, log ou downloads.json — e some depois do uso.
 const ARC_EXT = /\.(zip|rar|7z|tar|tgz|gz|bz2|xz|cab|zst)$/i;
 const ARC_JOGO = /\.(iso|cue|bin|chd|cso|xci|nsp|wbfs|gcm|rvz|wbfs|nes|smc|sfc|gba|gb|gbc|nds|n64|z64|v64|pbp)$/i;
 function acha7z() {
@@ -4439,42 +4449,54 @@ function scanArchives() {
 setInterval(scanArchives, 15000);
 let arcBusy = false;
 function arcErro(d, msg) { d.state = 'erro'; d.msg = msg; d.percent = 0; log('descompactar ' + d.name + ': ' + msg); dlSend(); }
-async function extractArchive(d) {
-  if (arcBusy) { d.state = 'na fila'; dlSend(); const t = setInterval(() => { if (!arcBusy) { clearInterval(t); if (downloads.has(d.id)) extractArchive(d); } }, 1000); return; }
+function arcPedeSenha(d, errada) {
+  d.state = 'senha'; d.percent = 0; d.senhaErro = !!errada; d.senhaPedido = Date.now();
+  d.msg = errada ? 'Senha errada: tente de novo (o arquivo continua em Downloads)' : 'Este arquivo tem senha: digite no teclado do StarkOS pra descompactar';
+  log('descompactar ' + d.name + (errada ? ': senha errada, pedindo de novo' : ': arquivo com senha, pedindo na tela'));
+  dlSend();
+}
+async function extractArchive(d, senha) {
+  // senha só nesta variável local, nunca guardada no item/config/log
+  let pass = typeof senha === 'string' && senha ? senha.slice(0, 256) : null;
+  if (arcBusy) { d.state = 'na fila'; dlSend(); const t = setInterval(() => { if (!arcBusy) { clearInterval(t); if (downloads.has(d.id)) extractArchive(d, pass); pass = null; } }, 1000); return; }
   const exe = acha7z();
-  if (!exe) return arcErro(d, 'O 7-Zip não está instalado neste PC: instale pela Stark Store e tente de novo');
-  if (!d.file || !fs.existsSync(d.file)) return arcErro(d, 'O arquivo não está mais na pasta Downloads');
+  if (!exe) { pass = null; return arcErro(d, 'O 7-Zip não está instalado neste PC: instale pela Stark Store e tente de novo'); }
+  if (!d.file || !fs.existsSync(d.file)) { pass = null; return arcErro(d, 'O arquivo não está mais na pasta Downloads'); }
   arcBusy = true;
   try {
     d.state = 'descompactando'; d.percent = 0; d.msg = 'Conferindo o conteúdo...'; dlSend();
-    // 1) lista antes de extrair: senha, caminho pra fora da pasta, tamanho total
-    const lista = await new Promise(res => execFile(exe, ['l', '-slt', '-ba', '--', d.file], { windowsHide: true, timeout: 120000, maxBuffer: 64e6 }, (e, so, se) => res({ ok: !e, out: String(so || ''), err: String(se || '') })));
-    if (!lista.ok) return arcErro(d, /password|senha|encrypted/i.test(lista.out + lista.err) ? 'Este arquivo tem senha: descompacte pelo 7-Zip digitando a senha' : 'Não consegui ler este arquivo compactado (pode estar incompleto ou com senha)');
-    let total = 0, qtd = 0, senha = false, fora = false, jogo = false;
+    // -p sempre (vazia quando não tem): o 7-Zip nunca fica esperando senha
+    // digitada num terminal escondido; stdin fechado pelo mesmo motivo.
+    const passArg = '-p' + (pass || '');
+    const lista = await new Promise(res => execFile(exe, ['l', '-slt', '-ba', passArg, '--', d.file], { windowsHide: true, timeout: 120000, maxBuffer: 64e6, input: '' }, (e, so, se) => res({ ok: !e, out: String(so || ''), err: String(se || '') })));
+    const pedeSenha = /password|senha|encrypted|wrong password|can not open encrypted/i.test(lista.out + lista.err);
+    if (!lista.ok) {
+      if (pedeSenha) return arcPedeSenha(d, !!pass);
+      return arcErro(d, 'Não consegui ler este arquivo compactado (pode estar incompleto)');
+    }
+    let total = 0, qtd = 0, senhaNecessaria = false, fora = false, jogo = false;
     for (const bloco of lista.out.split(/\r?\n\r?\n/)) {
       const caminho = (bloco.match(/^Path = (.+)$/m) || [])[1];
       if (!caminho) continue;
       qtd++;
       total += +(bloco.match(/^Size = (\d+)$/m) || [])[1] || 0;
-      if (/^Encrypted = \+$/m.test(bloco)) senha = true;
+      if (/^Encrypted = \+$/m.test(bloco)) senhaNecessaria = true;
       const norm = caminho.replace(/\\/g, '/');
       if (/^([a-zA-Z]:)?\//.test(norm) || norm.split('/').includes('..')) fora = true;
       if (ARC_JOGO.test(norm)) jogo = true;
     }
-    if (senha) return arcErro(d, 'Este arquivo tem senha: descompacte pelo 7-Zip digitando a senha');
     if (fora) return arcErro(d, 'Este arquivo tenta gravar fora da pasta dele: por segurança, não descompactei');
     if (!qtd) return arcErro(d, 'Este arquivo compactado está vazio');
     if (qtd > 100000 || total > 60 * 1073741824 || (total > 10 * 1073741824 && total > d.total * 100)) return arcErro(d, 'O conteúdo é grande demais pro tamanho do arquivo: por segurança, não descompactei');
-    // 2) destino ao lado, nunca por cima do que já existe
+    if (senhaNecessaria && !pass) return arcPedeSenha(d, false);
     const dir = path.dirname(d.file);
     const base = d.name.replace(/(\.tar)?\.[^.]+$/i, '') || 'descompactado';
     let dest = path.join(dir, base), n = 2;
     while (fs.existsSync(dest)) dest = path.join(dir, base + ' (' + (n++) + ')');
     fs.mkdirSync(dest, { recursive: true });
     d.msg = 'Descompactando para Downloads\\' + path.basename(dest); dlSend();
-    // 3) extrai mostrando o progresso; o original fica onde está
-    const ok = await new Promise(res => {
-      const p = spawn(exe, ['x', '-y', '-bsp1', '-o' + dest, '--', d.file], { windowsHide: true });
+    const resultado = await new Promise(res => {
+      const p = spawn(exe, ['x', '-y', '-bsp1', passArg, '-o' + dest, '--', d.file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       d.proc = p;
       let buf = '';
       const ler = chunk => {
@@ -4484,22 +4506,30 @@ async function extractArchive(d) {
         if (buf.length > 65536) buf = buf.slice(-8192);
       };
       p.stdout.on('data', ler); p.stderr.on('data', ler);
-      p.on('error', () => res(false));
-      p.on('close', code => res(code === 0));
+      p.on('error', () => res({ ok: false, out: buf }));
+      p.on('close', code => res({ ok: code === 0, out: buf }));
     });
     d.proc = null;
-    if (!ok) {
-      try { fs.rmSync(dest, { recursive: true, force: true }); } catch (e) {} // só a pasta que a gente criou
-      return arcErro(d, 'A descompactação não terminou (arquivo incompleto ou com senha). O original continua em Downloads');
+    if (!resultado.ok) {
+      try { fs.rmSync(dest, { recursive: true, force: true }); } catch (e) {}
+      const senhaErrada = senhaNecessaria || /password|senha|encrypted|wrong password|can not open encrypted/i.test(resultado.out || '');
+      if (senhaErrada) return arcPedeSenha(d, !!pass);
+      return arcErro(d, 'A descompactação não terminou (o arquivo pode estar incompleto). O original continua em Downloads');
     }
-    d.state = 'concluido'; d.percent = 100; d.dest = dest; d.finished = Date.now();
+    d.state = 'concluido'; d.percent = 100; d.dest = dest; d.finished = Date.now(); d.senhaErro = false;
     d.msg = 'Pronto! Está em Downloads\\' + path.basename(dest) + (jogo ? ' — parece jogo: coloque na pasta do sistema em Documentos\\Jogos StarkOS' : '');
     log('descompactado: ' + d.name + ' -> ' + dest + ' (' + qtd + ' arquivo(s))');
     notice('Descompactado', d.msg);
     dlSend();
-  } finally { arcBusy = false; }
+  } finally { pass = null; arcBusy = false; }
 }
 ipcMain.handle('dl:extract', (e, id) => { const d = downloads.get(id); if (d && d.kind === 'arc' && d.state !== 'descompactando') extractArchive(d); });
+ipcMain.handle('dl:extractPass', (e, id, senha) => {
+  const d = downloads.get(id);
+  let pass = typeof senha === 'string' ? senha.slice(0, 256) : '';
+  if (d && d.kind === 'arc' && d.state !== 'descompactando' && pass) extractArchive(d, pass);
+  pass = null; // não guarda: a tentativa vive só dentro de extractArchive
+});
 ipcMain.handle('dl:openDest', (e, id) => { const d = downloads.get(id); if (d && d.dest) shell.openPath(d.dest); });
 
 function dlRestore() {
@@ -4548,64 +4578,180 @@ if (autoUpdater) {
     updNotes = { version: i.version, notes: notes || UPD_NOTES_GENERIC, generic: !notes };
     if (!notes) fetchReleaseNotes(i.version).then(n => { if (n && updVer === i.version) updNotes = { version: i.version, notes: n, generic: false }; }).catch(() => {});
     if (updReady) return sendUpd('pronta', { version: updVer, notes: updNotesText() });
-    if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 });
-    sendUpd('disponivel', { version: i.version, notes: updNotesText() });
+    if (updBusy) return sendUpd('baixando', { version: updVer, percent: (downloads.get('upd') || {}).percent || 0 });
+    sendUpd('disponivel', { version: i.version, notes: updNotesText(), size: i.files && i.files[0] && i.files[0].size || 0 });
   });
   autoUpdater.on('update-not-available', () => sendUpd('nada'));
-  autoUpdater.on('download-progress', p => { updItem({ state: 'baixando', percent: Math.round(p.percent), done: p.transferred, total: p.total, speed: p.bytesPerSecond }); });
+  autoUpdater.on('download-progress', p => { updItem({ state: 'baixando', percent: Math.round(p.percent), done: p.transferred, total: p.total, speed: p.bytesPerSecond }); sendUpd('baixando', { version: updVer, percent: Math.round(p.percent), done: p.transferred, total: p.total, speed: p.bytesPerSecond }); });
   autoUpdater.on('update-downloaded', () => { updBusy = false; updReady = true; updItem({ state: 'concluido', percent: 100, msg: '' }); sendUpd('pronta', { version: updVer, notes: updNotesText() }); });
   autoUpdater.on('error', e => {
     log('atualização: ' + (e && e.message));
+    const faseErro = updBusy ? 'baixando' : 'verificando';
     if (updBusy) { updBusy = false; updItem({ state: 'erro', msg: 'O download da atualização parou. Aperte "Continuar" pra tentar de novo' }); problem('A atualização do StarkOS não conseguiu baixar', e && e.message); }
-    sendUpd('erro');
+    sendUpd('erro', { phase: faseErro, version: updVer, msg: faseErro === 'baixando' ? 'O download parou no meio. Confira a internet e tente de novo: nada foi alterado.' : 'Não deu para procurar atualizações agora. Confira a internet e tente de novo.' });
   });
 }
 ipcMain.handle('update:check', () => {
   if (!autoUpdater || !app.isPackaged) { sendUpd('nada'); return; }
   if (updReady) return sendUpd('pronta', { version: updVer, notes: updNotesText() });
-  if (updBusy) return sendUpd('baixando', { percent: (downloads.get('upd') || {}).percent || 0 });
-  autoUpdater.checkForUpdates().catch(() => sendUpd('erro'));
+  if (updBusy) { const d = downloads.get('upd') || {}; return sendUpd('baixando', { version: updVer, percent: d.percent || 0, done: d.done || 0, total: d.total || 0, speed: d.speed || 0 }); }
+  sendUpd('verificando');
+  autoUpdater.checkForUpdates().catch(() => sendUpd('erro', { phase: 'verificando', msg: 'Não deu para procurar atualizações agora. Confira a internet e tente de novo.' }));
 });
 function updDownload() {
   if (!autoUpdater || updBusy || updReady) return;
   updBusy = true; updItem({ state: 'baixando', percent: 0, done: 0, total: 0, speed: 0, msg: '' });
-  autoUpdater.downloadUpdate().catch(e => { if (updBusy) { updBusy = false; updItem({ state: 'erro', msg: 'O download da atualização parou. Aperte "Continuar" pra tentar de novo' }); sendUpd('erro'); } });
+  autoUpdater.downloadUpdate().catch(e => { if (updBusy) { updBusy = false; updItem({ state: 'erro', msg: 'O download da atualização parou. Aperte "Continuar" pra tentar de novo' }); sendUpd('erro', { phase: 'baixando', version: updVer, msg: 'O download parou no meio. Confira a internet e tente de novo: nada foi alterado.' }); } });
 }
 ipcMain.handle('update:download', () => updDownload());
-// tela "Atualizando o StarkOS..." que cobre tudo enquanto a versão nova instala (some quando o StarkOS novo abrir)
+// Tela de cobertura estilo console (processo leve separado, sobrevive ao
+// fechamento do app principal): cobre atualizar/reiniciar até a versão nova
+// assumir. A área de trabalho do Windows nunca aparece no caminho normal;
+// só o resgate de verdade (vigia/Voltar ao Windows) mostra o Windows.
+// O estado vive em atualizando.json e a cobertura lê a cada 400 ms.
 const SPLASH_PS = String.raw`
+param([string]$Estado)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $f = New-Object Windows.Forms.Form
-$f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.TopMost = $true; $f.ShowInTaskbar = $false
-$f.BackColor = [Drawing.Color]::FromArgb(10, 17, 40); $f.Cursor = [Windows.Forms.Cursors]::WaitCursor
-$l = New-Object Windows.Forms.Label
-$l.Text = $args[0]; $l.ForeColor = [Drawing.Color]::White; $l.Font = New-Object Drawing.Font('Segoe UI', 30, [Drawing.FontStyle]::Bold)
-$l.AutoSize = $false; $l.Dock = 'Fill'; $l.TextAlign = 'MiddleCenter'
-$f.Controls.Add($l)
-$t = New-Object Windows.Forms.Timer; $t.Interval = 500; $n = 0
-$t.Add_Tick({ $script:n++; $l.Text = $args[0]; if ($script:n % 2 -eq 0) { [Windows.Forms.Cursor]::Hide() }; if ($script:n -gt 240) { $f.Close() } })
-$f.Add_Shown({ [Windows.Forms.Cursor]::Hide(); $t.Start() })
+$f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'
+$f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$f.TopMost = $true; $f.ShowInTaskbar = $false
+$f.BackColor = [Drawing.Color]::FromArgb(5, 9, 26)
+$logo = New-Object Windows.Forms.Label
+$logo.Text = 'StarkOS'; $logo.ForeColor = [Drawing.Color]::FromArgb(188, 210, 255)
+$logo.Font = New-Object Drawing.Font('Segoe UI', 20, [Drawing.FontStyle]::Bold)
+$logo.AutoSize = $false; $logo.TextAlign = 'MiddleCenter'
+$titulo = New-Object Windows.Forms.Label
+$titulo.Text = 'Atualizando o StarkOS'; $titulo.ForeColor = [Drawing.Color]::White
+$titulo.Font = New-Object Drawing.Font('Segoe UI', 40, [Drawing.FontStyle]::Bold)
+$titulo.AutoSize = $false; $titulo.TextAlign = 'MiddleCenter'
+$etapas = New-Object Windows.Forms.Label
+$etapas.ForeColor = [Drawing.Color]::FromArgb(159, 180, 230)
+$etapas.Font = New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold)
+$etapas.AutoSize = $false; $etapas.TextAlign = 'MiddleCenter'
+$info = New-Object Windows.Forms.Label
+$info.ForeColor = [Drawing.Color]::FromArgb(219, 230, 255)
+$info.Font = New-Object Drawing.Font('Segoe UI', 18)
+$info.AutoSize = $false; $info.TextAlign = 'MiddleCenter'
+$aviso = New-Object Windows.Forms.Label
+$aviso.ForeColor = [Drawing.Color]::FromArgb(255, 217, 168)
+$aviso.Font = New-Object Drawing.Font('Segoe UI', 15)
+$aviso.AutoSize = $false; $aviso.TextAlign = 'MiddleCenter'
+$trilho = New-Object Windows.Forms.Panel
+$trilho.BackColor = [Drawing.Color]::FromArgb(35, 52, 102)
+$barra = New-Object Windows.Forms.Panel
+$barra.BackColor = [Drawing.Color]::FromArgb(77, 163, 255)
+$trilho.Controls.Add($barra)
+foreach ($c in @($logo, $titulo, $etapas, $trilho, $info, $aviso)) { $f.Controls.Add($c) }
+function Layout {
+  $w = $f.ClientSize.Width; $h = $f.ClientSize.Height
+  $logo.SetBounds(0, [int]($h * 0.24), $w, 44)
+  $titulo.SetBounds(0, [int]($h * 0.32), $w, 76)
+  $etapas.SetBounds(0, [int]($h * 0.45), $w, 36)
+  $bw = [Math]::Min(760, [int]($w * 0.62))
+  $trilho.SetBounds([int](($w - $bw) / 2), [int]($h * 0.54), $bw, 14)
+  $info.SetBounds(0, [int]($h * 0.59), $w, 40)
+  $aviso.SetBounds(0, [int]($h * 0.66), $w, 36)
+}
+$f.Add_Resize({ Layout })
+$script:inicio = Get-Date; $script:prontoEm = $null; $script:passo = 0
+$t = New-Object Windows.Forms.Timer; $t.Interval = 400
+$t.Add_Tick({
+  $script:passo++
+  try {
+    $f.TopMost = $true; $f.BringToFront(); [Windows.Forms.Cursor]::Hide()
+    $e = Get-Content -Raw -LiteralPath $Estado -Encoding UTF8 | ConvertFrom-Json
+    if ($e.title) { $titulo.Text = [string]$e.title }
+    if ($e.info) { $info.Text = [string]$e.info }
+    $aviso.Text = [string]$e.warn
+    $nomes = @('Verificando', 'Baixando', 'Preparando', 'Instalando', 'Reiniciando', 'Concluído')
+    $chaves = @('verificando', 'baixando', 'preparando', 'instalando', 'reiniciando', 'concluido')
+    $idx = [Array]::IndexOf($chaves, [string]$e.stage)
+    $etapas.Text = (($nomes | ForEach-Object -Begin { $i = 0 } -Process { $r = if ($i -lt $idx -or $e.stage -eq 'concluido') { "[ok] $_" } elseif ($i -eq $idx) { "> $_" } else { $_ }; $i++; $r }) -join '    ')
+    $pct = -1; try { $pct = [double]$e.percent } catch {}
+    if ($pct -ge 0) { $barra.SetBounds(0, 0, [int]($trilho.Width * [Math]::Min(100, $pct) / 100), 14) }
+    else {
+      $bw2 = [int]($trilho.Width * 0.34)
+      $x = [int](($script:passo % 14) / 13 * ($trilho.Width - $bw2))
+      $barra.SetBounds($x, 0, $bw2, 14)
+    }
+    if ($e.stage -eq 'concluido') {
+      if (-not $script:prontoEm) { $script:prontoEm = Get-Date }
+      elseif (((Get-Date) - $script:prontoEm).TotalSeconds -gt 2.4) { $t.Stop(); $f.Close() }
+    }
+  } catch {}
+  if (((Get-Date) - $script:inicio).TotalMinutes -gt 15) { $t.Stop(); $f.Close() }
+})
+$f.Add_Shown({
+  Layout; [Windows.Forms.Cursor]::Hide()
+  try { Set-Content -LiteralPath ($Estado + '.pronta') -Value ([DateTime]::UtcNow.ToString('o')) -Encoding ASCII } catch {}
+  $t.Start()
+})
 [Windows.Forms.Application]::Run($f)
 `;
-function showSplash(text) {
+function coverFile() { return path.join(ud(), 'atualizando.json'); }
+function writeCover(state) {
+  try { fs.writeFileSync(coverFile(), JSON.stringify(Object.assign({ em: new Date().toISOString() }, state)), 'utf8'); } catch (e) {}
+}
+function readCover() { try { return JSON.parse(fs.readFileSync(coverFile(), 'utf8')); } catch (e) { return null; } }
+function showCover(state) {
+  coverActive = true;
+  writeCover(state);
+  try { fs.unlinkSync(coverFile() + '.pronta'); } catch (e) {}
+  try {
+    const pid = +fs.readFileSync(path.join(ud(), 'atualizando.pid'), 'utf8');
+    if (pid) { process.kill(pid, 0); return; } // cobertura já de pé: só troca o estado
+  } catch (e) {}
   try {
     const f = path.join(ud(), 'atualizando.ps1'); fs.writeFileSync(f, '﻿' + SPLASH_PS, 'utf8');
-    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', f, text], { detached: true, stdio: 'ignore', windowsHide: true });
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', f, coverFile()], { detached: true, stdio: 'ignore', windowsHide: true });
     fs.writeFileSync(path.join(ud(), 'atualizando.pid'), String(p.pid)); p.unref();
-  } catch (e) {}
+    log('tela de cobertura ligada: ' + (state.stage || ''));
+  } catch (e) { log('tela de cobertura não abriu: ' + e.message); }
 }
-function hideSplash() {
+// espera a cobertura confirmar que já está na tela antes de fechar o app
+function waitCoverReady(timeoutMs) {
+  const t0 = Date.now();
+  return new Promise(res => {
+    const tick = () => {
+      try { if (fs.existsSync(coverFile() + '.pronta')) return res(true); } catch (e) {}
+      if (Date.now() - t0 > (timeoutMs || 3000)) return res(false);
+      setTimeout(tick, 120);
+    };
+    tick();
+  });
+}
+function killCover() {
   try { const pid = +fs.readFileSync(path.join(ud(), 'atualizando.pid'), 'utf8'); fs.unlinkSync(path.join(ud(), 'atualizando.pid')); if (pid) exec('taskkill /PID ' + pid + ' /T /F', { windowsHide: true }); } catch (e) {}
+  try { fs.unlinkSync(coverFile()); } catch (e) {}
+  try { fs.unlinkSync(coverFile() + '.pronta'); } catch (e) {}
+  coverActive = false;
 }
-ipcMain.handle('update:install', () => {
+// A versão nova (ou o reinício) assumiu: mostra "concluído" um instante e
+// tira a cobertura só com a tela inicial já pintada por baixo.
+function hideSplash() {
+  const e = readCover();
+  if (e && (e.stage === 'instalando' || e.stage === 'reiniciando')) {
+    writeCover({ stage: 'concluido', title: e.stage === 'instalando' ? 'StarkOS atualizado!' : 'StarkOS de volta!',
+      info: 'Versão ' + app.getVersion() + ' pronta. Bom jogo!', warn: '', percent: 100 });
+    setTimeout(killCover, 3200);
+    if (win && !win.isDestroyed()) win.webContents.send('update', { state: 'concluido', version: app.getVersion() });
+  } else killCover();
+}
+ipcMain.handle('update:install', async () => {
   if (hidApi) hidApi.cloakOffNow('atualizar o StarkOS');
   flushCfg();
   if (consoleApi) consoleApi.beforeUpdate(app.getVersion(), updVer);
   quitting = true; sendCmd('poweroff'); // a barra do Windows não aparece durante a atualização
-  showSplash('Atualizando o StarkOS...   não desligue o PC');
-  setTimeout(() => autoUpdater && autoUpdater.quitAndInstall(true, true), 1500);
+  sendUpd('instalando', { version: updVer });
+  showCover({ stage: 'instalando', title: 'Atualizando o StarkOS',
+    info: 'Instalando a versão ' + (updVer || 'nova') + ' e voltando para a tela inicial.',
+    warn: 'Não desligue o PC.', percent: -1 });
+  await waitCoverReady(4000); // handshake: só fecha com a cobertura já na tela
+  writeCover({ stage: 'reiniciando', title: 'Reiniciando o StarkOS',
+    info: 'Terminando a instalação e abrindo a versão nova.', warn: 'Não desligue o PC.', percent: -1 });
+  if (autoUpdater) autoUpdater.quitAndInstall(true, true); // silencioso, sem janela do instalador
 });
-
 
 // ---------- Diagnostico (tela nos Ajustes) e novidades da atualizacao ----------
 function registroTail(maxBytes) {
@@ -4713,15 +4859,14 @@ app.whenReady().then(() => {
   dlRestore();
   setTimeout(startStoreDl, 8000);
   setTimeout(startBtWatch, 12000);
-  if (win && win.isVisible()) setTimeout(hideSplash, 2500); else if (win) win.once('show', () => setTimeout(hideSplash, 1500));
-  setTimeout(hideSplash, 15000);
+  setTimeout(hideSplash, 20000); // rede de segurança: cobertura nunca fica pra sempre
   playtime = readJson(playFile(), {});
   estrelas.init({ ud: pdir, partition, sendCmd, openWeb: (k, u) => openWebApp(k, u), front: () => bringToFront(), prefs: avisoPrefs, toRenderer: ch => win && !win.isDestroyed() && win.webContents.send(ch) });
   steamGames().catch(() => {}).then(watchLib);
   if (ccGet().hud) setTimeout(() => setHud(true), 6000);
   createWin();
   if (consoleApi) { consoleApi.startVigia(); win.webContents.once('did-finish-load', () => setTimeout(() => consoleApi.confirmStart(), 3000)); }
-  win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); });
+  win.webContents.once('did-finish-load', () => { startHelper(); setTimeout(createOverlay, 3000); setTimeout(startTextHelper, 5000); setTimeout(hideSplash, 900); }); // cobertura sai só com a tela inicial pintada
   globalShortcut.register('CommandOrControl+Alt+S', () => { goStark(); win && win.webContents.send('overlay', gameInfo()); });
 
   try {
@@ -4735,6 +4880,6 @@ app.whenReady().then(() => {
   } catch (e) {}
 });
 
-app.on('before-quit', () => { quitting = true; if (hidApi) hidApi.shutdownSync(); flushCfg(); try { writeJson(playFile(), playtime); } catch (e) {} setMode('windows'); });
-app.on('will-quit', () => { if (hidApi) hidApi.shutdownSync(); flushCfg(); setMode('windows'); globalShortcut.unregisterAll(); });
-app.on('window-all-closed', () => { quitting = true; setMode('windows'); app.quit(); });
+app.on('before-quit', () => { quitting = true; if (hidApi) hidApi.shutdownSync(); flushCfg(); try { writeJson(playFile(), playtime); } catch (e) {} if (!coverActive) setMode('windows'); }); // atualizando/reiniciando: modo continua starkos, desktop não aparece
+app.on('will-quit', () => { if (hidApi) hidApi.shutdownSync(); flushCfg(); if (!coverActive) setMode('windows'); globalShortcut.unregisterAll(); });
+app.on('window-all-closed', () => { quitting = true; if (!coverActive) setMode('windows'); app.quit(); });

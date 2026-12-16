@@ -1,7 +1,7 @@
 {
   "name": "starkos",
   "productName": "StarkOS",
-  "version": "1.40.8",
+  "version": "1.40.9",
   "description": "StarkOS - tela inicial estilo console",
   "author": "João",
   "main": "main.js",
@@ -38,7 +38,7 @@
       "oneClick": true,
       "perMachine": false,
       "runAfterFinish": true,
-      "createDesktopShortcut": true,
+      "createDesktopShortcut": false,
       "shortcutName": "StarkOS",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
