@@ -939,6 +939,9 @@ async function scan(showToast) {
   r.apps = [GALERIA, YOUTUBE, ...TVAPPS, ...r.apps.filter(a => a.id !== YOUTUBE.id && a.id !== GALERIA.id && !TVAPPS.some(t => t.id === a.id))];
   lib = r;
   const all = [...r.games, ...r.apps];
+  // utilitario interno de driver que entrou sozinho na home (ex.: cliente de configuracao do isolamento do controle) sai;
+  // se o Joao fixou manualmente (fixo), respeita
+  cfg.pinned = cfg.pinned.filter(p => p.fixo || !/configuration client|nefarius|vigem/i.test((p.name || '') + ' ' + (p.target || '')));
   cfg.pinned = cfg.pinned.map(p => { const f = all.find(a => a.id === p.id); return f ? Object.assign({}, f, { fixo: !!p.fixo }, p.id === YOUTUBE.id ? { icon: p.icon } : {}) : p; });
   if (!cfg.migrated) {
     const keep = cfg.pinned.filter(p => all.some(a => a.id === p.id && a.kind === 'game'));
@@ -1290,8 +1293,8 @@ async function wifiConnect(n) {
   setCache.net = null; renderSetPanel(true);
 }
 async function loadSetInfo() {
-  const [auto, ver, uacFree, autoLog, adm, gh, quiet] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady(), S.ghGet(), S.consoleQuiet ? S.consoleQuiet().catch(() => false) : false]);
-  setInfo = { auto, ver, uacFree, autoLog, adm, gh, quiet };
+  const [auto, ver, uacFree, autoLog, adm, gh, quiet, hid] = await Promise.all([S.getAutostart(), S.version(), S.uacGet(), S.autologonGet(), S.adminReady(), S.ghGet(), S.consoleQuiet ? S.consoleQuiet().catch(() => false) : false, S.hidStatus ? S.hidStatus().catch(() => null) : null]);
+  setInfo = { auto, ver, uacFree, autoLog, adm, gh, quiet, hid };
 }
 function setRows(cat) {
   const I = setInfo, yes = v => v ? 'Sim' : 'Não';
@@ -1342,6 +1345,7 @@ function setRows(cat) {
   if (cat === 'sistema') return [
     { t: 'Voltar ao Windows 10 normal', d: 'Área de trabalho e barra de tarefas de volta, sem apagar nada. O StarkOS continua instalado', v: '', fn: () => menuVoltarWindows() },
     ...(!I.auto ? [{ t: 'Voltar ao modo StarkOS', d: 'O StarkOS volta a ser a tela inicial ao ligar o PC', v: '', fn: after(() => S.consoleWindows('starkos')) }] : []),
+    { t: 'Mostrar o controle para tudo', d: !I.hid || !I.hid.available ? 'O isolamento do controle não está instalado neste PC: com o menu ou o teclado abertos, alguns jogos ainda enxergam o controle' : I.hid.emergency ? 'Emergência ligada: o controle está visível para todos os programas e o isolamento está pausado. Aperte de novo pra voltar o isolamento' : I.hid.ready ? 'Emergência: mostra o controle para todos os programas na hora e pausa o isolamento (com o menu/teclado abertos, o jogo volta a enxergar o controle)' : 'O isolamento do controle está instalado, mas ainda não ficou pronto; aperte pra mostrar o controle para tudo mesmo assim', v: I.hid && I.hid.emergency ? 'Mostrando' : I.hid && I.hid.ready ? 'Isolamento pronto' : '', fn: async () => { const r = S.hidEmergency ? await S.hidEmergency().catch(() => null) : null; toast(r && r.emergency ? 'Controle visível para tudo (isolamento pausado)' : r && r.ready ? 'Isolamento do controle religado' : 'Controle visível para tudo'); await loadSetInfo(); renderSetPanel(true); } },
     { t: 'Silenciar avisos do Windows', d: 'Some com os balõezinhos e dicas do Windows por cima do jogo e do StarkOS. Reversível: desligar aqui volta ao que era antes', v: yes(I.quiet), fn: after(async () => { const r = await S.consoleQuiet(!I.quiet); toast(r ? 'Avisos do Windows silenciados' : 'Avisos do Windows de volta'); }) },
     { t: 'Instalar e desinstalar sem perguntar', d: 'O StarkOS instala da Stark Store sem o aviso do Windows', v: yes(I.adm), fn: () => {
       if (I.adm) return after(() => S.adminRemove())();

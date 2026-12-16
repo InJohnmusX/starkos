@@ -1,0 +1,241 @@
+// Isolamento do controle (HidHide): com o menu do botão do meio ou o teclado
+// do StarkOS abertos por cima de um jogo, o controle some para os outros
+// programas (o jogo não mexe por trás) e continua visível só para o StarkOS
+// e para o ajudante dele (StarkOSAjudante.exe, executável próprio).
+//
+// Regras de segurança (não afrouxar):
+// - A lista de liberados recebe SÓ os caminhos exatos do StarkOS.exe e do
+//   StarkOSAjudante.exe. NUNCA liberar powershell.exe: qualquer script
+//   passaria a enxergar o controle escondido.
+// - Se o ajudante estiver rodando via powershell.exe (reserva, quando o
+//   executável próprio não existe), o isolamento NÃO liga: ligar esconderia
+//   o controle do próprio ajudante e o jogador ficaria sem controle no menu.
+// - O cloak (esconder) só fica ligado com menu/teclado abertos. Fechar,
+//   voltar, enviar, ir pro Windows, fechar o StarkOS ou atualizar desliga.
+//   Um vigia interno confere a cada poucos segundos e desliga se sobrar
+//   ligado fora do menu/teclado; na abertura o StarkOS também desliga um
+//   cloak que tenha sobrado de um fechamento brusco.
+// - Sem o HidHide instalado, nada muda: o comportamento é o de antes e o
+//   aviso do limite continua honesto (ver avisaLimiteControle no main.js).
+// - Só acrescenta nas listas do HidHide (nunca apaga o que o jogador ou
+//   outro programa colocou lá) e força o modo normal (sem inversão: na
+//   inversão, quem está na lista é quem NÃO vê o controle).
+const fs = require('fs');
+const path = require('path');
+const { execFile, execFileSync } = require('child_process');
+
+function cliCandidatos() {
+  const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], 'C:\\Program Files'].filter(Boolean);
+  const rel = [
+    'Nefarius Software Solutions\\HidHide\\HidHideCLI.exe',
+    'Nefarius Software Solutions e.U.\\HidHide\\HidHideCLI.exe',
+    'Nefarius Software Solutions\\HidHide\\x64\\HidHideCLI.exe',
+    'Nefarius Software Solutions e.U.\\HidHide\\x64\\HidHideCLI.exe'
+  ];
+  const out = [];
+  for (const base of pf) for (const r of rel) out.push(path.join(base, r));
+  return out;
+}
+function achaCli() {
+  if (process.platform !== 'win32') return null;
+  for (const c of cliCandidatos()) { try { if (fs.existsSync(c)) return c; } catch (e) {} }
+  return null;
+}
+const norm = s => String(s || '').trim().replace(/^"|"$/g, '').replace(/\//g, '\\').toLowerCase();
+// A lista do HidHide pode guardar o caminho na forma do Windows
+// (C:\...\StarkOS.exe) ou na forma do aparelho (\Device\HarddiskVolume3\...).
+// Confere pelo final do caminho, que é o mesmo nas duas formas.
+function listaTem(linhas, exe) {
+  const alvo = norm(exe);
+  const partes = alvo.split('\\').filter(Boolean);
+  const cauda = '\\' + partes.slice(-3).join('\\'); // ex.: \programs\starkos\starkos.exe
+  const cauda2 = '\\' + partes.slice(-2).join('\\');
+  return linhas.some(l => { const n = norm(l); return n === alvo || n.endsWith(cauda) || n.endsWith(cauda2); });
+}
+
+function init(opts) {
+  const log = (opts && opts.log) || (() => {});
+  const starkExe = opts.starkExe;          // caminho exato do StarkOS.exe
+  const helperExe = opts.helperExe;        // caminho exato do StarkOSAjudante.exe (pode não existir)
+  const helperKind = opts.helperKind;      // () => 'exe' | 'ps' | null (como o ajudante está rodando)
+  const menuOuTecladoAberto = opts.menuOuTecladoAberto; // () => bool
+  const avisaProblema = opts.avisaProblema || (() => {});
+
+  const cli = achaCli();
+  let ready = false;        // listas conferidas e ajudante próprio: pode esconder
+  let motivo = cli ? 'conferindo' : 'sem-hidhide';
+  let desired = false;      // menu/teclado pediram esconder
+  let actual = null;        // estado conhecido do cloak (null = ainda não sei)
+  let emergency = false;    // jogador pediu "Mostrar o controle para tudo"
+  let devices = 0;
+  let lastEnsure = 0;
+  let lastEnsureTry = 0;
+  let offTimer = null;
+  let chain = Promise.resolve();
+  let erroAvisado = false;
+
+  function run(args, timeout) {
+    return new Promise(resolve => {
+      if (!cli) return resolve({ ok: false, out: '', err: 'sem cli' });
+      execFile(cli, args, { windowsHide: true, timeout: timeout || 8000, maxBuffer: 4e6 }, (e, so, se) => {
+        resolve({ ok: !e, out: String(so || ''), err: String(se || (e && e.message) || '') });
+      });
+    });
+  }
+  // Uma chamada ao HidHide por vez: só um programa pode abrir o aparelho
+  // dele de cada vez, e chamadas atropeladas falhariam à toa.
+  function fila(fn) { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; }
+
+  async function ensureInner() {
+    lastEnsureTry = Date.now();
+    if (!cli) { ready = false; motivo = 'sem-hidhide'; return status(); }
+    // Controles de jogo presentes agora (o de verdade; virtual de outro
+    // programa, tipo ViGEm, fica fora: esconder ele quebraria quem usa).
+    const gaming = await run(['--dev-gaming']);
+    let esconder = [];
+    if (gaming.ok) {
+      try {
+        const lista = JSON.parse(gaming.out.slice(gaming.out.indexOf('[')));
+        for (const cont of lista || []) {
+          for (const d of (cont && cont.devices) || []) {
+            if (d.present === false) continue;
+            const nome = String((cont && cont.friendlyName) || '') + ' ' + String(d.description || '');
+            if (/vigem|virtual/i.test(nome)) continue;
+            if (d.deviceInstancePath) esconder.push(d.deviceInstancePath);
+            if (d.xusbDeviceInstancePath) esconder.push(d.xusbDeviceInstancePath);
+            // Xbox/XInput lê pelo aparelho "pai" (USB\...): sem esconder ele
+            // também, o jogo continua enxergando o controle. Em controle
+            // comum esse pai pode juntar outras funções, então só esconde o
+            // pai quando é Xbox/XInput mesmo.
+            const xbox = !!d.xusbDeviceInstancePath || /xbox|xusb/i.test(nome) || String(d.vendor || '').toLowerCase().includes('045e');
+            if (xbox && d.baseContainerDeviceInstancePath) esconder.push(d.baseContainerDeviceInstancePath);
+          }
+        }
+      } catch (e) { log('hidhide: não consegui ler a lista de controles: ' + e.message); }
+    }
+    esconder = [...new Set(esconder)];
+    devices = esconder.length;
+
+    // Acrescenta (sem apagar nada de ninguém): modo normal, só o StarkOS e
+    // o ajudante próprio liberados, controles de jogo escondidos.
+    const args = ['--inv-off'];
+    if (starkExe) args.push('--app-reg', starkExe);
+    if (helperExe) args.push('--app-reg', helperExe);
+    for (const d of esconder) args.push('--dev-hide', d);
+    const w = await run(args);
+    if (!w.ok) {
+      ready = false; motivo = 'erro';
+      log('hidhide: não consegui preparar o isolamento: ' + w.err.slice(0, 200));
+      return status();
+    }
+    // Confere o que ficou gravado antes de confiar.
+    const st = await run(['--inv-state', '--cloak-state', '--app-list', '--dev-list']);
+    if (!st.ok) { ready = false; motivo = 'erro'; log('hidhide: não consegui conferir o isolamento: ' + st.err.slice(0, 200)); return status(); }
+    const linhas = st.out.split(/\r?\n/);
+    if (/--cloak-on/.test(st.out)) actual = true; else if (/--cloak-off/.test(st.out)) actual = false;
+    const invOff = /--inv-off/.test(st.out);
+    const apps = linhas.filter(l => /--app-reg/.test(l)).map(l => l.replace(/^\s*--app-reg\s*/i, ''));
+    const devs = linhas.filter(l => /--dev-hide/.test(l)).map(l => l.replace(/^\s*--dev-hide\s*/i, ''));
+    const starkOk = !!starkExe && listaTem(apps, starkExe);
+    const helperOk = !!helperExe && listaTem(apps, helperExe);
+    const devsOk = esconder.every(d => devs.some(x => norm(x) === norm(d)));
+    lastEnsure = Date.now();
+    if (!invOff || !starkOk || !helperOk || !devsOk) {
+      ready = false; motivo = 'incompleto';
+      log('hidhide: isolamento incompleto (inversão desligada=' + invOff + ', StarkOS liberado=' + starkOk + ', ajudante liberado=' + helperOk + ', controles escondidos=' + devsOk + ')');
+      return status();
+    }
+    if (helperKind() !== 'exe') {
+      // Sem o executável próprio, quem lê o controle é o powershell.exe.
+      // Liberar ele seria inseguro e esconder sem liberar deixaria o
+      // jogador sem controle no menu: então não esconde.
+      ready = false; motivo = 'ajudante-sem-executavel';
+      log('hidhide: listas prontas, mas o ajudante não está no executável próprio; isolamento não liga');
+      return status();
+    }
+    ready = true; motivo = 'pronto'; erroAvisado = false;
+    log('hidhide: isolamento pronto (' + devices + ' caminho(s) de controle escondido(s); liberados só StarkOS e ajudante)');
+    return status();
+  }
+  function ensure() { return fila(ensureInner); }
+
+  async function applyInner() {
+    if (!cli) return status();
+    // Menu/teclado pediram: confere as listas se estão velhas ou se ainda
+    // não ficaram prontas (ex.: ajudante acabou de subir no executável).
+    if (desired && !emergency && helperKind() === 'exe' && (Date.now() - lastEnsure > 15000 || (!ready && Date.now() - lastEnsureTry > 5000))) await ensureInner();
+    const quer2 = desired && ready && !emergency && helperKind() === 'exe';
+    if (quer2 === actual) return status();
+    const r = await run([quer2 ? '--cloak-on' : '--cloak-off']);
+    if (r.ok) {
+      actual = quer2;
+      log('hidhide: controle ' + (quer2 ? 'escondido dos outros programas (menu/teclado abertos)' : 'visível para tudo de novo'));
+    } else {
+      log('hidhide: não consegui ' + (quer2 ? 'esconder' : 'mostrar') + ' o controle: ' + r.err.slice(0, 200));
+      if (quer2 && !erroAvisado) {
+        erroAvisado = true;
+        avisaProblema('O isolamento do controle não ligou', 'O menu e o teclado funcionam igual, mas neste jogo o controle pode mexer no personagem por trás. Aviso do StarkOS, não é punição do jogo.');
+      }
+      if (!quer2) actual = null; // tenta de novo no vigia: nunca deixar escondido fora do menu
+    }
+    return status();
+  }
+  function apply() { return fila(applyInner); }
+
+  // Menu/teclado abriram: esconde na hora. Fecharam: mostra depois de uma
+  // respirada curta, pra troca menu -> teclado não mostrar o controle no
+  // meio (o A que escolheu "Teclado" não pode cair no jogo) e pro botão de
+  // voltar já ter soltado quando o jogo voltar a enxergar o controle.
+  function cloakWant(on) {
+    if (!cli) return;
+    if (on) { desired = true; clearTimeout(offTimer); offTimer = null; apply(); }
+    else {
+      desired = false;
+      clearTimeout(offTimer);
+      offTimer = setTimeout(() => { offTimer = null; if (!desired) apply(); }, 300);
+    }
+  }
+  // Mostrar já, sem respirada: emergência, voltar ao Windows, fechar,
+  // atualizar. Cloak nunca fica ligado fora de menu/teclado.
+  function cloakOffNow(motivoOff) {
+    desired = false; clearTimeout(offTimer); offTimer = null;
+    if (!cli) return Promise.resolve(status());
+    if (motivoOff) log('hidhide: mostrando o controle (' + motivoOff + ')');
+    return apply();
+  }
+  // Fechando o StarkOS: espera o HidHide responder antes de sair.
+  function shutdownSync() {
+    desired = false; clearTimeout(offTimer); offTimer = null;
+    if (!cli || actual === false) return;
+    try { execFileSync(cli, ['--cloak-off'], { windowsHide: true, timeout: 3000 }); actual = false; }
+    catch (e) { log('hidhide: não consegui mostrar o controle ao fechar: ' + e.message); }
+  }
+  function emergencia() {
+    emergency = !emergency;
+    if (emergency) { log('hidhide: emergência — controle visível para tudo, isolamento pausado'); return cloakOffNow('emergência nos Ajustes'); }
+    log('hidhide: isolamento religado nos Ajustes');
+    return ensure().then(() => apply());
+  }
+  function status() {
+    return { available: !!cli, ready, motivo, cloakOn: actual === true, emergency, devices, helperKind: helperKind() };
+  }
+
+  if (cli) {
+    // Abertura: prepara as listas e mostra o controle (se um fechamento
+    // brusco deixou o cloak ligado, ele não continua escondido).
+    fila(async () => { await ensureInner(); desired = false; await applyInner(); });
+    // Vigia: cloak ligado fora de menu/teclado desliga; pedido de esconder
+    // que falhou tenta de novo; controle novo entra na lista escondida.
+    setInterval(() => {
+      if (actual === true && !desired && !menuOuTecladoAberto()) { log('hidhide: cloak sobrou ligado fora do menu/teclado; desligando'); apply(); }
+      else if (desired && ready && actual !== true && menuOuTecladoAberto()) apply();
+      else if (!desired && Date.now() - lastEnsure > 60000 && (ready || Date.now() - lastEnsureTry > 300000)) ensure(); // falhando, tenta de novo só depois de 5 min
+    }, 4000);
+  } else {
+    log('hidhide: não instalado neste PC; menu/teclado seguem como antes');
+  }
+
+  return { ensure, cloakWant, cloakOffNow, shutdownSync, emergencia, status, available: () => !!cli, ready: () => ready };
+}
+
+module.exports = { init, _test: { listaTem, cliCandidatos } };

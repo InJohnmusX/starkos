@@ -3,6 +3,7 @@
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
 const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), smain = R('saves-main.js'), pkg = R('package.json');
+const hid = R('hidhide-main.js'), compilaAjudante = R('tools/compilar-ajudante.js'), depoisEmpacotar = R('tools/depois-de-empacotar.js');
 const css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
@@ -149,8 +150,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.4 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.4"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.5 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.5"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -235,6 +236,45 @@ const regras = [
     () => /jogoPrefs/.test(f14) && /Perfil deste jogo/.test(f14) && /menuPerfilJogo/.test(f14)
       && /jogoPref\(item\.id\)\.cursor === true/.test(main) && /silenciarParaPid/.test(main)
       && !/HidHide|ViGEm/i.test(f14)],
+  ['utilitario interno de driver nao vira tile: cliente de configuracao filtrado na varredura e removido da home se entrou sozinho, fixado manualmente fica',
+    () => /hidhide\|nefarius\|vigem\|configuration client/.test(main)
+      && /nefarius software solutions\|hidhide\|vigem/.test(main)
+      && /p\.fixo \|\| !\/configuration client\|nefarius\|vigem\/i\.test/.test(app)],
+  ['downloads fantasmas da Store: ReadyToDownload nao e baixando, pecas internas e sem bytes nao aparecem, ocultar persiste',
+    () => /ReadyToDownload\|Pending\|Queued/.test(main) && /StorePurchaseApp\|WindowsStore/.test(main)
+      && /WinAppRuntime/.test(main) && /const semBytes = !\(x\.done > 0\) && !\(x\.total > 1024\)/.test(main)
+      && /downloads-ocultos\.json/.test(main) && /extHiddenSave\(\)/.test(main)],
+  ['1.40.5 isolamento: ajudante e executavel proprio compilado na publicacao, nunca powershell liberado',
+    () => /StarkOSAjudante\.exe/.test(main) && /helperKind = helperExeExiste\(\) \? 'exe' : 'ps'/.test(main)
+      && /spawn\(helperExePath\(\)/.test(main) && /adminRun\(helperExePath\(\)/.test(main)
+      && /afterPack/.test(pkg) && /depois-de-empacotar\.js/.test(pkg) && /hidhide-main\.js/.test(pkg)
+      && /compilar-ajudante\.js/.test(depoisEmpacotar) && /resources', 'StarkOSAjudante\.exe'/.test(depoisEmpacotar) && /StarkAjudanteMain/.test(compilaAjudante)
+      && /--versao/.test(compilaAjudante) && !/app-reg[^\n]*powershell/i.test(hid + main)
+      && /NUNCA liberar powershell\.exe/.test(hid)],
+  ['1.40.5 isolamento: so StarkOS e ajudante liberados, controles escondidos, sem inversao e sem apagar lista de ninguem',
+    () => /--inv-off/.test(hid) && /--app-reg', starkExe/.test(hid) && /--app-reg', helperExe/.test(hid)
+      && /--dev-hide', d/.test(hid) && /--dev-gaming/.test(hid) && /xusbDeviceInstancePath/.test(hid)
+      && /baseContainerDeviceInstancePath/.test(hid) && !/--app-unreg|--dev-unhide|--app-clean/.test(hid)
+      && /vigem\|virtual/.test(hid)],
+  ['1.40.5 isolamento: sem executavel proprio nao esconde (jogador nunca fica sem controle no menu)',
+    () => /ajudante-sem-executavel/.test(hid) && /helperKind\(\) !== 'exe'/.test(hid)
+      && /desired && ready && !emergency && helperKind\(\) === 'exe'/.test(hid)],
+  ['1.40.5 isolamento: menu/teclado sobre jogo escondem; fechar, voltar e enviar mostram de novo',
+    () => /function showOverlay[\s\S]*?cloakWant\(true\)/.test(main) && /function hideOverlay[\s\S]*?cloakWant\(false\)/.test(main)
+      && /\(g\.game \|\| fromField\) && hidApi\) hidApi\.cloakWant\(true\)/.test(main)
+      && /function hideKbd[\s\S]*?cloakWant\(false\)/.test(main) && /--cloak-on/.test(hid) && /--cloak-off/.test(hid)],
+  ['1.40.5 isolamento: cloak nunca fica ligado fora de menu/teclado (vigia, abertura, tela inicial, Windows, fechar, atualizar)',
+    () => /cloak sobrou ligado fora do menu\/teclado/.test(hid) && /menuOuTecladoAberto/.test(hid)
+      && /cloakOffNow\('tela inicial'\)/.test(main) && /cloakOffNow\('voltar ao Windows'\)/.test(main)
+      && /cloakOffNow\('atualizar o StarkOS'\)/.test(main) && /shutdownSync\(\)/.test(main)
+      && /before-quit[\s\S]*?shutdownSync/.test(main) && /execFileSync\(cli, \['--cloak-off'\]/.test(hid)],
+  ['1.40.5 isolamento: emergencia nos Ajustes mostra o controle para tudo e da pra religar',
+    () => /Mostrar o controle para tudo/.test(app) && /hidEmergency/.test(app) && /hidStatus/.test(pre)
+      && /hidhide:emergency/.test(main) && /function emergencia\(\)/.test(hid) && /emergency = !emergency/.test(hid)],
+  ['1.40.5 isolamento: sem o programa instalado, comportamento de antes e aviso honesto; pronto nao avisa',
+    () => /sem-hidhide/.test(hid) && /hidApi && hidApi\.ready\(\)\) return/.test(main)
+      && /isolamento do controle está instalado, mas não conseguiu ligar/.test(main)
+      && /não é punição do jogo/.test(main) && !/sendCmd\('freeze\|on'\)/.test(main)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

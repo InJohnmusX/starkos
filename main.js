@@ -18,6 +18,13 @@ process.on('unhandledRejection', err => { log('ERRO (promessa): ' + (err && err.
 
 let autoUpdater = null;
 let consoleApi = null; // integração console 1.40.1 (vigia/saúde), ligado no fim do arquivo
+let hidApi = null; // isolamento do controle (HidHide), ligado no fim do arquivo
+let helperKind = null; // 'exe' = ajudante no executável próprio; 'ps' = reserva via powershell.exe
+// Ajudante como executável próprio (compilado na publicação de tools/compilar-ajudante.js):
+// é ele quem lê o controle, então é o caminho dele que o isolamento libera —
+// nunca o powershell.exe genérico (qualquer script enxergaria o controle).
+const helperExePath = () => app.isPackaged ? path.join(process.resourcesPath, 'StarkOSAjudante.exe') : path.join(__dirname, 'build-helper', 'StarkOSAjudante.exe');
+const helperExeExiste = () => { try { return fs.existsSync(helperExePath()); } catch (e) { return false; } };
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
 
 let win, tray;
@@ -165,7 +172,7 @@ public static class StarkHelper {
         string c = Cls(h), t = Title(h), pn = PName(p);
         if (t.Length == 0 || c == "Progman" || c == "WorkerW" || c.StartsWith("Shell_") || c == "Windows.UI.Core.CoreWindow" || c == "TopLevelWindowForOverflowXamlIsland") return true;
         if (pn == "explorer" && c != "CabinetWClass") return true;
-        if (pn == "powershell" || pn == "textinputhost" || pn == "searchui" || pn == "searchapp" || pn == "startmenuexperiencehost") return true;
+        if (pn == "powershell" || pn == "starkosajudante" || pn == "textinputhost" || pn == "searchui" || pn == "searchapp" || pn == "startmenuexperiencehost") return true;
         PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); n++;
       } catch {}
       return true;
@@ -181,7 +188,7 @@ public static class StarkHelper {
         uint p; GetWindowThreadProcessId(h, out p); if (p == keepPid || p == (uint)Process.GetCurrentProcess().Id) return true;
         string c = Cls(h), t = Title(h), pn = PName(p).ToLower();
         if (t.Length == 0 || c == "Progman" || c == "WorkerW" || c.StartsWith("Shell_") || c == "Windows.UI.Core.CoreWindow" || c == "TopLevelWindowForOverflowXamlIsland") return true;
-        if (pn == "explorer" || pn == "starkos" || pn == "powershell" || pn == "textinputhost" || pn == "searchui" || pn == "searchapp" || pn == "startmenuexperiencehost" || pn == "shellexperiencehost" || pn == "lockapp" || pn == "dwm" || pn == "csrss" || pn == "winlogon" || pn == "consent") return true;
+        if (pn == "explorer" || pn == "starkos" || pn == "powershell" || pn == "starkosajudante" || pn == "textinputhost" || pn == "searchui" || pn == "searchapp" || pn == "startmenuexperiencehost" || pn == "shellexperiencehost" || pn == "lockapp" || pn == "dwm" || pn == "csrss" || pn == "winlogon" || pn == "consent") return true;
         if (keepSteam && pn.StartsWith("steam")) return true;
         kill.Add(p);
       } catch {}
@@ -205,7 +212,7 @@ public static class StarkHelper {
         string pn = PName(p).ToLower(); bool known = false; foreach (var x in POPUP_PROCS) if (pn == x) { known = true; break; }
         // fora da lista: qualquer janelinha "sempre na frente" por cima do StarkOS também sai, menos as do Windows e as que pedem resposta
         if (!known) {
-          if (pn == "" || pn == "starkos" || pn == "explorer" || pn == "shellexperiencehost" || pn == "startmenuexperiencehost" || pn == "searchapp" || pn == "searchui" || pn == "textinputhost" || pn == "lockapp" || pn == "consent" || pn == "osk" || pn == "dwm" || pn == "csrss" || pn == "powershell" || pn.StartsWith("steam") || pn == "msedge") return true;
+          if (pn == "" || pn == "starkos" || pn == "explorer" || pn == "shellexperiencehost" || pn == "startmenuexperiencehost" || pn == "searchapp" || pn == "searchui" || pn == "textinputhost" || pn == "lockapp" || pn == "consent" || pn == "osk" || pn == "dwm" || pn == "csrss" || pn == "powershell" || pn == "starkosajudante" || pn.StartsWith("steam") || pn == "msedge") return true;
           string c0 = Cls(h); if (c0 == "#32770") return true; // caixa de pergunta (OK / Sim / Não)
           if (FindWindowEx(h, IntPtr.Zero, "Button", null) != IntPtr.Zero) return true;
         }
@@ -1037,7 +1044,7 @@ const kindById = {};
 // nem Explorer. Se nao der pra identificar o processo com seguranca, nao fecha e anota no registro.
 const QR_MAX = 2;
 let openGames = [];
-const QR_PROTECTED = /^(steam|steamwebhelper|explorer|starkos|electron|powershell|pwsh|conhost|consent|dwm|epicgameslauncher|battle\.net|eadesktop|eaapp|ubisoftconnect|uplay|riotclientservices|galaxyclient|origin|minecraftlauncher)$/i;
+const QR_PROTECTED = /^(steam|steamwebhelper|explorer|starkos|electron|powershell|pwsh|starkosajudante|conhost|consent|dwm|epicgameslauncher|battle\.net|eadesktop|eaapp|ubisoftconnect|uplay|riotclientservices|galaxyclient|origin|minecraftlauncher)$/i;
 const qrPublic = () => openGames.map(g => ({ id: g.id, name: g.name, pid: g.pid || null, hwnd: g.hwnd || null, openedAt: g.openedAt, pending: !g.pid }));
 function qrSend() { if (win && !win.isDestroyed()) win.webContents.send('games:open', qrPublic()); }
 const qrFind = id => openGames.find(g => g.id === id) || null;
@@ -1222,6 +1229,8 @@ function startHelper() {
   try {
     const ps1 = path.join(ud(), 'ajudante.ps1');
     fs.writeFileSync(ps1, '\ufeff' + HELPER_PS, 'utf8');
+    helperKind = helperExeExiste() ? 'exe' : 'ps';
+    if (helperKind === 'ps') log('ajudante: executável próprio não encontrado, usando a reserva (sem isolamento do controle)');
     const hwnd = win.getNativeWindowHandle().readBigInt64LE(0).toString();
     const token = 't' + Date.now();
     fs.writeFileSync(path.join(ud(), 'dono.txt'), token);
@@ -1237,7 +1246,9 @@ function startHelper() {
 }
 function startHelperNormal(ps1, hwnd, token) {
   try {
-    helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud(), 'none', token],
+    helper = helperKind === 'exe'
+      ? spawn(helperExePath(), [String(process.pid), hwnd, ud(), 'none', token], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1, String(process.pid), hwnd, ud(), 'none', token],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '';
     helper.stdout.on('data', d => {
@@ -1385,8 +1396,12 @@ async function startHelperAdmin(ps1, hwnd, token) {
   try { fs.writeFileSync(outF, ''); } catch (e) {}
   const q = x => "'" + String(x).replace(/'/g, "''") + "'";
   const dq = x => q('"' + x + '"');
-  const cmd = `Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',${dq(ps1)},'${process.pid}','${hwnd}',${dq(ud())},${dq(outF)},'${token}')`;
-  const id = await adminRun(PS_EXE(), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + Buffer.from(cmd, 'utf16le').toString('base64'));
+  const id = helperKind === 'exe'
+    ? await adminRun(helperExePath(), `${process.pid} ${hwnd} "${ud()}" "${outF}" ${token}`)
+    : await (async () => {
+        const cmd = `Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',${dq(ps1)},'${process.pid}','${hwnd}',${dq(ud())},${dq(outF)},'${token}')`;
+        return adminRun(PS_EXE(), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + Buffer.from(cmd, 'utf16le').toString('base64'));
+      })();
   if (!id) return false;
   let pos = 0, buf = '', ready = false;
   clearInterval(helperTail);
@@ -1432,9 +1447,9 @@ function onHelper(line) {
   }
   if (line === 'GAMERESTORE') { gameMinimized = false; log('jogo restaurado da minimização'); return; }
   if (line.startsWith('PID|')) { helperPid = +line.slice(4) || 0; return; }
-  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} if (consoleApi) consoleApi.markIntentional('reiniciar-starkos'); quitting = true; app.relaunch(); app.exit(0); return; }
+  if (line === 'EMERG') { log('botão de emergência: reiniciando o StarkOS'); if (hidApi) hidApi.shutdownSync(); try { if (appWin && !appWin.isDestroyed()) appWin.destroy(); } catch (e) {} if (consoleApi) consoleApi.markIntentional('reiniciar-starkos'); quitting = true; app.relaunch(); app.exit(0); return; }
   if (line === 'TRAVOU') { log('ajudante ficou parado (algum programa travado): reiniciando'); problem('Um programa travou e o StarkOS reiniciou o ajudante do controle'); restartHelper(); return; }
-  if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
+  if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); if (hidApi) hidApi.ensure(); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
   else if (line === 'COMBO') { if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
   else if (line === 'GUIDE') {
@@ -1758,6 +1773,7 @@ function showKbd(opts) {
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
   const g = gameInfo();
+  if ((g.game || fromField) && hidApi) hidApi.cloakWant(true); // teclado sobre jogo/app: o controle some para o jogo
   if (g.game && !g.web) avisaLimiteControle();
   kbdCollect = !!(gameMinimized && g.game && !g.web);
   kbdFromGame = !!(opts && opts.fromGame);
@@ -1784,6 +1800,7 @@ function showKbd(opts) {
 }
 function hideKbd(enter) {
   kbdClosedAt = Date.now();
+  if (hidApi && !(overlay && overlay.isVisible())) hidApi.cloakWant(false); // fechou/enviou: controle visível de novo
   const collect = kbdCollect, texto = kbdBuffer, fromGame = kbdFromGame;
   if (enter) {
     kbdSentAt = Date.now(); // o foco voltando pro campo não pode reabrir o teclado sozinho
@@ -1952,13 +1969,16 @@ let limiteControleAvisadoPara = null;
 // Entao: menu/teclado funcionam igual, e o StarkOS avisa uma vez por jogo,
 // com calma, que o personagem pode mexer por tras.
 function avisaLimiteControle() {
+  if (hidApi && hidApi.ready()) return; // isolamento ligado: o jogo não enxerga o controle com menu/teclado abertos
   if (!helperGame || gameMinimized) return;
   const alvo = String(helperGame.title || '') + ' ' + String(helperGame.name || '') + ' ' + String(helperGame.id || '');
   if (!/roblox|marvel|rivals|valorant|fortnite|apex|bloodstrike|pubg|cs2|dota|league|rainbowsix|destiny|elden|deltaforce|thefinals|overwatch|genshin/i.test(alvo)) return;
   if (limiteControleAvisadoPara === helperGame.pid) return;
   limiteControleAvisadoPara = helperGame.pid;
   log('limite do controle sem driver: ' + alvo.trim() + ' le o controle mesmo com menu/teclado abertos');
-  notice('Menu e teclado neste jogo', 'Neste jogo o controle pode mexer no personagem enquanto o menu ou o teclado do StarkOS está aberto. É um limite do Windows sem um programa extra (driver) — me peça se quiser que eu instale a solução completa. Aviso do StarkOS, não é punição do jogo.');
+  notice('Menu e teclado neste jogo', hidApi && hidApi.available()
+    ? 'O isolamento do controle está instalado, mas não conseguiu ligar agora, então neste jogo o controle pode mexer no personagem enquanto o menu ou o teclado do StarkOS está aberto. Aviso do StarkOS, não é punição do jogo.'
+    : 'Neste jogo o controle pode mexer no personagem enquanto o menu ou o teclado do StarkOS está aberto. É um limite do Windows sem um programa extra (driver) — me peça se quiser que eu instale a solução completa. Aviso do StarkOS, não é punição do jogo.');
 }
 // modo desempenho máximo: energia no máximo e fecha o que pesa em segundo plano
 let perfMode = false, oldScheme = null;
@@ -2020,6 +2040,7 @@ function setHud(on) {
 }
 let ovHideTk = 0;
 async function showOverlay() {
+  if (hidApi) hidApi.cloakWant(true); // menu aberto: o jogo não enxerga o controle por trás
   if (!overlay) createOverlay();
   ovHideTk++; overlay.setOpacity(1);
   overlayFromGame = !(win && win.isFocused());
@@ -2036,6 +2057,7 @@ async function showOverlay() {
   // (pausa do jogo por baixo do menu desligada: estava travando o PC em alguns jogos)
 }
 function hideOverlay() {
+  if (hidApi && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())) hidApi.cloakWant(false); // voltou: controle visível de novo
   sendCmd('freeze|off'); sendCmd('overlay|off');
   // o jogo volta a rodar antes de o menu sumir (senão o Windows ficaria esperando o jogo pausado)
   if (overlay) { const tk = ++ovHideTk; overlay.setOpacity(0); setTimeout(() => { if (overlay && tk === ovHideTk) { overlay.hide(); overlay.setOpacity(1); updateCursorWin(); } }, 180); }
@@ -2132,6 +2154,7 @@ function bringToFront() {
   win.show(); win.setFullScreen(true); win.focus(); try { win.webContents.focus(); } catch (e) {}
 }
 function goStark() {
+  if (hidApi && !(overlay && overlay.isVisible()) && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())) hidApi.cloakOffNow('tela inicial');
   if (consoleApi) consoleApi.clearIntentional();
   windowsMode = false; setMode('starkos'); sendCmd('home'); sendCmd('hidetaskbar'); bringToFront();
   audioHome();
@@ -2176,7 +2199,7 @@ function createWin() {
 
 // ===================== Procurar jogos e apps =====================
 const SKIP_DIR = /(administrative tools|ferramentas administrativas|accessibility|acessibilidade|windows system|sistema do windows|windows powershell|system tools|ferramentas do sistema|maintenance|manuten|^startup$|^inicializar$|windows kits|ease of access|facilidade de acesso)/i;
-const SKIP_NAME = /(uninstall|desinstal|readme|leia-me|help|ajuda|manual|licen|website|support|suporte|release notes|documenta|prompt|painel de controle|control panel|^executar$|^run$|gerenciador de tarefas|task manager|registro|regedit|event viewer|visualizador de eventos|servi[cç]os|services|limpeza|cleanup|recovery|recupera|odbc|iscsi|desempenho|performance|gerenciamento|management|desfragment|defrag|diagn[oó]stic|configura[cç][aã]o do sistema|system configuration|informa[cç][oõ]es do sistema|system information|monitor de recursos|resource monitor|fax|xps|math input|mapa de caracteres|character map|gravador de passos|steps recorder|remote desktop|[aá]rea de trabalho remota|assist[eê]ncia r[aá]pida|quick assist|nvidia|amd software|radeon|realtek|driver|updater|atualiza|setup|instalador|installer|uninst|repair|reparar|crash|report|onedrive|windows media|windows fax|powershell|ise$|^starkos$)/i;
+const SKIP_NAME = /(uninstall|desinstal|readme|leia-me|help|ajuda|manual|licen|website|support|suporte|release notes|documenta|prompt|painel de controle|control panel|^executar$|^run$|gerenciador de tarefas|task manager|registro|regedit|event viewer|visualizador de eventos|servi[cç]os|services|limpeza|cleanup|recovery|recupera|odbc|iscsi|desempenho|performance|gerenciamento|management|desfragment|defrag|diagn[oó]stic|configura[cç][aã]o do sistema|system configuration|informa[cç][oõ]es do sistema|system information|monitor de recursos|resource monitor|fax|xps|math input|mapa de caracteres|character map|gravador de passos|steps recorder|remote desktop|[aá]rea de trabalho remota|assist[eê]ncia r[aá]pida|quick assist|nvidia|amd software|radeon|realtek|driver|updater|atualiza|setup|instalador|installer|uninst|repair|reparar|crash|report|onedrive|windows media|windows fax|powershell|ise$|^starkos$|hidhide|nefarius|vigem|configuration client)/i;
 const GAME_NAME = /(fortnite|roblox player|minecraft|gta|grand theft|counter-strike|valorant|league of legends|free fire|rocket league|fall guys|genshin|call of duty|fifa|ea sports fc|efootball|forza|need for speed|the sims|terraria|among us|brawlhalla|apex legends|overwatch|rainbow six|pubg|dota|warzone|cyberpunk|red dead|hollow knight|stardew|asphalt|bully|resident evil|mortal kombat|tekken|euro truck|farming simulator|hogwarts|elden ring|god of war|spider-man|the last of us|batman|assassin|far cry|sonic|dead by daylight|palworld|geometry dash)/i;
 const GAME_PATH = /(\\steamapps\\common\\|\\epic games\\(?!launcher)|\\riot games\\|\\xboxgames\\|\\ubisoft game launcher\\games\\|\\ea games\\|\\gog games\\|\\games\\)/i;
 const SYS_PATH = /\\windows\\(system32|syswow64)\\/i;
@@ -2407,6 +2430,7 @@ async function scanAll() {
     if (target && seenTarget.has(target.toLowerCase())) continue;
     if (target) seenTarget.add(target.toLowerCase());
     if (!isGame && SYS_PATH.test(target) && !SYS_OK.test(s.name)) continue;
+    if (/\\(nefarius software solutions|hidhide|vigem)\\/i.test(target)) continue; // ferramenta interna de driver (ex.: HidHide Configuration Client): nao e app pra tela inicial
     seen.add(key);
     const item = { id: 'lnk:' + key, name: s.name, kind: isGame ? 'game' : 'app', launch: { type: 'path', value: s.file }, iconPath: s.file, target };
     if (key === 'steam') item.launch = { type: 'uri', value: 'steam://open/bigpicture' }; // Steam no modo do controle
@@ -2810,9 +2834,9 @@ ipcMain.handle('launch', async (e, item) => {
 
 ipcMain.handle('power', (e, what) => {
   if (consoleApi) consoleApi.markIntentional(what); // vigia não reabre em saída intencional
-  if (what === 'desligar' || what === 'reiniciar') { sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
-  else if (what === 'windows') { windowsMode = true; setMode('windows'); startWindows(); updateCursorWin(); win.minimize(); }
-  else if (what === 'sair') { setMode('windows'); startWindows().then(() => setTimeout(() => app.quit(), 1500)); }
+  if (what === 'desligar' || what === 'reiniciar') { if (hidApi) hidApi.cloakOffNow(what); sendCmd('poweroff'); setTimeout(() => exec(what === 'desligar' ? 'shutdown /s /t 0' : 'shutdown /r /t 0'), 400); }
+  else if (what === 'windows') { if (hidApi) hidApi.cloakOffNow('voltar ao Windows'); windowsMode = true; setMode('windows'); startWindows(); updateCursorWin(); win.minimize(); }
+  else if (what === 'sair') { if (hidApi) hidApi.cloakOffNow('fechar o StarkOS'); setMode('windows'); startWindows().then(() => setTimeout(() => app.quit(), 1500)); }
 });
 // Voltar ao Windows 10 normal: 'uma-vez' só sai agora; 'sempre' também desliga
 // o StarkOS como tela inicial ao ligar. O caminho de volta é 'starkos'.
@@ -2820,11 +2844,14 @@ ipcMain.handle('console:windows', async (e, como) => {
   if (consoleApi) consoleApi.markIntentional('windows');
   if (como === 'starkos') { const c = cfgRead() || {}; c.autostart = true; cfgWrite(c); applyAuto(); goStark(); return 'starkos'; }
   if (como === 'sempre') { const c = cfgRead() || {}; c.autostart = false; cfgWrite(c); applyAuto(); }
+  if (hidApi) hidApi.cloakOffNow('voltar ao Windows');
   windowsMode = true; setMode('windows'); await startWindows(); updateCursorWin(); if (win) win.minimize();
   log('voltou ao Windows 10 normal (' + (como === 'sempre' ? 'também ao ligar o PC' : 'só desta vez') + ')');
   return 'windows';
 });
 ipcMain.handle('show', () => goStark());
+ipcMain.handle('hidhide:status', () => hidApi ? hidApi.status() : { available: false, ready: false, motivo: 'sem-hidhide', cloakOn: false, emergency: false, devices: 0, helperKind });
+ipcMain.handle('hidhide:emergency', async () => hidApi ? hidApi.emergencia() : null);
 
 ipcMain.handle('game:info', () => gameInfo());
 // Quick Resume pra tela: lista dos jogos abertos (mesmo nome do evento 'games:open', que avisa quando muda)
@@ -4052,7 +4079,11 @@ ipcMain.handle('dl:cancel', (e, id) => {
 });
 // ===================== Downloads de fora do StarkOS (navegador e Microsoft Store / app Xbox) =====================
 const extHidden = new Set();
+let extHiddenLoaded = false;
+function extHiddenLoad() { if (extHiddenLoaded) return; extHiddenLoaded = true; for (const id of readJson(path.join(ud(), 'downloads-ocultos.json'), [])) extHidden.add(id); }
+function extHiddenSave() { writeJson(path.join(ud(), 'downloads-ocultos.json'), [...extHidden].slice(-200)); }
 function extSet(id, o) {
+  extHiddenLoad();
   if (extHidden.has(id)) return;
   const d = downloads.get(id) || { id, started: Date.now(), done: 0, speed: 0 };
   const now = Date.now();
@@ -4126,10 +4157,19 @@ function startStoreDl() {
           if (!x || !x.id) continue;
           // se foi o próprio StarkOS que mandou instalar, já aparece lá (não repete)
           if ([...downloads.values()].some(d => d.kind === 'app' && (d.storeId === x.id || d.pkg === x.id) && d.state !== 'concluido')) continue;
+          const famFull = String(x.fam || '');
+          // peças internas do Windows/Store se atualizando sozinhas não são download do João
+          if (/^(Microsoft\.(StorePurchaseApp|WindowsStore|DesktopAppInstaller|Services\.Store\.Engagement|VCLibs|NET\.|UI\.Xaml|WindowsAppRuntime)|MicrosoftCorporationII\.WinAppRuntime)/i.test(famFull)) continue;
+          const stRaw = String(x.state || '');
+          // ReadyToDownload = só na fila da Store (contém "Download", mas nada está baixando)
+          const st = /Completed/i.test(stRaw) ? 'concluido' : /Paused/i.test(stRaw) ? 'pausado' : /Error|Canceled/i.test(stRaw) ? 'erro' : /Install|Restoring/i.test(stRaw) ? 'instalando' : /ReadyToDownload|Pending|Queued/i.test(stRaw) ? 'na fila' : /Download/i.test(stRaw) ? 'baixando' : 'na fila';
+          // fantasma: sem nenhum byte real (a Store usa total=1 como placeholder) não vira download ativo;
+          // quando o download de verdade começar (tamanho/progresso real), ele aparece
+          const semBytes = !(x.done > 0) && !(x.total > 1024) && !(x.pct > 0);
+          if (semBytes && (st === 'na fila' || st === 'baixando')) { const p0 = downloads.get('ms:' + x.id); if (p0 && p0.state !== 'concluido') downloads.delete('ms:' + x.id); continue; }
           const id = 'ms:' + x.id; now.add(id);
           const known = STORE_APPS.find(a => a[1] === x.id);
-          const fam = String(x.fam || '').split('_')[0].split('.').pop().replace(/UWP$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
-          const st = /Completed/i.test(x.state) ? 'concluido' : /Paused/i.test(x.state) ? 'pausado' : /Error|Canceled/i.test(x.state) ? 'erro' : /Install|Restoring/i.test(x.state) ? 'instalando' : /Download/i.test(x.state) ? 'baixando' : 'na fila';
+          const fam = famFull.split('_')[0].split('.').pop().replace(/UWP$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2');
           const prev = downloads.get(id);
           if (st === 'concluido' && prev && prev.state !== 'concluido') { storeCache = null; libChanged(); }
           if (st === 'concluido' && prev && prev.state !== 'concluido') notice('Download concluído', (prev.name || fam) + ' já está na tela inicial');
@@ -4174,7 +4214,7 @@ async function makeReport(reason, folder) {
       'Últimos problemas percebidos: ' + (readJson(path.join(ud(), 'problemas.json'), []).slice(-10).map(x => x.when + ' ' + x.what).join(' | ') || 'nenhum'),
       'Windows: ' + os.release() + ' · ' + os.arch() + ' · memória ' + Math.round(os.totalmem() / 1073741824) + ' GB · processador ' + ((os.cpus()[0] || {}).model || '?'),
       'Tela: ' + (() => { try { const d = require('electron').screen.getPrimaryDisplay(); return d.size.width + 'x' + d.size.height + ' zoom ' + d.scaleFactor; } catch (e) { return '?'; } })(),
-      'Permissão de administrador: ' + ((await adminReady()) ? 'sim' : 'não') + ' · ajudante: ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado'),
+      'Permissão de administrador: ' + ((await adminReady()) ? 'sim' : 'não') + ' · ajudante: ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado') + ' (' + (helperKind || '?') + ') · isolamento do controle: ' + (hidApi ? JSON.stringify(hidApi.status()) : 'desligado'),
       'Jogo aberto: ' + (g.game ? (g.title || g.id) : 'nenhum'),
       'Downloads: ' + [...downloads.values()].map(d => d.name + ' (' + d.kind + ', ' + d.state + ', ' + (d.percent || 0) + '%)').join('; '),
       '', '----- registro -----', reg
@@ -4250,8 +4290,8 @@ ipcMain.handle('report:openDl', async () => {
   if (!(await explorerRunning())) { spawn(exe, [], { detached: true, stdio: 'ignore' }).unref(); for (let i = 0; i < 20 && !(await explorerRunning()); i++) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 2000)); }
   sendCmd('launch|app'); spawn(exe, [app.getPath('downloads')], { detached: true, stdio: 'ignore' }).unref();
 });
-ipcMain.handle('dl:hide', (e, id) => { extHidden.add(id); downloads.delete(id); dlSend(); });
-ipcMain.handle('dl:clear', () => { for (const [k, d] of downloads) if (d.state === 'concluido') downloads.delete(k); dlSave(); dlSend(); });
+ipcMain.handle('dl:hide', (e, id) => { extHiddenLoad(); extHidden.add(id); extHiddenSave(); downloads.delete(id); dlSend(); });
+ipcMain.handle('dl:clear', () => { extHiddenLoad(); for (const [k, d] of downloads) if (d.state === 'concluido' || ((d.kind === 'ms' || d.kind === 'web') && !d.done && !(d.total > 1024))) { if (d.kind === 'ms' || d.kind === 'web') extHidden.add(k); downloads.delete(k); } extHiddenSave(); dlSave(); dlSend(); });
 ipcMain.handle('dl:list', () => [...downloads.values()].map(pub));
 function dlRestore() {
   for (const d of readJson(path.join(ud(), 'downloads.json'), [])) {
@@ -4349,6 +4389,7 @@ function hideSplash() {
   try { const pid = +fs.readFileSync(path.join(ud(), 'atualizando.pid'), 'utf8'); fs.unlinkSync(path.join(ud(), 'atualizando.pid')); if (pid) exec('taskkill /PID ' + pid + ' /T /F', { windowsHide: true }); } catch (e) {}
 }
 ipcMain.handle('update:install', () => {
+  if (hidApi) hidApi.cloakOffNow('atualizar o StarkOS');
   flushCfg();
   if (consoleApi) consoleApi.beforeUpdate(app.getVersion(), updVer);
   quitting = true; sendCmd('poweroff'); // a barra do Windows não aparece durante a atualização
@@ -4389,7 +4430,7 @@ async function diagInfo() {
     openGames: qrPublic(),
     update: { version: updVer, ready: updReady, notes: updVer ? updNotesText() : null },
     scanCachedAt: c ? c.at : null,
-    sistema: 'Windows ' + os.release() + ' · ' + os.arch() + ' · ajudante ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado'),
+    sistema: 'Windows ' + os.release() + ' · ' + os.arch() + ' · ajudante ' + (helperPid ? 'administrador' : helper ? 'normal' : 'parado') + ' · isolamento do controle ' + (hidApi && hidApi.ready() ? 'pronto' : hidApi && hidApi.available() ? 'instalado, não pronto' : 'não instalado'),
     lastError: erro ? erro.text : null,
     lastErrorWhen: erro ? erro.when : null,
     problemas: readJson(path.join(ud(), 'problemas.json'), []).slice(-5),
@@ -4429,6 +4470,16 @@ ipcMain.handle('update:notes', async (e, version) => {
 
 try { require('./features-main')({ ipcMain, app, dialog, shell, BrowserWindow, log, notice, getWin: () => win, sendCmd }); } catch (e) { log('novidades 1.40: ' + e.message); }
 try { consoleApi = require('./console-main')({ ipcMain, app, log, notice }); } catch (e) { log('integração console 1.40.1: ' + e.message); }
+try {
+  hidApi = require('./hidhide-main').init({
+    log,
+    starkExe: process.execPath,
+    helperExe: helperExePath(),
+    helperKind: () => helperKind,
+    menuOuTecladoAberto: () => !!((overlay && overlay.isVisible()) || (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())),
+    avisaProblema: (t, x) => problem(t, x)
+  });
+} catch (e) { log('isolamento do controle não iniciou: ' + e.message); }
 let savesApi = null;
 try { savesApi = require('./saves-main')({ ipcMain, app, shell, log, cfgRead }); savesApi.start(); } catch (e) { log('backup de saves 1.40.3: ' + e.message); }
 
@@ -4473,6 +4524,6 @@ app.whenReady().then(() => {
   } catch (e) {}
 });
 
-app.on('before-quit', () => { quitting = true; flushCfg(); try { writeJson(playFile(), playtime); } catch (e) {} setMode('windows'); });
-app.on('will-quit', () => { flushCfg(); setMode('windows'); globalShortcut.unregisterAll(); });
+app.on('before-quit', () => { quitting = true; if (hidApi) hidApi.shutdownSync(); flushCfg(); try { writeJson(playFile(), playtime); } catch (e) {} setMode('windows'); });
+app.on('will-quit', () => { if (hidApi) hidApi.shutdownSync(); flushCfg(); setMode('windows'); globalShortcut.unregisterAll(); });
 app.on('window-all-closed', () => { quitting = true; setMode('windows'); app.quit(); });

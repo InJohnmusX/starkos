@@ -105,6 +105,8 @@ contextBridge.exposeInMainWorld('stark', {
   diagInfo: () => call('diag:info'),
   consoleHealth: () => call('console:health'),
   consoleWindows: como => call('console:windows', como),
+  hidStatus: () => call('hidhide:status'),
+  hidEmergency: () => call('hidhide:emergency'),
   consoleQuiet: on => call('console:quiet', on),
   savesStatus: () => call('saves:status'),
   savesBackup: () => call('saves:backup'),

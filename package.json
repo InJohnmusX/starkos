@@ -1,9 +1,9 @@
 {
   "name": "starkos",
   "productName": "StarkOS",
-  "version": "1.40.4",
+  "version": "1.40.5",
   "description": "StarkOS - tela inicial estilo console",
-  "author": "Jo\u00e3o",
+  "author": "João",
   "main": "main.js",
   "scripts": {
     "dist": "electron-builder --win nsis --x64 --publish never"
@@ -23,6 +23,7 @@
       "features-main.js",
       "console-main.js",
       "saves-main.js",
+      "hidhide-main.js",
       "preload.js",
       "webapp-preload.js",
       "estrelas.js",
@@ -55,7 +56,8 @@
       "buildResources": "build",
       "output": "dist"
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "afterPack": "tools/depois-de-empacotar.js"
   },
   "homepage": "https://github.com/InJohnmusX/starkos"
 }
