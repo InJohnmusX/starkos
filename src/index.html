@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https:; media-src 'self' file: blob: mediastream:; style-src 'self' 'unsafe-inline'">
 <title>StarkOS</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="features1400.css">
 </head>
 <body>
 <div id="boot"><div class="logo">StarkOS</div><div class="bar"><i></i></div></div>
@@ -35,7 +36,7 @@
       <button class="tab nav" id="tabDl">Downloads <span id="dlBadge" hidden></span></button>
     </div>
     <div class="right">
-      <span id="clock">--:--</span>
+      <span id="wifiSig" hidden></span><span id="padBat" hidden></span><span id="clock">--:--</span>
       <button class="iconbtn nav" id="btnLimpar" aria-label="Limpeza">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3l-4 8"/><path d="M6.5 11h9l2 4.5c.7 1.6-.5 3.5-2.3 3.5H6.8c-1.8 0-3-1.9-2.3-3.5z"/><path d="M9 19l.5-3M13 19l-.2-3"/><path d="M19 3v3M17.5 4.5h3"/></svg>
       </button>
@@ -70,6 +71,7 @@
       </div>
     </div>
     <div id="activity" aria-label="Atividades"></div>
+    <div id="extraCards" aria-label="Música, clima e notícias"></div>
     <div id="stats" hidden></div>
   </section>
 
@@ -77,6 +79,7 @@
     <div id="gameBody"></div>
   </section>
 
+  <section id="viewExtra" hidden><div id="extraBody"></div></section>
   <section id="viewWeek" hidden>
     <div id="weekBody"></div>
   </section>
@@ -168,9 +171,11 @@
   <div class="edhint">◀ ▶ anda 1 s · LB/RB anda 10 s · A marca o começo · X marca o fim · Y assiste o trecho · Start salva · B sai</div></div>
 </div>
 <div id="ask" hidden><div class="askbox"><h3 id="askT"></h3><div class="bq" id="askQ"></div><div class="kb" id="askKb"></div></div></div>
+<div id="rest" hidden><div class="restclock" id="restClock"></div><p>Modo descanso · aperte qualquer botão pra acordar</p></div>
 <div id="toast" hidden></div>
 <script src="estrela-svg.js"></script>
 <script src="app.js"></script>
 <script src="store.js"></script>
+<script src="features1400.js"></script>
 </body>
 </html>

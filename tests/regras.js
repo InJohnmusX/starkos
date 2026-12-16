@@ -2,7 +2,7 @@
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
-const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js');
+const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), pkg = R('package.json');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
 const helper = (() => { const m = main.match(/const HELPER_PS = `([\s\S]*?)`;\n/); return m ? m[1] : ''; })();
@@ -138,6 +138,20 @@ const regras = [
     () => /startLive/.test(app) && /live:snap/.test(main) && /live-snap/.test(main)],
   ['Diagnóstico e novidades: IPCs expostos no preload e tratados no main',
     () => /diag:info/.test(main) && /diag:copy/.test(main) && /update:notes/.test(main) && /diagInfo/.test(pre) && /gamesOpen/.test(pre)],
+  ['1.40 temas/acessibilidade: azul, roxo, OLED e claro via CSS, fonte/contraste/reduzir persistidos',
+    () => /data-tema/.test(f14css) && /oled/.test(f14css) && /claro/.test(f14css) && /cfg\.tema/.test(f14) && /a11y-fonte/.test(f14) && /a11y-contraste/.test(f14) && /a11y-reduzir/.test(f14)],
+  ['1.40 colecoes: padroes + criar propria, filtro na Biblioteca e adicionar/remover',
+    () => /Favoritos/.test(f14) && /Zerados/.test(f14) && /Para jogar/.test(f14) && /Cooperativo/.test(f14) && /criarColecao/.test(f14) && /colSel/.test(f14)],
+  ['1.40 backup: exporta sem segredos e importa com backup do atual antes',
+    () => /backup-antes-importar/.test(fmain) && /backupExport/.test(f14) && /backupImport/.test(f14) && /token/.test(fmain)],
+  ['1.40 descanso: escurece por inatividade e acorda com entrada; suspender so explicito',
+    () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
+  ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
+    () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.0 e build inclui o arquivo',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.0"/.test(pkg) && /features-main\.js/.test(pkg)],
+  ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
+    () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {

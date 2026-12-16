@@ -4300,6 +4300,8 @@ ipcMain.handle('update:notes', async (e, version) => {
   return { current: app.getVersion(), version: updVer, available: !!updVer, ready: updReady, notes: updVer ? updNotesText() : null };
 });
 
+try { require('./features-main')({ ipcMain, app, dialog, shell, BrowserWindow, log, notice, getWin: () => win, sendCmd }); } catch (e) { log('novidades 1.40: ' + e.message); }
+
 // ===================== Começo =====================
 app.whenReady().then(() => {
   if (!gotLock) return;

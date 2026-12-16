@@ -109,7 +109,8 @@ contextBridge.exposeInMainWorld('stark', {
   gamesResume: id => call('games:resume', id),
   gamesClose: id => call('games:close', id),
   onGamesOpen: fn => ipcRenderer.on('games:open', (e, d) => fn(d)),
-  onScanDone: fn => ipcRenderer.on('scan:done', (e, d) => fn(d))
+  onScanDone: fn => ipcRenderer.on('scan:done', (e, d) => fn(d)),
+  feat: (name, ...a) => call('feat:' + name, ...a)
 });
 
 // Avisa que a tela está respondendo (se travar, a barra do Windows volta sozinha)
