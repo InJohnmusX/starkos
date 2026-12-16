@@ -1518,13 +1518,21 @@ function avisoPrefs() {
 // é mutado aqui). Jogo na nuvem (xCloud/GeForce NOW/Luna) conta como jogo.
 const CLOUD_KEYS = ['xcloud', 'gfn', 'luna'];
 function silenciarLigado() { try { return (cfgRead() || {}).silenciarJogoFundo !== false; } catch (e) { return true; } }
+// Perfil por jogo (1.40.3): preferência guardada em cfg.jogoPrefs[id] pode
+// ligar/desligar o silêncio só pra aquele jogo; sem preferência vale o geral.
+function jogoPref(id) { try { return ((cfgRead() || {}).jogoPrefs || {})[id] || {}; } catch (e) { return {}; } }
+function silenciarParaPid(pid) {
+  const g = openGames.find(x => (x.pids || []).includes(+pid)) || (helperGame && +helperGame.pid === +pid ? helperGame : null);
+  const pref = g && g.id ? jogoPref(g.id).silenciar : null;
+  return pref == null ? silenciarLigado() : !!pref;
+}
 function muteBackgroundGames(exceptPid, skipCloud) {
-  if (!silenciarLigado()) return;
   const pids = new Set();
   if (helperGame && +helperGame.pid) pids.add(+helperGame.pid);
   for (const g of openGames) for (const pid of (g.pids || [])) if (+pid) pids.add(+pid);
-  for (const pid of pids) if (pid !== +exceptPid) sendCmd('gamemute|on|' + pid);
-  if (!skipCloud && appWin && !appWin.isDestroyed() && CLOUD_KEYS.includes(appWin.__key)) appWin.webContents.setAudioMuted(true);
+  for (const pid of pids) if (pid !== +exceptPid && silenciarParaPid(pid)) sendCmd('gamemute|on|' + pid);
+  const prefNuvem = appWin && !appWin.isDestroyed() ? jogoPref('web:' + appWin.__key).silenciar : null;
+  if (!skipCloud && appWin && !appWin.isDestroyed() && CLOUD_KEYS.includes(appWin.__key) && (prefNuvem == null ? silenciarLigado() : !!prefNuvem)) appWin.webContents.setAudioMuted(true);
 }
 function unmuteGamePid(pid) { if (+pid) sendCmd('gamemute|off|' + (+pid)); }
 function audioHome() { // tela inicial na frente
@@ -2763,6 +2771,11 @@ ipcMain.handle('launch', async (e, item) => {
       qrEntry = qrCreate(item); qrSend();
     }
     try { estrelas.launched(item); } catch (e) {}
+    if (item.kind === 'game' && jogoPref(item.id).cursor === true && !gameMouse) {
+      gameMouse = true; sendCmd('gamemouse|on');
+      if (win && !win.isDestroyed()) win.webContents.send('cursor-mode', true);
+      log('perfil do jogo: Cursor ligado ao abrir ' + item.name + ' (preferência do jogador)');
+    }
     muteBackgroundGames(0); // outro jogo/app abrindo: o de tras silencia (streaming nao)
     sendCmd('launch|' + (item.kind === 'game' ? 'game' : 'app'));
     const l = item.launch || {};
@@ -4416,6 +4429,8 @@ ipcMain.handle('update:notes', async (e, version) => {
 
 try { require('./features-main')({ ipcMain, app, dialog, shell, BrowserWindow, log, notice, getWin: () => win, sendCmd }); } catch (e) { log('novidades 1.40: ' + e.message); }
 try { consoleApi = require('./console-main')({ ipcMain, app, log, notice }); } catch (e) { log('integração console 1.40.1: ' + e.message); }
+let savesApi = null;
+try { savesApi = require('./saves-main')({ ipcMain, app, shell, log, cfgRead }); savesApi.start(); } catch (e) { log('backup de saves 1.40.3: ' + e.message); }
 
 // ===================== Começo =====================
 app.whenReady().then(() => {

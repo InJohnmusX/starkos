@@ -1,9 +1,9 @@
 {
   "name": "starkos",
   "productName": "StarkOS",
-  "version": "1.40.2",
+  "version": "1.40.3",
   "description": "StarkOS - tela inicial estilo console",
-  "author": "João",
+  "author": "Jo\u00e3o",
   "main": "main.js",
   "scripts": {
     "dist": "electron-builder --win nsis --x64 --publish never"
@@ -22,6 +22,7 @@
       "main.js",
       "features-main.js",
       "console-main.js",
+      "saves-main.js",
       "preload.js",
       "webapp-preload.js",
       "estrelas.js",

@@ -74,6 +74,8 @@
     if (cfg.limiteFechar == null) cfg.limiteFechar = false;
     if (cfg.avisos == null) cfg.avisos = true;
     if (cfg.silenciarJogoFundo == null) cfg.silenciarJogoFundo = true;
+    if (cfg.backupSaves == null) cfg.backupSaves = true;
+    if (!cfg.jogoPrefs || typeof cfg.jogoPrefs !== 'object') cfg.jogoPrefs = {};
   }
   const salvar = () => { if (cfgLoaded) { try { save(); } catch (e) {} } };
 
@@ -240,9 +242,27 @@
     return c;
   }
   // botões extras que entram no menu do jogo (menuGrid/menuTile) e no da captura
+  // Perfil por jogo (1.40.3): só preferência segura, sem remapear botão no jogo.
+  function menuPerfilJogo(it) {
+    defaults();
+    const pref = cfg.jogoPrefs[it.id] = cfg.jogoPrefs[it.id] || {};
+    const txt = v => v == null ? 'padrão' : v ? 'sim' : 'não';
+    const ciclaPref = chave => {
+      pref[chave] = pref[chave] == null ? true : pref[chave] ? false : null;
+      if (pref[chave] == null) delete pref[chave];
+      salvar();
+      setTimeout(() => menuPerfilJogo(it), 0);
+    };
+    modal('Perfil de ' + it.name, 'Vale só pra este jogo, neste perfil. Não muda botão dentro do jogo.', [
+      { label: 'Cursor ligado ao abrir: ' + txt(pref.cursor), fn: () => ciclaPref('cursor') },
+      { label: 'Silenciar em segundo plano: ' + txt(pref.silenciar), fn: () => ciclaPref('silenciar') },
+      { label: 'Voltar' }
+    ]);
+  }
   function botoesJogo(it) {
     defaults();
     return [
+      ...(it.kind === 'game' ? [{ label: 'Perfil deste jogo...', fn: () => setTimeout(() => menuPerfilJogo(it), 0) }] : []),
       { label: 'Coleções...', fn: () => setTimeout(() => menuColecoes(it), 0) },
       { label: 'Trocar capa...', fn: () => trocarCapa(it) },
       { label: 'Buscar arte oficial', fn: () => arteOficial(it) },
@@ -1520,6 +1540,55 @@
       } }
     ];
   }
+  // Backup de saves (1.40.3)
+  let savesCache = null, savesBusy = false;
+  async function loadSaves() {
+    if (savesBusy || !S.savesStatus) return;
+    savesBusy = true;
+    try { savesCache = await S.savesStatus(); } catch (e) { savesCache = null; }
+    savesBusy = false;
+    if (view === 'ajustes' && setCat === 'sistema') renderSetPanel(true);
+  }
+  function menuRestaurarSaves() {
+    const lista = (savesCache && savesCache.backups) || [];
+    if (!lista.length) return toast('Ainda não há backup de saves pra restaurar');
+    modal('Restaurar saves', 'Escolha o backup. Antes de restaurar, o StarkOS guarda o estado atual num backup novo. Nada é apagado.', [
+      ...lista.slice(0, 7).map(b => ({
+        label: new Date(b.em).toLocaleString('pt-BR') + ' · ' + b.arquivos + ' arquivo(s) · ' + fmtBytes(b.bytes),
+        fn: () => setTimeout(() => modal('Restaurar este backup?',
+          'Os saves e configurações voltam para como estavam em ' + new Date(b.em).toLocaleString('pt-BR') + '. O estado atual é guardado antes, então dá pra desfazer restaurando o backup mais novo.',
+          [
+            { label: 'Restaurar agora', fn: async () => {
+              toast('Restaurando saves...');
+              const r = await S.savesRestore(b.id, true).catch(() => null);
+              toast(r && r.ok ? 'Saves restaurados (' + r.restaurados + ' arquivo(s))' : 'Não deu pra restaurar agora');
+              savesCache = null; loadSaves();
+            } },
+            { label: 'Cancelar' }
+          ]), 0)
+      })),
+      { label: 'Voltar' }
+    ]);
+  }
+  function rowsBackupSaves() {
+    if (!savesCache) loadSaves();
+    const u = savesCache && savesCache.ultimo;
+    return [
+      { t: 'Backup automático de saves', d: 'Copia saves e configurações dos emuladores para Documentos\\Jogos StarkOS\\Backups ao abrir e a cada 6 horas. Nunca apaga o original e nunca copia ROM nem BIOS', v: simNao(cfg.backupSaves !== false), fn: () => {
+        cfg.backupSaves = cfg.backupSaves === false; salvar(); renderSetPanel(true);
+        toast(cfg.backupSaves ? 'Backup automático de saves ligado' : 'Backup automático de saves desligado');
+      } },
+      { t: 'Último backup de saves', d: u ? new Date(u.em).toLocaleString('pt-BR') + ' · ' + u.arquivos + ' arquivo(s) · ' + fmtBytes(u.bytes) + ' · ' + savesCache.copias + ' cópia(s), ' + fmtBytes(savesCache.bytesTotal) + ' no total' : 'Nenhum backup ainda (o primeiro roda sozinho ao abrir)', v: '', fn: null },
+      { t: 'Fazer backup de saves agora', d: 'Copia o que mudou desde o último backup', v: '', fn: async () => {
+        toast('Fazendo backup dos saves...');
+        const r = await S.savesBackup().catch(() => null);
+        toast(r && r.ok ? 'Backup pronto: ' + r.arquivos + ' arquivo(s)' : 'Não deu pra fazer o backup agora');
+        savesCache = null; loadSaves();
+      } },
+      { t: 'Restaurar backup de saves', d: 'Volta saves e configurações para um backup anterior, guardando o estado atual antes', v: '', fn: () => menuRestaurarSaves() },
+      { t: 'Abrir pasta de backups', d: 'Documentos\\Jogos StarkOS\\Backups', v: '', fn: () => S.savesOpen && S.savesOpen() }
+    ];
+  }
   function rowsVisitante() {
     const nomeVis = cfg.visitante.perfilNome || 'nenhum';
     return [
@@ -1591,6 +1660,7 @@
           );
         } else if (cat === 'sistema') {
           rows.push(
+            ...rowsBackupSaves(),
             { t: 'Exportar backup', d: 'Guarda as configurações deste perfil num arquivo', v: '', fn: () => backupExportar() },
             { t: 'Importar backup', d: 'Troca as configurações deste perfil pelas de um backup', v: '', fn: () => backupImportar() },
             ...rowsVisitante()
@@ -1600,6 +1670,18 @@
             { t: 'Sobre este PC', d: 'Processador, memória, placa de vídeo e espaço livre', v: '', fn: () => openExtra('pcinfo') },
             { t: 'Teste de controle', d: 'Botões, analógicos, gatilhos e vibração ao vivo', v: '', fn: () => openExtra('padtest') }
           );
+        }
+        if (cat === 'bluetooth') {
+          const novo = rows.find(r => r.t === 'Conectar um aparelho novo');
+          if (novo) {
+            novo.t = 'Parear aparelho novo (pelo Windows)';
+            novo.d = 'O Windows exige a tela dele pra parear: ela abre direto aqui. Deixe o aparelho em modo de pareamento';
+            novo.v = 'Abrir';
+          }
+          rows.forEach(r => {
+            if (r.v === 'Conectado') r.d = 'Pareado e conectado agora';
+            else if (r.v === 'Desconectado') r.d = 'Pareado, mas não conectado (desligado ou longe)';
+          });
         }
       } catch (e) {}
       return rows;

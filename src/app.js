@@ -1373,6 +1373,7 @@ function setRows(cat) {
     const winTxt = saude.windows ? ('Windows 10 ' + (saude.windows.versao || '') + (saude.windows.build ? ' (build ' + saude.windows.build + ')' : '') + (saude.windows.edicao ? ' · ' + saude.windows.edicao : '')) : 'não consegui ler';
     return [
       { t: 'Saúde do sistema', d: 'Modo ' + (saude.modo === 'starkos' ? 'StarkOS (videogame)' : 'Windows normal') + ' · tela inicial: ' + (saude.shellStarkOS ? 'StarkOS' : 'Windows') + ' · vigia de recuperação ' + (saude.vigiaAtivo ? 'ligado' : 'desligado'), v: '', fn: null },
+      ...(saude.vigiaUltimaQueda ? [{ t: 'Última queda do vigia', d: new Date(saude.vigiaUltimaQueda.em).toLocaleString('pt-BR') + ' · ' + saude.vigiaUltimaQueda.motivo + ' · religado sozinho' + (saude.vigiaReligadas ? ' (' + saude.vigiaReligadas + ' religada(s) no total)' : ''), v: '', fn: null }] : []),
       { t: 'Última recuperação', d: saude.ultimaRecuperacao ? new Date(saude.ultimaRecuperacao).toLocaleString('pt-BR') + (saude.tentativasRecentes ? ' · ' + saude.tentativasRecentes + ' tentativa(s) recente(s)' : '') : 'Nenhuma: o StarkOS não precisou ser reaberto pelo vigia', v: '', fn: null },
       { t: 'Espaço e Windows', d: livre + ' · ' + winTxt, v: '', fn: null },
       ...(saude.updateReiniciarPendente ? [{ t: 'Windows Update esperando reiniciar', d: 'O Windows baixou atualização e quer reiniciar. Reinicie pelo menu Energia quando não estiver jogando: o StarkOS não força reinício no meio do jogo nem desliga o Windows Update', v: 'Atenção', fn: null }] : []),

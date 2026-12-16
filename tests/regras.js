@@ -2,7 +2,7 @@
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
-const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), pkg = R('package.json');
+const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), smain = R('saves-main.js'), pkg = R('package.json');
 const css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
 const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && !--d) return src.slice(i, k + 1); } return ''; };
 const nogame = (main.match(/line === 'NOGAME'\) \{[\s\S]*?\n  \}/) || [''])[0];
@@ -149,8 +149,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.2 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.2"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.40.3 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.40\.3"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -205,6 +205,30 @@ const regras = [
   ['1.40.2 controle atras do menu/teclado: sem suspender, sem minimizar sempre, aviso calmo do limite sem driver',
     () => !/sendCmd\('freeze\|on'\)/.test(main) && /avisaLimiteControle/.test(main) && /limiteControleAvisadoPara/.test(main)
       && /não é punição do jogo/.test(main) && /Front\(ovHwnd\)/.test(main) && !/HidHide/.test(app)],
+  ['1.40.3 backup de saves: nunca apaga original, nunca copia ROM/BIOS, limite de copias e espaco',
+    () => { const t = require('../saves-main')._test;
+      return t.proibido('jogo.iso') && t.proibido('BIOS/scph.bin') && t.proibido('roms/x.smc') && !t.proibido('PS2/memcard.ps2')
+        && /MAX_COPIAS = 7/.test(smain) && /MAX_BYTES = 2/.test(smain) && /nunca apaga o mais novo/.test(smain)
+        && !/rm\(item\.abs|unlink\(item\.abs|rename\(item\.abs/.test(smain) && /copyFile\(item\.abs/.test(smain)
+        && /\.tmp-/.test(smain) && /hardlink|promises\.link/.test(smain); }],
+  ['1.40.3 backup de saves: ligado por padrao, tela com ultimo/tamanho/agora/pasta e restaurar so confirmado com backup antes',
+    () => /backupSaves = true/.test(f14) && /Backup automático de saves/.test(f14) && /Fazer backup de saves agora/.test(f14)
+      && /Abrir pasta de backups/.test(f14) && /savesRestore\(b\.id, true\)/.test(f14)
+      && /if \(!confirmado\)/.test(smain) && /antes de restaurar/.test(smain) && /require\('\.\/saves-main'\)/.test(main)
+      && /savesStatus/.test(pre) && /INTERVALO_MS = 6/.test(smain)],
+  ['1.40.3 vigia se conserta: batimento, conferencia periodica, religa sem loop e respeita modo Windows/atualizacao',
+    () => /vigia\.vivo/.test(cmain) && /agendaConferenciaVigia/.test(cmain) && /30000/.test(cmain)
+      && /vigiaReligadas\.length < 5/.test(cmain) && /modoAtual\(\) !== 'starkos'/.test(cmain)
+      && /intenc\.tipo === 'atualizacao'/.test(cmain) && /registrarQuedaVigia/.test(cmain)
+      && /vigiaUltimaQueda/.test(cmain) && /vigiaUltimaQueda/.test(app) && !/vigiaStarted/.test(cmain)],
+  ['1.40.3 bluetooth honesto: pareado x conectado e pareamento pela tela do Windows, sem promessa interna',
+    () => /Parear aparelho novo \(pelo Windows\)/.test(f14) && /O Windows exige a tela dele pra parear/.test(f14)
+      && /Pareado e conectado agora/.test(f14) && /Pareado, mas não conectado/.test(f14)
+      && /DevicePairingWizard|ms-settings:bluetooth/.test(main) && /bt:add/.test(main)],
+  ['1.40.3 perfil por jogo: Cursor/silenciar por jogo guardados, sem remapear botao dentro do jogo',
+    () => /jogoPrefs/.test(f14) && /Perfil deste jogo/.test(f14) && /menuPerfilJogo/.test(f14)
+      && /jogoPref\(item\.id\)\.cursor === true/.test(main) && /silenciarParaPid/.test(main)
+      && !/HidHide|ViGEm/i.test(f14)],
 ];
 let falhas = 0;
 for (const [nome, ok] of regras) {
