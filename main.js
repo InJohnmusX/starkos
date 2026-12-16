@@ -1094,7 +1094,7 @@ if ($outF -eq 'none') { $outF = '' }
 `;
 
 let appWin = null, lastActive = 'native';
-let helper = null, helperGame = null, quitting = false, rendererPing = 0, pendingLaunch = null;
+let helper = null, helperGame = null, quitting = false, rendererPing = 0, pendingLaunch = null, lastEmuLaunch = null;
 let coverActive = false; // tela de cobertura (atualizar/reiniciar): desktop nunca aparece no caminho normal
 const kindById = {};
 // ---------- Quick Resume: no maximo 2 jogos abertos ----------
@@ -2101,10 +2101,10 @@ function cursorOff() {
 let wifiLast = null;
 async function centerInfo(fast) {
   if (fast) { const g = gameInfo(); const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-    return { ...g, perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: wifiLast || { online: net.isOnline(), ssid: null, signal: null }, played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile }; }
+    return { ...g, modGow: gowRodando(), perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: wifiLast || { online: net.isOnline(), ssid: null, signal: null }, played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile }; }
   const g = gameInfo();
   const dl = [...downloads.values()].filter(d => d.state !== 'concluido').map(pub);
-  return { ...g, perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: (wifiLast = await wifiInfo()), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
+  return { ...g, modGow: gowRodando(), perfMode, cursor: !!gameMouse, hud: !!ccGet().hud, hidden: ccGet().hidden || [], downloads: dl, wifi: (wifiLast = await wifiInfo()), played: g.id ? (playtime[g.id] || 0) : 0, photo: profilePhoto(), recording: !!recFile };
 }
 // ícones escondidos da central (o jogador escolhe no modo editar)
 const ccFile = () => path.join(ud(), 'central.json');
@@ -5185,7 +5185,8 @@ function perfilEmulador(emulador, emuExe) {
       ['CdvdPrecache', 'true'], ['EnableThreadPinning', 'true'], ['SyncToHostRefreshRate', 'true'],
       ['AspectRatio', '16:9'], ['EnableWideScreenPatches', 'true'], ['FMVAspectRatioSwitch', '16:9'],
       ['StartFullscreen', 'true'], ['VsyncEnable', 'true'], ['vuThread', 'true'],
-      ['Deadzone', '0.12'], ['ButtonDeadzone', '0.05']
+      ['Deadzone', '0.12'], ['ButtonDeadzone', '0.05'],
+      ['EnablePINE', 'true'], ['PINESlot', '28011'], ['EnableCheats', 'true']
     ]);
     // Botao do meio e so do StarkOS: tira o Guide do Analog do PCSX2.
     try { const f = porRaiz(path.join('inis', 'PCSX2.ini')); const t = fs.readFileSync(f, 'utf8'); const t2 = t.replace(/^Analog\s*=.*Guide.*\r?\n/m, ''); if (t2 !== t) fs.writeFileSync(f, t2); } catch (e) {} }
@@ -5234,6 +5235,7 @@ function abrirRomTile(item) {
     return 'MSG:Falta a BIOS do PlayStation 2, então não abri o PCSX2 pra não cair numa tela confusa.\n\nColoque o arquivo da sua BIOS (o .bin que você já tem) nesta pasta:\nDocumentos\\Jogos StarkOS\\BIOS\n\nDepois aperte o jogo de novo.';
   }
   perfilEmulador(l.emu, emu);
+  lastEmuLaunch = { nome: item.name || '', emu: l.emu, rom, at: Date.now() }; gowAoAbrir(item.name);
   const child = spawn(emu, argsEmulador(l.emu, emu, rom), { detached: true, shell: false, stdio: 'ignore', cwd: path.dirname(emu), windowsHide: false });
   child.on('error', e => log('abrir jogo ' + item.name + ': ' + e));
   child.unref();
@@ -5267,6 +5269,7 @@ function abrirJogoPacote(d) {
   }
   const rom = jogo.romFile;
   perfilEmulador(jogo.emulador, emu);
+  lastEmuLaunch = { nome: jogo.nome || '', emu: jogo.emulador, rom, at: Date.now() }; gowAoAbrir(jogo.nome);
   const args = argsEmulador(jogo.emulador, emu, rom);
   try {
     pendingLaunch = { id: 'emu:' + jogo.plataforma + ':' + normNomeJogo(nomeJogoEmu(jogo.nome)), name: nomeJogoEmu(jogo.nome), kind: 'game', at: Date.now() };
@@ -5698,34 +5701,139 @@ async function diagInfo() {
   };
 }
 
-// ---------- Mod Menu God of War (PCSX2, cheats pnach; ISO intacta) ----------
+// ---------- Mod Menu God of War (dentro do jogo, 1.42.0) ----------
 // Codigos simples documentados (base CheatDevicePS2/GPL via PS2Home) pra
-// SCUS-97399. A ISO dele e dublada/ripada (CRC 97464644): os enderecos sao do
-// executavel original e PRECISAM do teste real dele - selo "a testar", nunca
-// "aprovado" sem ele confirmar. Nada e baixado; pnach e texto gerado aqui.
+// SCUS-97399. A ISO dele e dublada/ripada (CRC 97464644): enderecos do
+// executavel original, selo "a testar" ate ele confirmar no teste real.
+// Dentro do jogo: escrita direta na memoria EE via PINE (servidor IPC do
+// proprio PCSX2, TCP local 28011) = liga/desliga na hora, sem reiniciar.
+// So escreve depois de confirmar pelo PINE que o jogo carregado e o
+// SCUS-97399. O pnach continua gravado como reserva pra abertura do jogo.
+// Nada e baixado (sem ROM/BIOS/modelo de outro jogo); ISO intacta.
 const GOW_CHEATS = [
-  ['magia', 'Magia infinita', ['20302D1C 42C80000']],
-  ['orbes', 'Orbes vermelhas no máximo', ['2076D7D8 0000EA60']],
-  ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018']],
-  ['penas', 'Penas de Fênix (magia maior)', ['00302D40 00000018']],
-  ['chaves', 'Chaves das Musas', ['00302D41 00000002']],
-  ['poderes', 'Todos os poderes/movimentos', ['10302D42 0000FFFF']],
-  ['tesouros', 'Desbloquear tesouros/extras', ['202A12C8 FFFFFFFF']],
-  ['combo', 'Combo no máximo', ['2076D650 0000270F']],
-  ['pulo', 'Pulo duplo infinito', ['201E8E2C 00000000']],
-  ['armas', 'Armas/magias nível máximo', ['2076D7F4 00000002','2076D7F8 00000002','2076D7FC 00000002','2076D800 00000002','2076D804 00000002','2076D808 00000005']]
+  ['magia', 'Magia infinita', ['20302D1C 42C80000'], 'na hora'],
+  ['orbes', 'Orbes vermelhas no máximo', ['2076D7D8 0000EA60'], 'na hora'],
+  ['olhos', 'Olhos de Górgona (vida maior)', ['00302D3F 00000018'], 'fica no save'],
+  ['penas', 'Penas de Fênix (magia maior)', ['00302D40 00000018'], 'fica no save'],
+  ['chaves', 'Chaves das Musas', ['00302D41 00000002'], 'fica no save'],
+  ['poderes', 'Todos os poderes/movimentos', ['10302D42 0000FFFF'], 'fica no save'],
+  ['tesouros', 'Desbloquear tesouros/extras', ['202A12C8 FFFFFFFF'], 'fica no save'],
+  ['combo', 'Combo no máximo', ['2076D650 0000270F'], 'na hora'],
+  ['pulo', 'Pulo duplo infinito', ['201E8E2C 00000000'], 'até fechar o jogo'],
+  ['armas', 'Armas/magias nível máximo', ['2076D7F4 00000002','2076D7F8 00000002','2076D7FC 00000002','2076D800 00000002','2076D804 00000002','2076D808 00000005'], 'fica no save']
+];
+const GOW_SKINS = [
+  ['chef', 'Chef of War', 'oficial', 'Traje oficial do jogo. Orbes azuis x3.', 'linear-gradient(135deg,#f5f5f5,#c9a227)'],
+  ['bubbles', 'Bubbles', 'oficial', 'Traje oficial do jogo. Orbes verdes x3.', 'linear-gradient(135deg,#37b6ff,#0b5fa5)'],
+  ['tycoonius', 'Tycoonius', 'oficial', 'Traje oficial do jogo. Dano x2, orbes vermelhas x4.', 'linear-gradient(135deg,#2b2b3a,#8a6d1f)'],
+  ['dairy', 'Dairy Bastard', 'oficial', 'Traje oficial do jogo. Magia infinita.', 'linear-gradient(135deg,#fff,#222)'],
+  ['ares', 'Ares Armor', 'oficial', 'Traje oficial do jogo. Dano x2, defesa maior.', 'linear-gradient(135deg,#7a0d0d,#2b2b2b)'],
+  ['dourado', 'Kratos Dourado', 'recolor', 'Recolor original StarkOS (texture replacement).', 'linear-gradient(135deg,#ffd700,#8a6d1f)'],
+  ['gelo', 'Kratos Gelo', 'recolor', 'Recolor original StarkOS (texture replacement).', 'linear-gradient(135deg,#bfefff,#2563eb)'],
+  ['sombra', 'Kratos Sombra', 'recolor', 'Recolor original StarkOS (texture replacement).', 'linear-gradient(135deg,#111,#4c1d95)'],
+  ['original', 'Kratos original', 'original', 'Tira os recolors do StarkOS e volta ao visual do jogo.', 'linear-gradient(135deg,#e8e0d0,#7a1f1f)']
 ];
 function gowModFile() { return path.join(ud(), 'mod-gow.json'); }
 function gowModLoad() { try { return JSON.parse(fs.readFileSync(gowModFile(), 'utf8')); } catch (e) { return { on: [] }; } }
+function gowEh(nome) { return /god\s*of\s*war|scus[-_ ]?97399/i.test(String(nome || '')); }
+function gowRodando() {
+  if (!helperGame) return false;
+  if (gowEh(helperGame.name) || gowEh(helperGame.title) || gowEh(helperGame.id)) return true;
+  // PCSX2 na frente e o ultimo lancamento de emulador foi o God of War
+  return /pcsx2/i.test(String(helperGame.title || '') + ' ' + String(helperGame.name || ''))
+    && lastEmuLaunch && lastEmuLaunch.emu === 'PCSX2' && gowEh(lastEmuLaunch.nome + ' ' + lastEmuLaunch.rom);
+}
+let gowBootOn = []; // cheats que ja estavam ligados quando o jogo abriu (pnach)
+function gowAoAbrir(nome) { if (gowEh(nome)) gowBootOn = (gowModLoad().on || []).slice(); }
+// --- PINE (IPC do PCSX2): escrita na memoria EE com o jogo rodando ---
+let pineSock = null, pineOk = false, pineEstado = 'desconhecido', pineBusy = false, pineFalhas = 0;
+function pineFecha() { try { pineSock && pineSock.destroy(); } catch (e) {} pineSock = null; pineOk = false; pineBusy = false; }
+function pineMsg(cmds) { // cmds: [[opcode, Buffer args],...] -> pacote PINE
+  const partes = cmds.map(([op, args]) => Buffer.concat([Buffer.from([op]), args || Buffer.alloc(0)]));
+  const corpo = Buffer.concat(partes); const head = Buffer.alloc(4);
+  head.writeUInt32LE(4 + corpo.length, 0); return Buffer.concat([head, corpo]);
+}
+function pinePede(cmds, cb) {
+  if (!pineSock || pineBusy) return cb && cb(null);
+  pineBusy = true; let buf = Buffer.alloc(0); let feito = false;
+  const fim = r => { if (feito) return; feito = true; pineBusy = false; if (pineSock) { pineSock.removeListener('data', onData); } cb && cb(r); };
+  const onData = d => { buf = Buffer.concat([buf, d]); if (buf.length >= 4 && buf.length >= buf.readUInt32LE(0)) fim(buf); };
+  pineSock.on('data', onData);
+  setTimeout(() => fim(null), 1500);
+  try { pineSock.write(pineMsg(cmds)); } catch (e) { fim(null); }
+}
+function pineConecta() {
+  if (pineSock) return;
+  const net = require('net');
+  const s = net.connect(28011, '127.0.0.1'); pineSock = s; pineEstado = 'conectando';
+  s.setTimeout(2500);
+  s.on('connect', () => {
+    // confirma o serial do jogo carregado antes de escrever qualquer coisa
+    pinePede([[12, null]], r => {
+      const id = r && r.length > 5 && r[4] === 0 ? r.slice(5).toString('utf8').replace(/\0.*$/, '') : '';
+      if (/SCUS[-_]?97399/i.test(id)) { pineOk = true; pineEstado = 'conectado'; pineFalhas = 0; log('mod gow: PINE conectado, jogo ' + id); }
+      else { pineEstado = id ? 'outro-jogo' : 'sem-resposta'; log('mod gow: PINE sem confirmar God of War (id=' + (id || '?') + '), nao escreve'); pineFecha(); }
+    });
+  });
+  s.on('timeout', () => { pineEstado = 'sem-conexao'; pineFecha(); });
+  s.on('error', () => { pineEstado = 'sem-conexao'; pineFecha(); });
+  s.on('close', () => { if (pineSock === s) { pineSock = null; pineOk = false; pineBusy = false; } });
+}
+function gowEscritas(on) { // codigo PS2: 0=8bit 1=16bit 2=32bit no 1o digito do endereco
+  const cmds = [];
+  for (const [id, , codes] of GOW_CHEATS) if (on.includes(id)) for (const c of codes) {
+    const [a, v] = c.split(' '); const tipo = a[0]; const addr = parseInt(a, 16) & 0x0fffffff; const val = parseInt(v, 16) >>> 0;
+    const args = Buffer.alloc(4 + (tipo === '0' ? 1 : tipo === '1' ? 2 : 4));
+    args.writeUInt32LE(addr, 0);
+    if (tipo === '0') args.writeUInt8(val & 0xff, 4); else if (tipo === '1') args.writeUInt16LE(val & 0xffff, 4); else args.writeUInt32LE(val, 4);
+    cmds.push([tipo === '0' ? 4 : tipo === '1' ? 5 : 6, args]);
+  }
+  return cmds;
+}
+let gowFreezeT = null;
+function gowFreezeSync() {
+  const on = gowModLoad().on || [];
+  const quer = on.length && gowRodando();
+  if (quer && !gowFreezeT) {
+    gowFreezeT = setInterval(() => {
+      const atual = gowModLoad().on || [];
+      if (!atual.length || !gowRodando()) return gowFreezeSync();
+      if (!pineSock) { if (++pineFalhas % 5 === 1) pineConecta(); return; }
+      if (pineOk) pinePede(gowEscritas(atual), r => { if (!r || r[4] !== 0) { pineEstado = 'sem-conexao'; pineFecha(); } });
+    }, 400);
+    if (gowFreezeT.unref) gowFreezeT.unref();
+  } else if (!quer && gowFreezeT) { clearInterval(gowFreezeT); gowFreezeT = null; pineFecha(); pineEstado = 'desconhecido'; }
+}
+setInterval(() => { try { gowFreezeSync(); if (!gowRodando()) gowBootOn = []; } catch (e) {} }, 2000).unref?.();
+function gowEstado(msg) {
+  const st = gowModLoad(); const on = st.on || [];
+  return {
+    on, rodando: gowRodando(), pine: pineEstado, msg: msg || null,
+    cheats: GOW_CHEATS.map(([id, nome, , efeito]) => ({ id, nome, efeito, selo: 'a testar', pendenteReiniciar: gowBootOn.includes(id) && !on.includes(id) })),
+    skins: GOW_SKINS.map(([id, nome, tipo, desc, bg]) => ({ id, nome, tipo, desc, bg, selo: 'a testar' }))
+  };
+}
+function gowIniIni(raiz, pares) {
+  try {
+    const ini = path.join(raiz, 'inis', 'PCSX2.ini'); let t = fs.readFileSync(ini, 'utf8');
+    for (const [k, v] of pares) {
+      const re = new RegExp('^' + k + '\\s*=.*$', 'm');
+      t = re.test(t) ? t.replace(re, k + ' = ' + v) : t.replace(/\s*$/, '\n' + k + ' = ' + v + '\n');
+    }
+    fs.writeFileSync(ini, t);
+  } catch (e) { log('mod gow ini: ' + e); }
+}
 function gowAplicar(on) {
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const raiz = path.join(local, 'Emuladores', 'PCSX2');
   const cheatsDir = path.join(raiz, 'cheats'); fs.mkdirSync(cheatsDir, { recursive: true });
-  // backup do save antes de ligar qualquer cheat (uma vez por ativacao)
-  if (on.length) {
+  const antes = gowModLoad();
+  // backup do save antes de ligar (no maximo 1 a cada 12h, nao enche o disco)
+  let backupEm = antes.backupEm || 0;
+  if (on.length && Date.now() - backupEm > 12 * 3600e3) {
     const saves = path.join(pastaJogosStark(), 'Saves', 'PS2');
     const dest = path.join(pastaJogosStark(), 'Backups', 'mod-gow-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-'));
-    try { if (fs.existsSync(saves)) { fs.mkdirSync(dest, { recursive: true }); for (const f of fs.readdirSync(saves)) { const a = path.join(saves, f); if (fs.statSync(a).isFile()) fs.copyFileSync(a, path.join(dest, f)); } } } catch (e) { log('mod gow backup: ' + e); }
+    try { if (fs.existsSync(saves)) { fs.mkdirSync(dest, { recursive: true }); for (const f of fs.readdirSync(saves)) { const a = path.join(saves, f); if (fs.statSync(a).isFile()) fs.copyFileSync(a, path.join(dest, f)); } backupEm = Date.now(); } } catch (e) { log('mod gow backup: ' + e); }
   }
   const linhas = ['gametitle=God of War (SCUS-97399) - Mod Menu StarkOS', ''];
   for (const [id, nome, codes] of GOW_CHEATS) if (on.includes(id)) {
@@ -5733,22 +5841,53 @@ function gowAplicar(on) {
     for (const c of codes) { const [addr, val] = c.split(' '); linhas.push('patch=1,EE,' + addr + ',extended,' + val); }
     linhas.push('');
   }
-  // CRC da ISO dele + CRC original (se trocar de ISO, continua valendo)
   for (const crc of ['97464644', 'D6385328']) fs.writeFileSync(path.join(cheatsDir, 'SCUS-97399_' + crc + '.pnach'), linhas.join('\n'));
-  // EnableCheats no PCSX2.ini (so liga se houver cheat ligado)
-  try {
-    const ini = path.join(raiz, 'inis', 'PCSX2.ini'); let t = fs.readFileSync(ini, 'utf8');
-    t = /^EnableCheats\s*=.*$/m.test(t) ? t.replace(/^EnableCheats\s*=.*$/m, 'EnableCheats = ' + (on.length ? 'true' : 'false')) : t + '\nEnableCheats = ' + (on.length ? 'true' : 'false') + '\n';
-    fs.writeFileSync(ini, t);
-  } catch (e) { log('mod gow ini: ' + e); }
-  fs.writeFileSync(gowModFile(), JSON.stringify({ on }));
-  log('mod gow: ' + (on.length ? on.join(',') : 'tudo desligado'));
-  return { on };
+  gowIniIni(raiz, [['EnableCheats', 'true'], ['EnablePINE', 'true'], ['PINESlot', '28011']]);
+  fs.writeFileSync(gowModFile(), JSON.stringify({ on, backupEm, gerenciados: antes.gerenciados || [] }));
+  log('mod gow: ' + (on.length ? on.join(',') : 'tudo desligado') + (gowRodando() ? ' (dentro do jogo)' : ''));
+  gowFreezeSync();
+  const pend = gowBootOn.filter(id => !on.includes(id));
+  const msg = !gowRodando() ? (on.length ? 'Ligado — vale ao abrir o God of War (e dá pra mexer no botão do meio dentro do jogo).' : 'Tudo desligado — jogo normal.')
+    : pend.length ? 'Aplicado. Atenção: o que já estava ligado desde a abertura só desliga de vez ao reiniciar o jogo.'
+    : pineOk ? 'Aplicado na hora, sem sair do jogo.'
+    : 'Aplicado. Se não mudar na tela, feche e abra o jogo que vale (a ligação direta ainda está conectando).';
+  return gowEstado(msg);
+}
+function gowSkin(id) {
+  const skin = GOW_SKINS.find(x => x[0] === id);
+  if (!skin) return gowEstado('Skin não encontrada.');
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const raiz = path.join(local, 'Emuladores', 'PCSX2');
+  if (skin[2] === 'oficial') {
+    // traje oficial nao troca no meio da fase (o jogo so escolhe na tela de
+    // trajes/novo jogo): o caminho seguro e desbloquear os tesouros/extras.
+    const on = new Set(gowModLoad().on || []); on.add('tesouros');
+    const r = gowAplicar([...on]);
+    r.msg = skin[1] + ': desbloqueio de tesouros/extras ligado (a testar). O traje se escolhe na tela de trajes ao começar um jogo novo — no meio da fase o próprio jogo não troca.';
+    return r;
+  }
+  const texDir = path.join(raiz, 'textures', 'SCUS-97399');
+  if (skin[2] === 'original') {
+    const st = gowModLoad(); let n = 0;
+    for (const f of st.gerenciados || []) { try { if (dentroDe(f, texDir) && fs.existsSync(f)) { fs.unlinkSync(f); n++; } } catch (e) {} }
+    fs.writeFileSync(gowModFile(), JSON.stringify({ ...st, gerenciados: [] }));
+    return gowEstado(n ? 'Recolors do StarkOS removidos — vale ao reiniciar o jogo.' : 'Já estava no visual original do jogo.');
+  }
+  // recolor: prepara texture replacement; aplicar de verdade exige as
+  // texturas capturadas (dump) da ISO dele neste PC — sem fingir instantaneo.
+  try { fs.mkdirSync(path.join(texDir, 'replacements'), { recursive: true }); fs.mkdirSync(path.join(texDir, 'dumps'), { recursive: true }); } catch (e) {}
+  gowIniIni(raiz, [['LoadTextureReplacements', 'true']]);
+  let dumps = 0; try { dumps = fs.readdirSync(path.join(texDir, 'dumps')).filter(f => /\.png$/i.test(f)).length; } catch (e) {}
+  return gowEstado(dumps
+    ? skin[1] + ': texturas capturadas encontradas (' + dumps + '). A geração do recolor entra depois do teste no seu PC — ainda não aplicado (a testar).'
+    : skin[1] + ': preparado (texture replacement ligado), mas ainda falta capturar as texturas do Kratos na sua ISO neste PC. Não aplicado ainda — selo a testar.');
 }
 ipcMain.handle('mod:gow', (e, acao, dados) => {
   try {
-    if (acao === 'estado') return { on: gowModLoad().on || [], cheats: GOW_CHEATS.map(([id, nome]) => ({ id, nome })) };
+    if (acao === 'estado') { gowFreezeSync(); return gowEstado(); }
     if (acao === 'aplicar') return gowAplicar(Array.isArray(dados) ? dados.filter(id => GOW_CHEATS.some(c => c[0] === id)) : []);
+    if (acao === 'desligar') return gowAplicar([]);
+    if (acao === 'skin') return gowSkin(String(dados || ''));
   } catch (err) { log('mod gow: ' + err); return { erro: String(err && err.message || err) }; }
   return null;
 });

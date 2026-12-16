@@ -63,6 +63,28 @@ h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:
 .mcard .mt{min-width:0}.mcard .mtt{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mcard .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mcard.focus{background:#fff;color:#0a1530}.mcard.focus .kick,.mcard.focus .sub{color:#33427a}
+.mbtns{display:flex;gap:10px}
+/* Mod Menu God of War dentro do jogo (1.42.0): painel lateral, jogo visivel atras */
+.modp{position:absolute;top:0;right:0;bottom:0;width:min(560px,92vw);background:linear-gradient(to left,rgba(6,12,34,.97),rgba(6,12,34,.92));padding:34px 30px 26px;overflow-y:auto;overflow-x:hidden;animation:modin .22s ease-out;box-shadow:-18px 0 50px rgba(0,0,0,.5)}
+@keyframes modin{from{transform:translateX(60px);opacity:0}to{transform:none;opacity:1}}
+.modp h2{margin:2px 0 4px;font-size:28px}
+.modp .msub{color:#c9d5f5;font-size:14px;line-height:1.45}
+.modp h3{margin:22px 0 10px;font-size:15px;letter-spacing:1.5px;text-transform:uppercase;color:#9fb6ff}
+.mrow{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:rgba(255,255,255,.08);border-radius:16px;padding:13px 16px;margin-bottom:9px;font-size:17px}
+.mrow .mtx{flex:1;min-width:0}.mrow .mtx b{display:block;font-size:17px}
+.mrow .mtx span{display:block;color:#c9d5f5;font-size:13px;margin-top:2px}
+.mrow .pill{flex:none;height:38px;border-radius:19px;padding:0 18px;display:flex;align-items:center;background:rgba(255,255,255,.14);font-size:15px;font-weight:700}
+.mrow.on .pill{background:#2f9e44;color:#fff}
+.mrow.focus{background:#fff;color:#0a1530}.mrow.focus .mtx span{color:#33427a}
+.mrow.focus .pill{background:#0a1530;color:#fff}.mrow.on.focus .pill{background:#2f9e44}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mskin{text-align:left;background:rgba(255,255,255,.08);border-radius:16px;padding:10px;font-size:15px}
+.mskin .sw{height:64px;border-radius:10px;margin-bottom:8px}
+.mskin b{display:block;font-size:15px}.mskin span{display:block;color:#c9d5f5;font-size:12px;margin-top:2px;line-height:1.35}
+.mskin.focus{background:#fff;color:#0a1530}.mskin.focus span{color:#33427a}
+.mmsg{background:rgba(47,158,68,.2);border:1px solid rgba(47,158,68,.55);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.45;margin-top:14px}
+.moff{width:100%;height:50px;border-radius:25px;background:rgba(214,51,108,.35);font-size:17px;font-weight:700;margin-top:6px}
+.moff.focus{background:#ff5c8a;color:#fff}
 .mbtns{display:flex;gap:10px}.mbtns .b svg{width:22px;height:22px;display:block}
 </style>
 </head>
@@ -99,10 +121,23 @@ h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:
     <button class="ic nav" data-a="cursor"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 7-6 2-2 6z"/></svg></span><span class="lbl">Cursor</span><div class="det"><div class="ct">Cursor</div><div class="cv" id="cVal">Desligado</div><div class="cs">O controle vira mouse em qualquer app ou jogo</div></div></button>
     <button class="ic nav" data-a="perfmode"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L5 14h6l-1 8 8-12h-6l1-8z"/></svg></span><span class="lbl">Modo desempenho</span><div class="det"><div class="ct">Modo desempenho</div><div class="cv" id="mVal">Normal</div><div class="cs">Processador no máximo e jogo com prioridade</div></div></button>
     <button class="ic nav" data-a="rest"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg></span><span class="lbl">Modo descanso</span><div class="det"><div class="ct">Modo descanso</div><div class="cv">Desligar a tela</div><div class="cs">Os downloads continuam</div></div></button>
+    <button class="ic nav" data-a="modgow" id="cMod" hidden><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 4.6L19 8.3l-3.5 3.4.8 4.8L12 14.3l-4.3 2.2.8-4.8L5 8.3l4.8-.7z"/><path d="M5 21h14"/></svg></span><span class="lbl">Mod Menu</span><div class="det"><div class="ct">Mod Menu — God of War</div><div class="cv">Cheats e skins</div><div class="cs">Liga e desliga sem sair do jogo</div></div></button>
     <button class="ic nav danger" data-a="closeall" id="cAll"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg></span><span class="lbl">Fechar tudo</span><div class="det"><div class="ct">Fechar tudo</div><div class="cv">Fechar todos os apps</div><div class="cs" id="aSub"></div></div></button>
   </div>
   <div class="edtip">A esconde ou mostra o ícone · B ou "Pronto" termina</div>
   <div class="hints" id="hints"></div>
+</div>
+<div class="modp" id="modPanel" hidden>
+  <div class="kick">Dentro do jogo · sem sair</div>
+  <h2>Mod Menu — God of War</h2>
+  <div class="msub">A liga/desliga na hora. Selo de cada item: <b>a testar</b> na sua versão — só vira aprovado depois do seu teste. Ligar faz backup do save antes. B volta.</div>
+  <div id="modMsg"></div>
+  <h3>Cheats</h3>
+  <div id="modCheats"></div>
+  <button class="moff nav" data-a="modoff">Desligar tudo</button>
+  <h3>Skins e trajes</h3>
+  <div class="mgrid" id="modSkins"></div>
+  <div class="msub" style="margin-top:14px">Traje oficial se escolhe na tela de trajes ao começar jogo novo (o jogo não troca no meio da fase) — clicar aqui liga o desbloqueio. Recolor precisa das texturas capturadas na sua ISO neste PC. Personagem de outro jogo seria modelo 3D de outra empresa: não dá pra baixar nem prometer.</div>
 </div>
 <script src="overlay.js"></script>
 </body>

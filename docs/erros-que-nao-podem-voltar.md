@@ -211,3 +211,14 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   de ligar, Desligar tudo volta ao normal. Codigos documentados mas selo
   'a testar' ate o teste real dele na ISO dublada. Skins: trajes oficiais
   do jogo + recolors conceito; personagem de outro jogo nao e prometido.
+- Mod Menu DENTRO do jogo (1.42.0): aba no menu do botao do meio so quando
+  God of War/PCSX2 esta rodando; toggle nao fecha o menu, B volta pra
+  central. Cheat liga/desliga na hora via PINE (IPC do PCSX2, TCP local
+  28011) SO depois de confirmar o serial SCUS-97399 carregado; pnach
+  continua de reserva pra abertura. Cheat que ja estava ligado desde a
+  abertura so desliga de vez ao reiniciar (menu avisa). Backup do save no
+  maximo 1x/12h. Skins clicaveis: traje oficial nao troca no meio da fase
+  (clique liga desbloqueio de tesouros; escolha na tela de trajes/novo
+  jogo), recolor via texture replacement pendente de dump da ISO dele,
+  nunca fingir instantaneo nem baixar modelo de outro jogo. Selo 'a
+  testar' em tudo ate o teste real dele.

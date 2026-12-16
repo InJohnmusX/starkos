@@ -958,7 +958,7 @@
 
   // Mod Menu God of War: cheats pnach (a testar na ISO dele) + galeria de trajes
   async function renderModGow(body) {
-    body.innerHTML = extraHead('Mod Menu — God of War', 'Cheats do PCSX2 sem mexer na ISO. Selo: a testar na sua versão dublada — só vira aprovado depois do seu teste. Ligar faz backup do save antes. Vale na próxima abertura do jogo.') +
+    body.innerHTML = extraHead('Mod Menu — God of War', 'Cheats sem mexer na ISO. Dentro do jogo: aperte o botão do meio e abra a aba Mod Menu pra ligar/desligar na hora. Selo: a testar na sua versão dublada — só vira aprovado depois do seu teste. Ligar faz backup do save antes.') +
       '<div class="f14rowbtns"></div><div class="f14list"><p class="muted">Carregando...</p></div>';
     bindExtraBack(body);
     const st = window.stark && stark.modGow ? await stark.modGow('estado') : null;
@@ -966,29 +966,20 @@
     if (!st || st.erro) { list.innerHTML = '<p class="muted">Não deu pra ler o Mod Menu agora.</p>'; return; }
     let on = new Set(st.on || []);
     const btns = body.querySelector('.f14rowbtns');
-    const aplicar = async () => { const r = await stark.modGow('aplicar', [...on]); toast(r && r.erro ? 'Erro: ' + r.erro : on.size ? 'Mod Menu ligado (' + on.size + ') — abra o God of War' : 'Mod Menu desligado — jogo normal'); renderExtra(); };
+    const aplicar = async () => { const r = await stark.modGow('aplicar', [...on]); toast(r && r.erro ? 'Erro: ' + r.erro : (r && r.msg) || (on.size ? 'Mod Menu ligado (' + on.size + ')' : 'Mod Menu desligado — jogo normal')); renderExtra(); };
     btns.appendChild(navBtn('round wide small danger', 'Desligar tudo', () => { on = new Set(); aplicar(); }));
     list.innerHTML = '';
     st.cheats.forEach(c => {
-      const row = el('div', 'f14listrow', '<div class="f14listtx"><b>' + esc(c.nome) + '</b><span>' + (on.has(c.id) ? 'Ligado · a testar' : 'Desligado') + '</span></div>');
+      const row = el('div', 'f14listrow', '<div class="f14listtx"><b>' + esc(c.nome) + '</b><span>' + (on.has(c.id) ? 'Ligado' : 'Desligado') + ' · ' + esc(c.efeito || '') + ' · selo: a testar' + (c.pendenteReiniciar ? ' · desliga de vez ao reiniciar o jogo' : '') + '</span></div>');
       row.appendChild(navBtn('pill small', on.has(c.id) ? 'Desligar' : 'Ligar', () => { on.has(c.id) ? on.delete(c.id) : on.add(c.id); aplicar(); }));
       list.appendChild(row);
     });
-    const skins = [
-      ['Chef of War', 'Traje oficial do jogo — Desafio dos Deuses. Orbes azuis x3.', 'linear-gradient(135deg,#f5f5f5,#c9a227)'],
-      ['Bubbles', 'Traje oficial do jogo — Desafio dos Deuses. Orbes verdes x3.', 'linear-gradient(135deg,#37b6ff,#0b5fa5)'],
-      ['Tycoonius', 'Traje oficial do jogo — Desafio dos Deuses. Dano x2, orbes vermelhas x4.', 'linear-gradient(135deg,#2b2b3a,#8a6d1f)'],
-      ['Dairy Bastard', 'Traje oficial do jogo — Desafio dos Deuses. Magia infinita.', 'linear-gradient(135deg,#fff,#222)'],
-      ['Ares Armor', 'Traje oficial do jogo — Desafio dos Deuses. Dano x2, defesa maior.', 'linear-gradient(135deg,#7a0d0d,#2b2b2b)'],
-      ['Kratos Dourado (recolor StarkOS)', 'Conceito original nosso — aplicar depende de dump de texturas no seu PC (pendente).', 'linear-gradient(135deg,#ffd700,#8a6d1f)'],
-      ['Kratos Gelo (recolor StarkOS)', 'Conceito original nosso — aplicar depende de dump de texturas no seu PC (pendente).', 'linear-gradient(135deg,#bfefff,#2563eb)'],
-      ['Kratos Sombra (recolor StarkOS)', 'Conceito original nosso — aplicar depende de dump de texturas no seu PC (pendente).', 'linear-gradient(135deg,#111,#4c1d95)']
-    ];
     list.appendChild(el('h3', '', 'Galeria de trajes e skins'));
-    list.appendChild(el('p', 'muted', 'Trajes oficiais são do próprio jogo (desbloqueiam no Desafio dos Deuses; o cheat Tesouros/extras pode ajudar — a testar). Personagem de outro jogo seria modelo 3D de outra empresa: não dá pra prometer nem baixar. Recolors são conceitos nossos, ainda não aplicados.'));
+    list.appendChild(el('p', 'muted', 'Clique numa skin pra aplicar o caminho seguro dela. Traje oficial se escolhe na tela de trajes ao começar jogo novo (o jogo não troca no meio da fase) — clicar liga o desbloqueio de tesouros/extras. Recolor precisa das texturas capturadas na sua ISO neste PC. Personagem de outro jogo seria modelo 3D de outra empresa: não dá pra prometer nem baixar.'));
     const grid = el('div', 'f14romgrid');
-    skins.forEach(([nome, desc, bg]) => {
-      const card = el('div', 'f14rom', '<div style="height:90px;border-radius:10px;background:' + bg + '"></div><b>' + esc(nome) + '</b><div class="muted">' + esc(desc) + '</div>');
+    (st.skins || []).forEach(k => {
+      const card = navBtn('f14rom', '', async () => { sndOk(); const r = await stark.modGow('skin', k.id); toast((r && (r.msg || r.erro)) || 'Skin aplicada'); renderExtra(); });
+      card.innerHTML = '<div style="height:90px;border-radius:10px;background:' + k.bg + '"></div><b>' + esc(k.nome) + '</b><div class="muted">' + esc(k.desc) + ' Selo: a testar.</div>';
       grid.appendChild(card);
     });
     list.appendChild(grid);

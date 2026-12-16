@@ -22,7 +22,45 @@ function setFocus(el, silent) {
   el.classList.add('focus'); el.focus({ preventScroll: true });
   if (!silent) beep(1250, 0, 0.12);
 }
+let modAberto = false, modOn = new Set();
+function modRender(st, focoA) {
+  if (!st || st.erro) { $('modMsg').innerHTML = '<div class="mmsg">Não deu pra ler o Mod Menu agora.</div>'; return; }
+  modOn = new Set(st.on || []);
+  $('modMsg').innerHTML = st.msg ? '<div class="mmsg">' + st.msg.replace(/</g, '&lt;') + '</div>' : '';
+  $('modCheats').innerHTML = (st.cheats || []).map(c =>
+    '<button class="mrow nav' + (modOn.has(c.id) ? ' on' : '') + '" data-a="mod:' + c.id + '"><span class="mtx"><b>' + c.nome + '</b><span>' +
+    (modOn.has(c.id) ? 'Ligado' : 'Desligado') + ' · ' + c.efeito + ' · selo: ' + c.selo +
+    (c.pendenteReiniciar ? ' · desliga de vez ao reiniciar o jogo' : '') + '</span></span><span class="pill">' + (modOn.has(c.id) ? 'Desligar' : 'Ligar') + '</span></button>').join('');
+  $('modSkins').innerHTML = (st.skins || []).map(k =>
+    '<button class="mskin nav" data-a="skin:' + k.id + '"><span class="sw" style="display:block;background:' + k.bg + '"></span><b>' + k.nome + '</b><span>' + k.desc + ' Selo: ' + k.selo + '.</span></button>').join('');
+  const alvo = focoA && document.querySelector('#modPanel [data-a="' + focoA + '"]');
+  setFocus(alvo || document.querySelector('#modCheats .nav'), true);
+  const f = focused && focused.closest('#modPanel'); if (f) focused.scrollIntoView({ block: 'nearest' });
+}
+async function modAct(a) {
+  beep(700, 1300, 0.18);
+  try {
+    if (a === 'modgow') { modAberto = true; $('modPanel').hidden = false; modRender(await S.modGow('estado')); return; }
+    if (a === 'modoff') return modRender(await S.modGow('desligar'), 'modoff');
+    if (a.startsWith('mod:')) { const id = a.slice(4); modOn.has(id) ? modOn.delete(id) : modOn.add(id); return modRender(await S.modGow('aplicar', [...modOn]), a); }
+    if (a.startsWith('skin:')) return modRender(await S.modGow('skin', a.slice(5)), a);
+  } catch (e) { $('modMsg').innerHTML = '<div class="mmsg">Erro no Mod Menu: ' + String(e && e.message || e).replace(/</g, '&lt;') + '</div>'; }
+}
+function modFecha() { modAberto = false; $('modPanel').hidden = true; setFocus($('cMod'), true); }
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#modPanel [data-a]'); if (b) act(b.dataset.a); });
 function move(dir) {
+  if (modAberto) {
+    const list = [...document.querySelectorAll('#modPanel .nav')].filter(e => e.offsetParent !== null);
+    if (!focused || !list.includes(focused)) return setFocus(list[0]);
+    const a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    let best = null, bs = Infinity;
+    for (const el of list) { if (el === focused) continue; const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
+      const m = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy, sd = dir === 'right' || dir === 'left' ? dy : dx;
+      if (m <= 4) continue; if ((dir === 'left' || dir === 'right') && Math.abs(sd) > 70) continue;
+      const sc = m + Math.abs(sd) * 2.5; if (sc < bs) { bs = sc; best = el; } }
+    if (best) { setFocus(best); best.scrollIntoView({ block: 'nearest' }); }
+    return;
+  }
   if (volAdj) { if (dir === 'left' || dir === 'right') setVol(vol + (dir === 'right' ? 5 : -5)); return; }
   const list = navs();
   if (!focused || !list.includes(focused)) return setFocus(list[0]);
@@ -44,7 +82,7 @@ function setVol(v) { vol = Math.max(0, Math.min(100, v)); showVol(vol, false); b
 function showVol(v, muted) { $('vVal').textContent = muted ? 'Mudo' : v + '%'; $('vBar').style.width = (muted ? 0 : v) + '%'; }
 
 // modo editar: escolhe quais ícones aparecem na central (salva na hora, o jogo continua rodando)
-function applyHidden() { document.querySelectorAll('.ic').forEach(b => b.classList.toggle('off', hidden.includes(b.dataset.a))); }
+function applyHidden() { document.querySelectorAll('.ic').forEach(b => b.classList.toggle('off', b.dataset.a !== 'modgow' && hidden.includes(b.dataset.a))); }
 function setEdit(on) {
   editing = on; document.body.classList.toggle('editing', on);
   $('bEdit').textContent = on ? 'Pronto' : 'Editar ícones'; $('bEdit').classList.toggle('on', on);
@@ -52,6 +90,7 @@ function setEdit(on) {
   else { const f = [...document.querySelectorAll('.ic')].find(b => !b.classList.contains('off')); setFocus(f || $('bEdit'), true); }
 }
 function act(a) {
+  if (a === 'modgow' || a === 'modoff' || a.startsWith('mod:') || a.startsWith('skin:')) return modAct(a); // Mod Menu nao fecha o menu do meio
   if (busy) return;
   if (a === 'edit') { beep(700, 1300, 0.18); return setEdit(!editing); }
   if (editing) {
@@ -83,6 +122,7 @@ function onKey(k) {
   if (['up', 'down', 'left', 'right'].includes(k)) move(k);
   else if (k === 'a') { if (focused) act(focused.dataset.a); }
   else if (k === 'x' && volAdj) { beep(700, 1300, 0.18); S.overlayAction('mute'); }
+  else if (k === 'b' && modAberto) { beep(700, 380, 0.16); modFecha(); }
   else if (k === 'b' && !$('mBtns').hidden) { beep(700, 380, 0.16); $('mBtns').hidden = true; setFocus($('mCard'), true); }
   else if (k === 'b' && editing) { beep(700, 380, 0.16); setEdit(false); }
   else if (k === 'b' && volAdj) { beep(700, 380, 0.16); setAdj(false); }
@@ -104,6 +144,7 @@ S.onOverlayInfo(d => {
   if (d && d.wifiOnly) { const w = d.wifi || {}; $('wVal').textContent = !w.online ? 'Sem internet' : w.ssid ? 'Wi-Fi' : 'Conectado'; $('wSub').textContent = w.ssid ? `${w.ssid}${w.signal != null ? ' · sinal ' + w.signal + '%' : ''}` : (w.online ? 'Pelo cabo' : 'Confira a conexão'); return; }
   if (d === null) { info.perfMode = !info.perfMode; $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal'; return; }
   info = d || {}; setAdj(false); $('mBtns').hidden = true;
+  modAberto = false; $('modPanel').hidden = true; $('cMod').hidden = !info.modGow; // aba Mod Menu so com God of War rodando
   hidden = info.hidden || []; editing = false; document.body.classList.remove('editing'); $('bEdit').textContent = 'Editar ícones'; $('bEdit').classList.remove('on'); applyHidden();
   $('pHud').textContent = info.hud ? 'A tira do canto da tela' : 'A mostra no canto da tela';
   $('mVal').textContent = info.perfMode ? 'Máximo' : 'Normal';

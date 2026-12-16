@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.41.9 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.41\.9"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.0 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.0"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -494,7 +494,17 @@ const regras = [
   ['1.41.7 loja: selo de controle real (completo/parcial/so teclado/sem informacao) no card e pagina, filtro so com controle',
     () => /Controle completo/.test(store) && /Controle parcial/.test(store) && /Só teclado e mouse/.test(store) && /Sem informação confirmada/.test(store) && /Só jogos com controle/.test(store) && /cats\.includes\(28\)/.test(main) && /cats\.includes\(18\)/.test(main) && /'unknown'/.test(main)],
   ['1.41.9 Mod Menu God of War: pnach sem mexer ISO, backup save, desligar tudo, selo a testar, skins honestas',
-    () => /GOW_CHEATS/.test(main) && /SCUS-97399_/.test(main) && /mod-gow-/.test(main) && /EnableCheats/.test(main) && /Mod Menu — God of War/.test(f14) && /a testar/.test(f14) && /Desligar tudo/.test(f14) && /Chef of War/.test(f14) && /modelo 3D de outra empresa/.test(f14)],
+    () => /GOW_CHEATS/.test(main) && /SCUS-97399_/.test(main) && /mod-gow-/.test(main) && /EnableCheats/.test(main) && /Mod Menu — God of War/.test(f14) && /a testar/.test(f14) && /Desligar tudo/.test(f14) && /Chef of War/.test(main) && /modelo 3D de outra empresa/.test(f14)],
+  ['1.42.0 Mod Menu DENTRO do jogo: aba no menu do meio so com GoW rodando, toggle nao fecha menu, B volta',
+    () => /modGow: gowRodando\(\)/.test(main) && /data-a="modgow"/.test(ovh) && /id="modPanel"/.test(ovh)
+      && /cMod'\)\.hidden = !info\.modGow/.test(ov) && /Mod Menu nao fecha o menu do meio/.test(ov)
+      && /k === 'b' && modAberto/.test(ov) && /Desligar tudo/.test(ovh)],
+  ['1.42.0 cheat na hora via PINE so depois de confirmar serial SCUS-97399; pnach reserva; backup com limite',
+    () => /28011/.test(main) && /EnablePINE/.test(main) && /SCUS\[-\_\]\?97399/.test(main) && /nao escreve/.test(main)
+      && /gowEscritas/.test(main) && /12 \* 3600e3/.test(main) && /pendenteReiniciar/.test(main)],
+  ['1.42.0 skins clicaveis honestas: oficial desbloqueia (troca no novo jogo), recolor pendente de dump, sem modelo de outro jogo',
+    () => /GOW_SKINS/.test(main) && /nao troca no meio da fase/.test(main) && /LoadTextureReplacements/.test(main)
+      && /Não aplicado ainda/.test(main) && /modelo 3D de outra empresa/.test(ovh) && /skin:/.test(ov) && /modGow\('skin'/.test(f14)],
 ];
 
 
