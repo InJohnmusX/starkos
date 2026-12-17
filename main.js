@@ -630,7 +630,7 @@ public static class StarkHelper {
     } catch {}
     string pend = null; DateTime pendUntil = DateTime.MinValue; var done = new HashSet<long>(); var pidKind = new Dictionary<uint, string>();
     string closedName = null; DateTime closeUntil = DateTime.MinValue; // jogo que acabou de ser fechado: a Steam não pode abrir ele de novo
-    bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false, overlayFailSent = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue; int prevBtn = 0;
+    bool stark = false, mine = true, gameMouse = false, overlayMode = false, kbdMode = false, emuSent = false, overlayFailSent = false, modComboDown = false; DateTime lastPendSeen = DateTime.MinValue, lastCmd = DateTime.MinValue, lastResume = DateTime.MinValue, lastModCombo = DateTime.MinValue; int prevBtn = 0;
     PT lastPos; GetCursorPos(out lastPos); LII lii = new LII(); lii.size = 8; GetLastInputInfo(ref lii); uint lastInput = lii.time;
     long lastPad = 0, lastPadOut = 0, lastInject = 0, lastFix = 0; string heldDir = null; long dirNext = 0; double accX = 0, accY = 0; int wheelWait = 0, wheelWaitX = 0;
     Out("PRONTO"); Out("PID|" + Process.GetCurrentProcess().Id);
@@ -1006,6 +1006,10 @@ public static class StarkHelper {
             });
           }
           guideDown = guide;
+          // Mod Menu estilo jogo: LB+RB juntos ou RB+X abre/fecha sobre o jogo
+          bool modCombo = ((btn & 0x0300) == 0x0300) || ((btn & 0x4200) == 0x4200);
+          if (modCombo && !modComboDown && (DateTime.UtcNow - lastModCombo).TotalMilliseconds > 600) { lastModCombo = DateTime.UtcNow; Out("MODCOMBO"); }
+          modComboDown = modCombo;
           bool padActive = btn != 0 || Math.Abs(lx) > 9000 || Math.Abs(ly) > 9000 || Math.Abs(rx) > 9000 || Math.Abs(ry) > 9000;
           long nowT = DateTime.UtcNow.Ticks;
           // avisa de tempos em tempos enquanto o controle está em uso (antes avisava só na primeira mexida
@@ -1590,6 +1594,7 @@ function onHelper(line) {
   if (line === 'PRONTO') { log('ajudante pronto'); emuOn = false; gameMinimized = false; updateCursorWin(); sendCmd('uacnormal'); if (hidApi) hidApi.ensure(); } // ajudante novo avisa EMU/GAMEMIN de novo (setinha e estado não ficam presos) e deixa a tela de permissão do Windows clicável com o controle
   else if (line === 'FRONT') bringToFront();
   else if (line.startsWith('LOG|')) log('ajudante: ' + line.slice(4));
+  else if (line === 'MODCOMBO') { log('MODCOMBO (LB+RB/RB+X)'); toggleModMenu(); }
   else if (line === 'COMBO') { log('COMBO (botao do meio fora da home)'); if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) hideKbd(); else showOverlay(); } // botão do meio com o teclado aberto fecha o teclado (o foco está no jogo)
   else if (line === 'GUIDE') { log('GUIDE (botao do meio)');
     if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) { hideKbd(); return; }
@@ -1612,7 +1617,8 @@ function onHelper(line) {
   }
   else if (line.startsWith('SNAP|')) { if (!snapLogged) { snapLogged = true; log('fundo ao vivo: fotos do jogo funcionando'); } if (win && win.isVisible() && !win.isMinimized()) win.webContents.send('live-snap', line.slice(5)); }
   else if (line.startsWith('PAD|')) {
-    if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
+    if (modWin && !modWin.isDestroyed() && modWin.isVisible()) modWin.webContents.send('pad', line.slice(4));
+    else if (kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible()) kbdWin.webContents.send('pad', line.slice(4));
     else if (overlay && overlay.isVisible()) overlay.webContents.send('pad', line.slice(4));
   }
   else if (line.startsWith('VOL|') || line.startsWith('BAT|') || line.startsWith('PERF|')) {
@@ -2211,6 +2217,31 @@ function setHud(on) {
   hudWin.showInactive();
   clearInterval(hudT); hudT = setInterval(() => { if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) sendCmd('perf|get'); }, 1500);
   sendCmd('perf|get');
+}
+let modWin = null;
+function toggleModMenu() {
+  if (modWin && !modWin.isDestroyed() && modWin.isVisible()) return hideModMenu();
+  if (!gowRodando()) { log('MODCOMBO fora do God of War: ignorado'); return; }
+  if (overlay && overlay.isVisible()) hideOverlay();
+  if (!modWin || modWin.isDestroyed()) {
+    const b = require('electron').screen.getPrimaryDisplay().bounds;
+    modWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, transparent: true, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
+    modWin.setAlwaysOnTop(true, 'screen-saver'); modWin.setMenu(null);
+    modWin.loadFile(path.join(__dirname, 'src', 'modmenu.html'));
+    modWin.on('closed', () => { modWin = null; });
+  }
+  reancora(modWin);
+  if (hidApi) hidApi.cloakWant(true); // isolamento: jogo nao mexe atras do mod menu
+  modWin.show(); modWin.focus(); updateCursorWin();
+  sendCmd('overlay|on');
+  try { sendCmd('fronthwnd|' + modWin.getNativeWindowHandle().readBigInt64LE(0).toString()); } catch (e) {}
+  log('mod menu sobre o jogo aberto (LB+RB/RB+X)');
+}
+function hideModMenu() {
+  if (hidApi && !(overlay && overlay.isVisible()) && !(kbdWin && !kbdWin.isDestroyed() && kbdWin.isVisible())) hidApi.cloakWant(false);
+  sendCmd('overlay|off'); sendCmd('resume');
+  if (modWin && !modWin.isDestroyed()) modWin.hide();
+  updateCursorWin(); log('mod menu sobre o jogo fechado');
 }
 let ovHideTk = 0;
 let ovWatchT = null; // vigia continuo do menu preso (showOverlay/hideOverlay)
@@ -5917,6 +5948,7 @@ function gowRodando() {
     && lastEmuLaunch && lastEmuLaunch.emu === 'PCSX2' && gowEh(lastEmuLaunch.nome + ' ' + lastEmuLaunch.rom);
 }
 let gowBootOn = []; // cheats que ja estavam ligados quando o jogo abriu (pnach)
+let gowPausado = false, gowFlagTicks = 0; // pausa p/ cena (Hydra); flags de save nao sao reescritas sem parar
 function gowAoAbrir(nome) { if (gowEh(nome)) gowBootOn = (gowModLoad().on || []).slice(); }
 // --- PINE (IPC do PCSX2): escrita na memoria EE com o jogo rodando ---
 let pineSock = null, pineOk = false, pineEstado = 'desconhecido', pineBusy = false, pineFalhas = 0, pineVerificou = false;
@@ -5987,7 +6019,7 @@ function gowEscritas(on, vidaVal) { // codigo PS2: 0=8bit 1=16bit 2=32bit; E=con
 let gowFreezeT = null, gowFreezeMs = 0;
 function gowFreezeSync() {
   const on = gowModLoad().on || [];
-  const quer = on.length && gowRodando();
+  const quer = on.length && gowRodando() && !gowPausado;
   const ms = on.includes('vida') ? 80 : 400; // vida: barra nao pode cair visivelmente entre escritas
   if (quer && gowFreezeT && ms !== gowFreezeMs) { clearInterval(gowFreezeT); gowFreezeT = null; }
   if (quer && !gowFreezeT) {
@@ -6007,6 +6039,7 @@ function gowFreezeSync() {
       if (!atual.length || !gowRodando()) return gowFreezeSync();
       if (!pineSock) { if (++pineFalhas % 5 === 1) pineConecta(); return; }
       if (!pineOk) return;
+      const soContinuos = tickN > 12 ? atual.filter(id => ['vida','magia','orbes'].includes(id)) : atual; // flags de save (poderes/olhos/tesouros): escreve no comeco e para, nao martela durante cena/carregamento (Hydra)
       if (atual.includes('vida')) { // guarda E001453B 1079597E: le 16bit, so escreve se for o Kratos
         const a = Buffer.alloc(4); a.writeUInt32LE(0x0079597E, 0);
         pinePede([[1, a]], r => {
@@ -6015,9 +6048,9 @@ function gowFreezeSync() {
           const guarda = r.length >= 7 ? r.readUInt16LE(5) : null;
           const vidaVal = guarda === 0x453B ? 0x43480000 : guarda === 0x3F80 ? 0x3F800000 : 0;
           if (!vidaVal) pineLog('mod gow: vida infinita aguardando guarda do Kratos (lido ' + (guarda == null ? '?' : '0x' + guarda.toString(16)) + '), nao escreve');
-          escreve(tickN % 5 === 0 ? atual : atual.filter(id => id === 'vida'), vidaVal); // 80ms so vida; resto a 400ms, sem inundar o PINE
+          escreve(tickN % 5 === 0 ? soContinuos : soContinuos.filter(id => id === 'vida'), vidaVal); // 80ms so vida; resto a 400ms, sem inundar o PINE
         });
-      } else escreve(atual, 0);
+      } else escreve(soContinuos, 0);
     }, ms);
     if (gowFreezeT.unref) gowFreezeT.unref();
   } else if (!quer && gowFreezeT) { clearInterval(gowFreezeT); gowFreezeT = null; gowFreezeMs = 0; pineFecha(); pineEstado = 'desconhecido'; }
@@ -6026,7 +6059,7 @@ setInterval(() => { try { gowFreezeSync(); if (!gowRodando()) gowBootOn = []; } 
 function gowEstado(msg) {
   const st = gowModLoad(); const on = st.on || [];
   return {
-    on, rodando: gowRodando(), pine: pineEstado, msg: msg || null,
+    on, rodando: gowRodando(), pine: pineEstado, pausado: gowPausado, msg: msg || null,
     cheats: GOW_CHEATS.map(([id, nome, , efeito, selo]) => ({ id, nome, efeito, selo: selo || 'a testar', pendenteReiniciar: gowBootOn.includes(id) && !on.includes(id) })),
     skins: GOW_SKINS.map(([id, nome, tipo, desc, bg]) => ({ id, nome, tipo, desc, bg, selo: 'a testar' }))
   };
@@ -6106,6 +6139,9 @@ ipcMain.handle('mod:gow', (e, acao, dados) => {
     if (acao === 'estado') { gowFreezeSync(); return gowEstado(); }
     if (acao === 'aplicar') return gowAplicar(Array.isArray(dados) ? dados.filter(id => GOW_CHEATS.some(c => c[0] === id)) : []);
     if (acao === 'desligar') return gowAplicar([]);
+    if (acao === 'pausar') { gowPausado = true; gowFreezeSync(); return gowEstado('Cheats pausados: entre na cena (ex.: boca da Hydra) sem escrita na memória. Depois retome aqui. O que já estava no save continua.'); }
+    if (acao === 'retomar') { gowPausado = false; gowFreezeSync(); return gowEstado('Cheats retomados.'); }
+    if (acao === 'fechar') { hideModMenu(); return gowEstado(); }
     if (acao === 'skin') return gowSkin(String(dados || ''));
   } catch (err) { log('mod gow: ' + err); return { erro: String(err && err.message || err) }; }
   return null;

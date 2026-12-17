@@ -307,3 +307,23 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
 - Dois passos a frente: janela de menu/painel criada uma vez (central, teclado,
   aviso, HUD) e REANCORADA na tela principal a cada abertura (reancora/setBounds),
   pra mudanca de tela/escala nunca deixar painel fora do lugar ou cortado.
+
+- Mod Menu estilo jogo (pedido do Joao 2026-12-17): LB+RB juntos ou RB+X abre
+  painel compacto SOBRE a tela do God of War (janela transparente sempre no
+  topo, reancorada), navegavel por controle com isolamento (cloak) pra o jogo
+  nao mexer atras; A liga/desliga na hora via PINE, Desligar tudo, selo
+  "a testar". O caminho antigo (botao do meio > Mod Menu) fica de reserva.
+  Limite honesto: PCSX2 em tela cheia exclusiva pode ficar por cima de janela
+  comum; o StarkOS usa always-on-top nivel screen-saver (mesmo da central,
+  que ja aparece sobre o jogo) — provar no PC dele.
+- Hydra (softlock na boca, repetiu 2026-12-17): causa NAO provada sem o PC/ISO.
+  O que era nosso e foi corrigido: o freeze reescrevia TODOS os cheats a cada
+  80/400 ms, inclusive flags de save (poderes FFFF, olhos, tesouros) durante
+  cena/carregamento — agora flags de save sao escritas so no comeco e param
+  (continuos: vida/magia/orbes), e o mod menu tem "Pausar cheats (cena/Hydra)"
+  que para toda escrita na memoria. Perfil PCSX2 conferido: EE cycle 0/skip 0
+  (sem overclock de EE), CdvdPrecache ligado. Teste guiado no PC dele:
+  1) Desligar tudo + reiniciar o jogo + entrar na boca: travou = ISO ripada
+  sem dado da cena (provavel) ou perfil; 2) passou = era cheat/escrita;
+  3) se travar so com cheats, ligar um por vez (poderes primeiro suspeito).
+  Nao baixar ISO/BIOS.

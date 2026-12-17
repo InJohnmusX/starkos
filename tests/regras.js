@@ -2,7 +2,7 @@
 // Se alguma regra quebrar, a atualização não é publicada.
 const fs = require('fs'), path = require('path');
 const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n'); // no Windows o git troca as quebras de linha
-const main = R('main.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), smain = R('saves-main.js'), pkg = R('package.json');
+const main = R('main.js'), modh = R('src/modmenu.html'), modj = R('src/modmenu.js'), app = R('src/app.js'), ov = R('src/overlay.js'), ovh = R('src/overlay.html'), pre = R('preload.js'), cur = R('src/cursor.html'), kbd = R('src/keyboard.js'), f14 = R('src/features1400.js'), f14css = R('src/features1400.css'), fmain = R('features-main.js'), cmain = R('console-main.js'), smain = R('saves-main.js'), pkg = R('package.json');
 const updScr = R('src/update-screen.js'), updCss = R('src/update-screen.css'), instNsh = R('build/installer.nsh');
 const hid = R('hidhide-main.js'), compilaAjudante = R('tools/compilar-ajudante.js'), depoisEmpacotar = R('tools/depois-de-empacotar.js');
 const store = R('src/store.js'), css = R('src/style.css'), idx = R('src/index.html'), noticeH = R('src/notice.html'), noticeJ = R('src/notice.js'), estrelaH = R('src/estrela.html'), estrelaJ = R('src/estrela.js'), estrelas = R('estrelas.js');
@@ -527,6 +527,10 @@ const regras = [
     () => /SyncToHostRefreshRate', 'false'/.test(main) && /VsyncEnable', 'false'/.test(main) && /vuThread', 'true'/.test(main) && /EECycleSkip', '0'/.test(main) && /NominalScalar', '1'/.test(main)],
   ['1.42.5 vida infinita: cada guarda protege UMA escrita, nunca escreve no maximo sem guarda (crash todos mods)',
     () => /E001453B 1079597E/.test(main) && /E0013F80 1079597E/.test(main) && /20795978 3F800000/.test(main) && !/2079597C/.test(main) && !/20302D18/.test(main) && /0x3F80 \? 0x3F800000/.test(main) && /Vida infinita.*'a testar'/.test(main)],
+  ['1.42.6 mod menu estilo jogo: LB+RB/RB+X sobre o jogo, isolamento, pausa Hydra, flags sem martelar',
+    () => /MODCOMBO/.test(main) && /0x0300/.test(main) && /0x4200/.test(main) && /function toggleModMenu/.test(main)
+      && /modmenu\.html/.test(main) && /cloakWant\(true\)/.test(main) && /gowPausado/.test(main)
+      && /soContinuos/.test(main) && /Pausar cheats \(cena \/ Hydra\)/.test(modh) && /modGow\('fechar'\)/.test(modj)],
   ['1.42.6 central nao desloca/corta: icones em vw, fileira max-width, paineis reancorados ao abrir',
     () => /width:min\(74px,6\.1vw\)/.test(ovh) && /\.icons\{[^}]*max-width:100%/.test(ovh) && /\.cc\{[^}]*overflow:hidden/.test(ovh)
       && /function reancora\(w, frac\)/.test(main) && /reancora\(overlay\)/.test(main) && /reancora\(kbdWin, 0\.46\)/.test(main)
