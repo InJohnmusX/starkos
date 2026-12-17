@@ -48,6 +48,18 @@ const check = (nome, ok) => { console.log((ok ? 'ok    ' : 'FALHOU') + '  ' + no
     await pg.hover('[data-a="cursor"]'); await pad('a');
     check('Cursor: o botão Cursor manda ligar/desligar', await pg.evaluate(() => __acts.includes('cursor')));
     check('Menu sem erros', errs.length === 0);
+    // 1.42.6: central inteira dentro da tela mesmo em viewport estreita (escala da TV)
+    for (const w of [1280, 1024]) {
+      await pg.setViewportSize({ width: w, height: Math.round(w * 9 / 16) });
+      await pg.evaluate(() => __h.info({ game: true, title: 'Roblox Player', hidden: [] }));
+      await pg.waitForTimeout(200);
+      check('Central cabe sem cortar em ' + w + 'px', await pg.evaluate(() => {
+        const ics = [...document.querySelectorAll('.ic')].filter(e => e.offsetParent !== null);
+        const t = document.getElementById('title').getBoundingClientRect();
+        return ics.length > 0 && ics.every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })
+          && t.left >= 0 && document.documentElement.scrollLeft === 0;
+      }));
+    }
     if (errs.length) console.log('   erros: ' + errs.join(' | '));
   } finally {
     await b.close();

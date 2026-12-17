@@ -12,25 +12,25 @@ body.pad,body.pad *{cursor:none!important}
 button{font-family:inherit;color:#fff;cursor:pointer;border:0}
 button:focus{outline:none}
 /* central no estilo do PS5: uma faixa embaixo, o resto da tela continua aparecendo normal */
-.cc{position:absolute;left:0;right:0;bottom:0;padding:0 4vw 3.2vh;background:linear-gradient(to top,rgba(4,10,28,.96) 0%,rgba(4,10,28,.9) 62%,rgba(4,10,28,0) 100%);animation:up .22s ease-out}
+.cc{position:absolute;left:0;right:0;bottom:0;max-width:100vw;overflow:hidden;padding:0 4vw 3.2vh;background:linear-gradient(to top,rgba(4,10,28,.96) 0%,rgba(4,10,28,.9) 62%,rgba(4,10,28,0) 100%);animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
-.game{display:flex;align-items:center;gap:22px;padding-top:30px}
+.game{display:flex;align-items:center;gap:min(22px,1.6vw);padding-top:30px;min-width:0;max-width:100%}
 .gtxt{min-width:0;flex:0 1 auto}
 .kick{font-size:12px;letter-spacing:2px;color:#9fb6ff;text-transform:uppercase}
-h1{margin:4px 0 2px;font-size:26px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h1{margin:4px 0 2px;font-size:min(26px,2.6vw);max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sub{color:#c9d5f5;font-size:14px}
-.gbtns{display:flex;gap:10px;margin-left:auto}
-.b{height:48px;border-radius:24px;background:rgba(255,255,255,.12);font-size:16px;padding:0 24px;white-space:nowrap}
+.gbtns{display:flex;gap:min(10px,.8vw);margin-left:auto;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.b{height:48px;border-radius:24px;background:rgba(255,255,255,.12);font-size:min(16px,1.5vw);padding:0 min(24px,1.8vw);white-space:nowrap}
 .b.danger{background:rgba(214,51,108,.35)}
-.icons{display:flex;gap:12px;margin-top:22px;justify-content:center}
-.ic{position:relative;width:74px;height:74px;border-radius:20px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex:none;transition:transform .15s,background .15s}
-.ic .ico svg{width:32px;height:32px;display:block}
+.icons{display:flex;gap:min(12px,.9vw);margin-top:22px;justify-content:center;max-width:100%}
+.ic{position:relative;width:min(74px,6.1vw);height:min(74px,6.1vw);border-radius:20px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex:none;transition:transform .15s,background .15s}
+.ic .ico svg{width:min(32px,2.7vw);height:min(32px,2.7vw);display:block}
 .ic.danger{background:rgba(214,51,108,.28)}
 .ic .lbl{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);font-size:14px;white-space:nowrap;opacity:0;color:#dbe4ff}
 .ic.focus .lbl{opacity:1}
 .ic.focus{background:#fff;color:#0a1530;transform:scale(1.08)}
 .ic.danger.focus{background:#ff5c8a;color:#fff}
-.det{display:none;position:absolute;bottom:calc(100% + 18px);left:50%;transform:translateX(-50%);width:300px;background:#13214a;color:#fff;border-radius:18px;padding:16px 18px;text-align:left;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.det{display:none;position:absolute;bottom:calc(100% + 18px);left:50%;transform:translateX(-50%);width:min(300px,86vw);background:#13214a;color:#fff;border-radius:18px;padding:16px 18px;text-align:left;box-shadow:0 14px 40px rgba(0,0,0,.5)}
 .ic.focus .det{display:block}
 .ic:first-child .det{left:0;transform:none}
 .ic:last-child .det{left:auto;right:0;transform:none}

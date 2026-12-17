@@ -1729,6 +1729,7 @@ function noticeProxima() {
       noticeWin.setContentProtection(true); // não sai nas gravações e capturas
       noticeWin.loadFile(path.join(__dirname, 'src', 'notice.html'));
     }
+    try { noticeWin.setBounds({ x: b.x + b.width - 480, y: b.y + 28, width: 452, height: 128 }); } catch (e) {} // reancora se a tela/escala mudou
     const prefs = avisoPrefs();
     const dur = Math.max(4200, Math.min(8000, 3200 + (noticeAtual.title.length + noticeAtual.text.length) * 28));
     const send = () => {
@@ -1915,6 +1916,7 @@ function showKbd(opts) {
     kbdWin.setIgnoreMouseEvents(true); // clique atravessa: quem recebe é o app/jogo atrás do teclado
     kbdWin.loadFile(path.join(__dirname, 'src', 'keyboard.html'));
   }
+  reancora(kbdWin, 0.46);
   const g = gameInfo();
   if (hidApi) hidApi.cloakWant(true); // teclado aberto: controle some para o jogo, venha do menu, do Y ou do clique (condicionar ao jogo detectado desligava o cloak na transição menu->teclado)
   if (g.game && !g.web) avisaLimiteControle();
@@ -2090,6 +2092,16 @@ function wifiInfo() {
 ipcMain.handle('closeall', () => { if (appWin && !appWin.isDestroyed()) appWin.close(); qrClear(); sendCmd('closeall'); });
 
 let overlay = null;
+// Janela de menu/painel criada uma vez pode ficar fora do lugar se a tela/escala mudar
+// (TV, DPI): a cada abertura ela volta pra tela principal inteira, sem deslocar nem cortar.
+function reancora(w, frac) {
+  try {
+    if (!w || w.isDestroyed()) return;
+    const b = require('electron').screen.getPrimaryDisplay().bounds;
+    const h = frac ? Math.round(b.height * frac) : b.height;
+    w.setBounds({ x: b.x, y: b.y + b.height - h, width: b.width, height: h });
+  } catch (e) {}
+}
 function createOverlay() {
   const { screen } = require('electron');
   const b = screen.getPrimaryDisplay().bounds;
@@ -2195,6 +2207,7 @@ function setHud(on) {
     hudWin.setAlwaysOnTop(true, 'screen-saver'); hudWin.setIgnoreMouseEvents(true);
     hudWin.loadFile(path.join(__dirname, 'src', 'hud.html'));
   }
+  try { hudWin.setBounds({ x: b.x + 16, y: b.y + 16, width: 330, height: 46 }); } catch (e) {}
   hudWin.showInactive();
   clearInterval(hudT); hudT = setInterval(() => { if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) sendCmd('perf|get'); }, 1500);
   sendCmd('perf|get');
@@ -2204,6 +2217,7 @@ let ovWatchT = null; // vigia continuo do menu preso (showOverlay/hideOverlay)
 async function showOverlay() {
   if (hidApi) hidApi.cloakWant(true); // menu aberto: o jogo não enxerga o controle por trás
   if (!overlay) createOverlay();
+  reancora(overlay);
   ovHideTk++; overlay.setOpacity(1);
   overlayFromGame = !(win && win.isFocused());
   // abre na hora (o Wi-Fi demorava até 4 s para responder e o menu parecia travado); o Wi-Fi atualiza logo depois

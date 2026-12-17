@@ -151,8 +151,8 @@ const regras = [
     () => /descanso/.test(f14) && /restClock/.test(f14) && /suspender: false/.test(f14)],
   ['1.40 replay: desligado por padrao, buffer so quando ligado, atalho LB+RB/F9 salva na Galeria',
     () => /replay = \{ on: false \}/.test(f14) && /getDisplayMedia/.test(f14) && /saveReplay/.test(f14) && /Pictures/.test(fmain)],
-  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.5 e build inclui os arquivos',
-    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.5"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
+  ['1.40 integracao: features-main registrado, preload expoe feat, versao 1.42.6 e build inclui os arquivos',
+    () => /require\('\.\/features-main'\)/.test(main) && /feat:/.test(pre) && /"version": "1\.42\.6"/.test(pkg) && /features-main\.js/.test(pkg) && /console-main\.js/.test(pkg) && /saves-main\.js/.test(pkg)],
   ['1.40 papel de parede existente mantido (animado/personalizado), sem duplicar',
     () => /ANIMS/.test(app) && /pickWallpaper/.test(app) && /wallpaper:pick/.test(main)],
   ['1.40.1 vigia: limite de tentativas, modo Windows respeitado e nunca mata o Explorer',
@@ -527,6 +527,10 @@ const regras = [
     () => /SyncToHostRefreshRate', 'false'/.test(main) && /VsyncEnable', 'false'/.test(main) && /vuThread', 'true'/.test(main) && /EECycleSkip', '0'/.test(main) && /NominalScalar', '1'/.test(main)],
   ['1.42.5 vida infinita: cada guarda protege UMA escrita, nunca escreve no maximo sem guarda (crash todos mods)',
     () => /E001453B 1079597E/.test(main) && /E0013F80 1079597E/.test(main) && /20795978 3F800000/.test(main) && !/2079597C/.test(main) && !/20302D18/.test(main) && /0x3F80 \? 0x3F800000/.test(main) && /Vida infinita.*'a testar'/.test(main)],
+  ['1.42.6 central nao desloca/corta: icones em vw, fileira max-width, paineis reancorados ao abrir',
+    () => /width:min\(74px,6\.1vw\)/.test(ovh) && /\.icons\{[^}]*max-width:100%/.test(ovh) && /\.cc\{[^}]*overflow:hidden/.test(ovh)
+      && /function reancora\(w, frac\)/.test(main) && /reancora\(overlay\)/.test(main) && /reancora\(kbdWin, 0\.46\)/.test(main)
+      && /noticeWin\.setBounds/.test(main) && /hudWin\.setBounds/.test(main) && !/\.ic\{position:relative;width:74px/.test(ovh)],
   ['1.42.5 janela invisivel (Toy Story): frontpid inclui invisivel, restaura e adota; fechar descobre pid pelo nome',
     () => /janela INVISIVEL/.test(main) && /qrDiscoverPid/.test(main) && /fechar tem que funcionar mesmo assim/.test(main) && /ShowWindowAsync\(found, 5\)/.test(main)],
   ['1.42.4 freeze de vida rapido e PINE ocupado nao fecha socket',

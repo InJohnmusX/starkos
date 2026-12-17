@@ -292,3 +292,18 @@ Tudo que for feito ou corrigido no celular também ganha uma regra em `tests/reg
   cada guarda protege UMA escrita, nunca escreve em 0x79597C; guarda
   453B -> HP 200.0, guarda 3F80 (ISO dele) -> HP 1.0; freeze 80ms so
   vida, resto 400ms. Save backup antes-1425. Selo a testar.
+
+## 1.42.6 (central do botao do meio deslocada/cortada)
+- Video do Joao (2026-12-17): na tela inicial, apertar o botao do meio abria a
+  fileira de ajustes rapidos deslocada pra esquerda e cortada ("Roblox Player"
+  virava "blox Player", primeiro icone cortado na borda). Causa: a fileira tinha
+  tamanho fixo em px (13 icones de 74px + espacos = 1106px) centrada com
+  justify-content:center; em viewport mais estreita que o desenho (escala da
+  TV/DPI), o excesso transborda IGUAL pros dois lados e o primeiro icone some
+  pra fora da tela. Titulo/botoes fixos agravavam.
+- Correcao: icones/espacos/botoes/titulo em vw (min(74px,6.1vw) etc.), fileira
+  com max-width:100% e .cc com overflow:hidden — a central cabe inteira em
+  qualquer largura/escala, sem deslocar a tela inicial.
+- Dois passos a frente: janela de menu/painel criada uma vez (central, teclado,
+  aviso, HUD) e REANCORADA na tela principal a cada abertura (reancora/setBounds),
+  pra mudanca de tela/escala nunca deixar painel fora do lugar ou cortado.
