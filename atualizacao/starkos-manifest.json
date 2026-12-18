@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "versao": "1.4.1",
- "notas": "Correções do teste da 1.4.0: navegação e som, loja em bloco, instalar de verdade, Steam, YouTube e Guide, Snap escolhendo vídeo, Wi-Fi e Bluetooth, abertura oficial e atualização honesta.",
- "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.1/starkos-sistema-1.4.1.tar.gz",
- "sha256": "091bf49cc4bd78ef23ea1856baa99360271287b37ac5f539ffee53d4ef077237",
- "tamanho": 1987747,
+ "versao": "1.4.2",
+ "notas": "Som corrigido: navegação, YouTube e jogos com áudio no HDMI.\nYouTube agora abre no Chrome (baixa sozinho na primeira vez; enquanto isso abre no Firefox).\nSteam abre sem passo manual; fechar app/jogo fecha de verdade, com um aviso só.\nBotão do meio abre o Guide certo de primeira, sem tela rosa/preta.\nNavegador com seta automática, teclado ao clicar em campo de texto e sem cara de Firefox.\nHome: bloco ao vivo limpo, menu Start enxuto, fotos de personagem e contador de uso contando apps e jogos.",
+ "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.2/starkos-sistema-1.4.2.tar.gz",
+ "sha256": "8892247b85db59f75319436a6de5365bf3eef655ddb06416dc6fd01ed1fcb27f",
+ "tamanho": 2021264,
  "publicado_em": "2026-12-18",
  "requer_reiniciar": true
 }
