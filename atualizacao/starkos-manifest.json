@@ -1,0 +1,10 @@
+{
+ "schema": 1,
+ "versao": "1.4.1",
+ "notas": "Correções do teste da 1.4.0: navegação e som, loja em bloco, instalar de verdade, Steam, YouTube e Guide, Snap escolhendo vídeo, Wi-Fi e Bluetooth, abertura oficial e atualização honesta.",
+ "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.1/starkos-sistema-1.4.1.tar.gz",
+ "sha256": "091bf49cc4bd78ef23ea1856baa99360271287b37ac5f539ffee53d4ef077237",
+ "tamanho": 1987747,
+ "publicado_em": "2026-12-18",
+ "requer_reiniciar": true
+}
