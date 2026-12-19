@@ -10759,18 +10759,43 @@ function aplicarTema(){
   var el=document.getElementById("starkos-yt-cara");
   if(el&&el.textContent!==CSS)el.textContent=CSS;
   if(!el){
+    /* Claude (1.5.1): o CDP roda este script ANTES do documento
+       existir (addScriptToEvaluateOnNewDocument): document.head E
+       document.documentElement ainda sao null. O appendChild dava
+       erro, o resto do script nao rodava (nem o observador nem o
+       DOMContentLoaded) e a marca __starkosYt146 ja estava posta,
+       entao a injecao na pagina aberta voltava sem fazer nada:
+       "Tema StarkOS ligado" e o YouTube sem tema. Sem raiz ainda:
+       espera e tenta de novo. */
+    var raiz=document.head||document.documentElement;
+    if(!raiz)return false;
     el=document.createElement("style");
     el.id="starkos-yt-cara"; el.textContent=CSS;
-    (document.head||document.documentElement).appendChild(el);
+    raiz.appendChild(el);
   }
   return !!document.getElementById("starkos-yt-cara");
 }
 if(CARA){
-  aplicarTema();
-  try{new MutationObserver(function(){aplicarTema();})
-    .observe(document.documentElement,{childList:true,subtree:true});}
-  catch(e){}
-  document.addEventListener("DOMContentLoaded",aplicarTema);
+  var observando=false;
+  var vigiar=function(){
+    try{aplicarTema();}catch(e){}
+    if(!observando&&document.documentElement){
+      observando=true;
+      try{new MutationObserver(function(){try{aplicarTema();}catch(e){}})
+        .observe(document.documentElement,{childList:true,subtree:true});}
+      catch(e){}
+    }
+  };
+  vigiar();
+  document.addEventListener("readystatechange",vigiar);
+  document.addEventListener("DOMContentLoaded",vigiar);
+  if(!observando){
+    /* documentElement nasce logo depois: confere a cada quadro ate
+       existir (para sozinho) */
+    var tentar=function(){if(!observando){vigiar();
+      if(!observando)setTimeout(tentar,16);}};
+    setTimeout(tentar,0);
+  }
 }
 function postar(rota,corpo,cb){
   try{
@@ -19291,6 +19316,14 @@ def _cursor_loop():
         vigia += 1
         if vigia >= 30:  # ~0,5 s: Navegador morreu? seta morre junto
             vigia = 0
+            if (_cursor.get("origem") == "auto"
+                    and _cursor.get("dono") in _LANCADORES_JOGO
+                    and _frente_app() == _cursor.get("dono")
+                    and not _menu_janela["aberto"]
+                    and not _teclado_web["aberto"]
+                    and _jogo_no_lancador(_cursor.get("dono"))):
+                _lancador_entregar_controle(_cursor.get("dono"))
+                break
             if (((_cursor.get("origem") == "navegador"
                     and _frente_app() != "navegador")
                  or (_cursor.get("origem") == "sober"
@@ -19392,10 +19425,14 @@ def cursor_acao(data, _criar=None):
         # Mao guide 1.5.1: motion inicial minimo -- cliente que so
         # mostra a seta no 1o movimento (Electron/XWayland/gamescope)
         # ficava sem seta visivel ate mexer no analogico.
-        try:
-            cursor_mover(1, 0); cursor_mover(-1, 0)
-        except OSError:
-            pass
+        # Claude (1.5.1): esse movimento saia no MESMO instante em que
+        # o /dev/uinput criava o dispositivo -- o compositor ainda nem
+        # tinha aberto o evento novo (udev + libinput levam dezenas a
+        # centenas de ms) e o kernel joga fora evento sem leitor. A
+        # seta nao aparecia ("Cursor auto invisivel"). Agora espera o
+        # dispositivo ser aberto e traz a seta do canto onde o
+        # desligar a estacionou para perto do meio da tela.
+        _cursor_mostrar_depois(_cursor["fd"])
         _cursor["thread"] = threading.Thread(target=_cursor_loop, daemon=True)
         _cursor["thread"].start()
         registrar_evento("cursor")
@@ -19426,8 +19463,17 @@ def cursor_acao(data, _criar=None):
         # qualquer camada. Mitigacao ate o teste A/B no PC provar a
         # camada (ver RELATORIO).
         if _cursor["fd"] is not None:
+            # Claude (1.5.1): canto de BAIXO-DIREITA. A imagem da seta
+            # sai da ponta p/ baixo e p/ a direita: no canto de cima-
+            # esquerda (-10000,-10000) ela ficava INTEIRA na tela. Em
+            # baixo-direita sobra no maximo 1 pixel. E espera 60 ms
+            # antes de destruir: o kernel descarta o que o compositor
+            # ainda nao leu quando o dispositivo some (evdev_read
+            # devolve -ENODEV antes de ler a fila), entao o movimento
+            # se perdia e a seta ficava onde estava.
             try:
-                cursor_mover(-10000, -10000)
+                cursor_mover(10000, 10000)
+                time.sleep(0.06)
             except OSError:
                 pass
         _cursor["ativo"] = False; _cursor["eixos"] = [0, 0]
@@ -19481,6 +19527,8 @@ def _cursor_religar_navegador():
         return cursor_acao({"acao": "ligar", "origem": "discord"})
     if (_cursor.get("suspenso") and frente
             and _cursor.get("suspenso_dono") == frente):
+        if frente in _LANCADORES_JOGO and _jogo_no_lancador(frente):
+            return None  # jogo do Lutris/Heroic aberto: controle e dele
         return cursor_acao({"acao": "ligar", "origem": "auto",
                             "dono": frente})
     # suspenso de dono que nao esta mais na frente = zumbi: limpa
@@ -19490,6 +19538,132 @@ def _cursor_religar_navegador():
         _cursor["suspenso_dono"] = None
         _cursor_avisar()
     return None
+
+# --- Claude (1.5.1): seta visivel ao ligar ---
+def _cursor_mostrar_depois(fd, _dormir=None, _tela=None):
+    """Thread curta: espera o compositor abrir o dispositivo novo e
+    leva a seta do canto (onde o desligar estaciona) ate perto do
+    meio, em passos pequenos (passo grande = aceleracao do libinput
+    joga a seta longe). Para se o Cursor desligar no meio."""
+    dormir = _dormir or time.sleep
+    def trabalho():
+        try:
+            dormir(0.35)
+            if _cursor["fd"] != fd:
+                return
+            larg, alt = _tela or _resolucao_tela()
+            cursor_mover(10000, 10000)
+            passos = 24
+            for _ in range(passos):
+                if _cursor["fd"] != fd or not _cursor["ativo"]:
+                    return
+                cursor_mover(-max(1, larg // (2 * passos)),
+                             -max(1, alt // (2 * passos)))
+                dormir(0.012)
+        except OSError:
+            pass
+    t = threading.Thread(target=trabalho, daemon=True)
+    t.start()
+    return t
+# --- Claude (1.5.1): jogo aberto por Lutris/Heroic/Bottles ---
+# Esses apps sao "parcial" e ligam o Cursor AUTO (grab do controle).
+# O jogo que eles abrem roda DENTRO do mesmo flatpak, entao a frente
+# continua sendo o lancador e o Cursor nunca desligava: o jogo nao
+# recebia o controle. Agora: achou o .exe do jogo rodando no flatpak
+# do lancador -> Cursor sai (fica suspenso com o lancador de dono) e
+# volta sozinho quando o jogo fecha e o lancador esta na frente.
+_LANCADORES_JOGO = ("loja:net.lutris.Lutris",
+                    "loja:com.heroicgameslauncher.hgl",
+                    "loja:com.usebottles.bottles")
+_EXE_NAO_E_JOGO = ("setup", "install", "unins", "redist", "vcredist",
+                   "dxsetup", "directx", "dotnet", "winetricks",
+                   "explorer.exe", "services.exe", "winedevice.exe",
+                   "plugplay.exe", "svchost.exe", "rpcss.exe",
+                   "conhost.exe", "start.exe", "wineboot.exe",
+                   "winemenubuilder.exe", "rundll32.exe", "tabtip.exe",
+                   "steam.exe", "epicgameslauncher", "galaxyclient",
+                   "eadesktop", "ubisoftconnect", "upc.exe")
+_lancador_jogo = {"vigia": None}
+def _jogo_no_lancador(app, _proc_raiz="/proc"):
+    """True se ha um .exe de jogo rodando no flatpak do lancador
+    (environ FLATPAK_ID=<id> + cmdline com .exe). Instalador,
+    redistribuivel e processos do proprio Wine nao contam. Sem
+    prova = False (o Cursor continua como antes)."""
+    fid = app.split(":", 1)[1] if ":" in app else app
+    marca = b"FLATPAK_ID=" + fid.encode() + b"\0"
+    try:
+        nomes = os.listdir(_proc_raiz)
+    except Exception:
+        return False
+    for nome in nomes:
+        if not nome.isdigit():
+            continue
+        try:
+            bruto = open(os.path.join(_proc_raiz, nome, "cmdline"),
+                         "rb").read()
+        except Exception:
+            continue
+        if b".exe" not in bruto.lower():
+            continue
+        args = [a.decode("utf-8", "ignore").lower()
+                for a in bruto.split(b"\0") if a]
+        exes = [a for a in args if a.endswith(".exe")]
+        if not exes:
+            continue
+        exe = exes[-1].replace("\\", "/").rsplit("/", 1)[-1]
+        if any(m in exe for m in _EXE_NAO_E_JOGO):
+            continue
+        try:
+            env = open(os.path.join(_proc_raiz, nome, "environ"),
+                       "rb").read()
+        except Exception:
+            continue
+        if marca in env:
+            return True
+    return False
+def _lancador_entregar_controle(dono, _dormir=None):
+    """Desliga a seta (controle solto p/ o jogo), deixa suspenso com
+    o lancador de dono e vigia: jogo fechou e o lancador voltou a
+    frente -> religa o Cursor auto. Lancador saiu -> esquece."""
+    print("starkos: jogo aberto pelo %s: Cursor auto sai, controle "
+          "vai p/ o jogo" % dono, flush=True)
+    cursor_acao({"acao": "desligar"})
+    _cursor["suspenso"] = True
+    _cursor["suspenso_dono"] = dono
+    _cursor_avisar()
+    if _lancador_jogo["vigia"] is not None:
+        return
+    dormir = _dormir or time.sleep
+    def vigia():
+        try:
+            while True:
+                dormir(1.0)
+                if _cursor.get("suspenso_dono") != dono \
+                        or not _cursor.get("suspenso"):
+                    return
+                if _cursor["ativo"]:
+                    return  # Joao ligou o Cursor na mao: nao mexe
+                frente = _frente_app()
+                if frente != dono:
+                    if frente is None or dono not in _externos_vivos():
+                        _cursor["suspenso"] = False
+                        _cursor["suspenso_dono"] = None
+                        _cursor_avisar()
+                        return
+                    continue
+                if _menu_janela["aberto"] or _teclado_web["aberto"]:
+                    continue
+                if not _jogo_no_lancador(dono):
+                    _cursor["suspenso"] = False
+                    cursor_acao({"acao": "ligar", "origem": "auto",
+                                 "dono": dono, "silencioso": True})
+                    return
+        finally:
+            _lancador_jogo["vigia"] = None
+    _lancador_jogo["vigia"] = threading.Thread(target=vigia,
+                                               daemon=True)
+    _lancador_jogo["vigia"].start()
+    return _lancador_jogo["vigia"]
 
 # --- Mao 7 (1.4.9): Cursor automatico SO no boas-vindas do Sober ---
 # Relato: "Welcome to Sober" com botao Continue nao clicava com o

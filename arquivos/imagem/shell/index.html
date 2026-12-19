@@ -2050,8 +2050,17 @@ body.comSnapDividida #extras144{max-width:68vw}
    grade ocupando a altura toda com o espaco distribuido por igual
    entre as linhas (align-content:space-between), colunas fixas
    alinhadas a esquerda e respiro uniforme rotulo/valor. */
-.detalheNovo .detColuna .detSecao{display:flex;flex-direction:column}
-.detalheNovo .detColuna .detMeta{flex:1;min-height:0;align-content:space-between;align-items:start;column-gap:22px;row-gap:12px;font-size:16px;line-height:1.4}
+.detalheNovo .detColuna .detSecao{display:flex;flex-direction:column;flex:none}
+.detalheNovo .detColuna .detMeta{align-content:start;align-items:start;column-gap:22px;row-gap:16px;font-size:17px;line-height:1.4}
+/* Joao 2026-12-19 17:46: espaco grande demais entre as linhas do
+   Detalhes (Generos longe do Lancado). Linhas compactas com um
+   espacinho pequeno entre os itens, sem esticar o card; a altura
+   que sobra distribui: capa um pouco mais alta (segue quase
+   quadrada, sem cortar a arte) + respiro entre capa e Detalhes
+   -- sem vao novo embaixo. */
+.detalheNovo .detColuna{justify-content:space-between}
+.detalheNovo .detColuna .detCapa{aspect-ratio:1.18}
+.detalheNovo .detColuna .detSecao{padding:16px 20px}
 .detalheNovo .detColuna .detMeta>div{min-width:0}
 .detalheNovo .detColuna .detMeta b{margin-bottom:2px}
 /* Joao 2026-12-19 17:29: capa "quadrada, mas nao quadrada quadrada"

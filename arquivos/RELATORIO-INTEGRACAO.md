@@ -167,9 +167,9 @@ Contra a integrada:
 
 ## Pacote local (sem publicar)
 
-- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.570.818 bytes,
+- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.572.187 bytes,
   33 arquivos (+pacote.json), com regra polkit, sem chave.
-- SHA-256: 0cb8a27f18cce9df0f5e53b4fcb0502e9b76b759fd0522ed89e9bb53002d6929
+- SHA-256: 36d9656a1f62ab0cb222a12987d06ed5dea48985f5aa258f7f0620d28729f304
 - Manifest local em `pacote/starkos-manifest.json`
   (requer_reiniciar true) — NÃO foi para o repositório.
 - Simulação: raiz falsa com a 1.5.0 → aplicar 1.5.1 ok
@@ -235,6 +235,37 @@ Contra a integrada:
   Depois disso é esperar o Claude terminar (b)(c)(d);
   publicar só com "Pode lançar a 1.5.1" explícito do João.
 
+- Parte (b)(c)(d) do Claude (main ec5ad71, patch em texto,
+  só backend) conferida manualmente e implantada inteira —
+  nada já estava, nada recusado (sem binário/script):
+  (d) tema YouTube morria no appendChild com document.head/
+  documentElement null (CDP injeta antes do documento) e a
+  marca impedia a 2ª injeção; agora espera a raiz e vigia
+  readystatechange/DOMContentLoaded. (c) jogo .exe aberto por
+  Lutris/Heroic/Bottles: Cursor auto sai (~0,5 s), fica
+  suspenso com o lançador de dono, volta quando o jogo fecha;
+  religar barrado com jogo aberto; limite: jogo nativo Linux
+  sem .exe segue como antes. Seta: ligar espera 0,35 s e traz
+  do canto em 24 passos; desligar estaciona em baixo-direita
+  + 60 ms antes de destruir. (b) Guide: sem defeito novo no
+  aperto; hipóteses p/ PC (opção "botão Guia foca o Steam",
+  flash preto da janela nova) — nada a implantar.
+  Testes: prova própria 13/13 (proc falso, mostrar/estacionar,
+  religar barrado, guarda do tema), teste-backend
+  TESTES_130_OK, loja-mao2 0 falhas, chrome-youtube TUDO OK,
+  integração headless 31/31 (com o ajuste 17:46 abaixo). A testar no PC: tema visível no
+  YouTube, seta aparece/some no Discord/Lutris, controle no
+  jogo do Lutris/Heroic. Base pronta p/ lançar; publicar só
+  com "Pode lançar a 1.5.1" do João.
+
+- Ajuste João 17:46 (prévia): Detalhes compactado — linhas
+  com espacinho pequeno (16px) entre itens, alinhadas, sem
+  esticar o card (antes space-between espalhava as linhas);
+  altura que sobrou distribuída na capa um pouco mais alta
+  (quase quadrada) + respiro capa/Detalhes, sem vão embaixo.
+  Prévia 04 regenerada e conferida visualmente; check novo
+  de gaps entre linhas no teste de integração (31/31).
+
 ## A testar (só o PC do João prova)
 
 - Prévias: Guide maior/destaque e página do jogo nova (ok dele).
@@ -262,4 +293,8 @@ Contra a integrada:
 - Recado na main: f990499 + ajuste 12077f7 + parte (a)/layout dc8c38b (só RECADOS.md).
 - Ramo base-1.5.1 parte (a)+layout: 751eb4a.
 - Ajuste anel/fotos (João 17:38): ramo d26d55f, recado 45cab07.
+- Polimento Detalhes/capa/foto tela cheia (João 17:43): ramo
+  0173953, recado 00783b9. Claude entregou (b)(c)(d) na main
+  (ec5ad71) durante este ajuste — recebido, ainda NÃO
+  conferido/implantado; é o próximo passo antes de lançar.
 - Repo local da integrada: merges bc07959/52647d0/91316af + correções de integração.
