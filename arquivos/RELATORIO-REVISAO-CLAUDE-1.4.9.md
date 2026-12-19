@@ -39,3 +39,26 @@ mesmo assim — corrigido junto.
 - `py_compile` do backend ok.
 A testar no PC: Guide abrindo em jogo escuro sem atraso,
 fundo fresco ao reabrir, notícias sem internet.
+
+## Revisão geral do Claude na 1.5.0 (780313a + 6d5c21a) — implantado
+Achado importante CONFERE: backend aceitava POST de qualquer site
+(fetch simples p/ 127.0.0.1:8765 executava desinstalar/acesso
+remoto/etc.) e DNS rebinding lia respostas. Implantado na base
+1.5.0 com dois ajustes sobre o patch dele:
+- Host: só hostname loopback (127.0.0.1/localhost, porta livre) —
+  travar 8765 quebrava teste local em porta efêmera; rebinding é o
+  nome, não a porta. Origin da shell continua exata (8765).
+- Origem de extensão sozinha NÃO basta (qualquer extensão
+  instalada postaria): extensão passa pelo token do boot, e o
+  fetch de campo do teclado ganhou o token que faltava.
+POST Origin de fora = 403 + log RECUSA-ORIGEM; youtube-diag e
+programa local sem Origin continuam. Também implantados os dois
+detalhes da revisão 16:45: exceção em notícias marca cache de
+falha (e solta a trava) e log CAP2-SEM-TEMPO quando o teto corta
+a 2ª captura. Sudoers sem argumentos: fica para pensar com o João
+(assinatura do pacote), não mexido.
+Prova local: teste-revisao-geral-claude-150.py 14/14,
+teste-revisao-claude-149.py 0 falhas, mao3-guide-sem-cinza 0,
+mao5-guide 0, noticias-foto nenhuma falha, py_compile ok.
+A testar no PC: Navegador/YouTube/teclado funcionando igual,
+RECUSA-ORIGEM não aparecendo em uso normal.

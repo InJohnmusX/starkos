@@ -3461,6 +3461,12 @@ def _capturar_fundo_guide(_runner=None, _which=None, _dormir=None):
             # mesmo suspeita e, se a 2a falhar, a 1a fica.
             (_dormir or time.sleep)(0.15)
             _resta = 1.6 - (time.monotonic() - _inicio_cap)
+            if _resta < 0.3:
+                # Revisao Claude 1.5.0: registrar quando o teto
+                # corta a 2a captura e o quadro suspeito vira
+                # fundo; o log no PC diz se isso acontece de fato.
+                print("starkos: CAP2-SEM-TEMPO 1a=%.2fs resta=%.2fs"
+                      % (1.6 - _resta - 0.15, _resta), flush=True)
             tmp2 = tmp + "2"
             r2 = (_grim_capturar(tmp2, _runner=_runner,
                                  _which=_which,
@@ -13137,15 +13143,24 @@ def noticias_jogos(_fetch=None, _jogos=None):
             return {"ok": bool(velhas), "noticias": velhas,
                     "fonte": "Steam", "cache": bool(velhas)}
         _noticias_jogos_mem["rodando"] = True
+    r = None
     try:
         r = _noticias_jogos_buscar()
+    except Exception:
+        # Revisao Claude 1.5.0: excecao tambem e falha -- sem
+        # marcar, a proxima abertura redisparava o lote todo.
         with _noticias_jogos_lock:
-            _noticias_jogos_mem["falha_t"] = \
-                0 if r.get("noticias") else time.time()
-        return r
+            _noticias_jogos_mem["falha_t"] = time.time()
+            velhas = list(_noticias_jogos_mem["v"])
+        return {"ok": bool(velhas), "noticias": velhas,
+                "fonte": "Steam", "cache": bool(velhas)}
     finally:
         with _noticias_jogos_lock:
             _noticias_jogos_mem["rodando"] = False
+            if r is not None:
+                _noticias_jogos_mem["falha_t"] = \
+                    0 if r.get("noticias") else time.time()
+    return r
 
 def _noticias_jogos_buscar(_fetch=None, _jogos=None):
     agora = time.time()
@@ -19225,7 +19240,8 @@ browser.runtime.onMessage.addListener(function(m,sender,sendResponse){
   if(!m)return;
   if(m.tipo==="campo"){
     fetch(API+"/api/teclado-web",{method:"POST",
-      headers:{"Content-Type":"application/json"},
+      headers:{"Content-Type":"application/json",
+        "X-StarkOS-Navegador":TOKEN},
       body:JSON.stringify({acao:"campo",valor:m.valor||"",
         senha:!!m.senha,rotulo:m.rotulo||"",tipo:m.campoTipo||"",
         host:m.host||""})}).catch(function(){});
@@ -21855,6 +21871,55 @@ def home_extras(_agora=None, _buscar_clima=True):
         "atalhos_guide": _atalhos_guide(aviso, continuar)}
 
 
+# --- Revisao geral Claude 1.5.0: so o StarkOS fala com o backend ---
+# Antes qualquer pagina aberta no Navegador/YouTube podia mandar
+# POST simples p/ 127.0.0.1:8765 (backend le JSON de qualquer
+# Content-Type, nao olhava Origin/Host): ligar acesso remoto,
+# desinstalar, instalar, abrir/fechar apps sem o Joao tocar em
+# nada. DNS rebinding (nome apontando p/ 127.0.0.1) ainda LIA as
+# respostas (arquivos, galeria, conta). Agora: Host so local
+# (mata rebinding) e POST com Origin de fora = 403, menos a shell
+# (mesma origem), o youtube-diag (so numeros validados) e quem
+# manda o token do boot (extensao do Navegador; origem de extensao
+# sozinha NAO basta -- qualquer extensao instalada postaria).
+# Sem Origin = programa local (helpers/curl): navegador sempre
+# manda Origin em POST de outra origem.
+_ORIGENS_STARKOS = ("http://127.0.0.1:8765", "http://localhost:8765")
+_HOSTS_STARKOS = ("127.0.0.1", "localhost")  # hostname; porta livre
+# (rebinding e o NOME apontando p/ loopback; porta nao muda isso e
+# travar 8765 quebrava teste local em porta efemera)
+_POST_DE_FORA_OK = ("/api/youtube-diag",)
+def _requisicao_confiavel(metodo, caminho, cabecalhos, _token_ok=None):
+    host = str(cabecalhos.get("Host") or "").strip().lower()
+    host = host.rsplit(":", 1)[0] if ":" in host else host
+    if host and host not in _HOSTS_STARKOS:
+        return False, "host"
+    if metodo != "POST":
+        return True, ""
+    origem = cabecalhos.get("Origin")
+    if origem is None:
+        return True, ""  # programa local, nao navegador
+    origem = str(origem).strip().lower()
+    if origem in _ORIGENS_STARKOS:
+        return True, ""
+    if caminho.split("?", 1)[0] in _POST_DE_FORA_OK:
+        return True, ""
+    tok = (_token_ok or _nav_token_ok)(
+        cabecalhos.get("X-StarkOS-Navegador"))
+    if tok:
+        return True, ""
+    return False, "origem"
+def _recusar_origem(handler, metodo):
+    ok, motivo = _requisicao_confiavel(metodo, handler.path,
+                                       handler.headers)
+    if ok:
+        return False
+    print("starkos: RECUSA-ORIGEM %s %s Host=%r Origin=%r"
+          % (motivo, handler.path[:80], handler.headers.get("Host"),
+             handler.headers.get("Origin")), flush=True)
+    handler.send_json({"ok": False, "erro": "recusado"}, 403)
+    return True
+# --- fim revisao geral Claude 1.5.0 ---
 class H(SimpleHTTPRequestHandler):
     def __init__(self,*a,**k): super().__init__(*a, directory=SHELL_DIR, **k)
     def log_message(self,*a): pass
@@ -21863,6 +21928,8 @@ class H(SimpleHTTPRequestHandler):
         self.send_header("Content-Type","application/json; charset=utf-8")
         self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
+        if _recusar_origem(self, "GET"):
+            return
         u = urlparse(self.path)
         if u.path=="/api/status": return self.send_json(status())
         if u.path=="/api/rede": return self.send_json(rede_estado())
@@ -22232,6 +22299,8 @@ class H(SimpleHTTPRequestHandler):
             self._sem_cache = False
         return super().end_headers()
     def do_POST(self):
+        if _recusar_origem(self, "POST"):
+            return
         try: n=max(0,min(int(self.headers.get("Content-Length",0)),1048576))
         except Exception: n=0
         try: data=json.loads(self.rfile.read(n) or b"{}")
