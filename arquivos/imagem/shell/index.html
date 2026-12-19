@@ -2013,15 +2013,34 @@ body.comSnapDividida #extras144{max-width:68vw}
 .detSobre{flex:1;min-height:0;display:flex;flex-direction:column}
 .detSobre .detDesc{max-height:none;flex:1;min-height:0}
 /* compacto p/ caber inteiro em 1080p sem rolar a pagina */
-.detalheNovo .detInfo{gap:8px;min-height:0;overflow:hidden}
+.detalheNovo .detInfo{gap:6px;min-height:0;overflow:hidden}
+.detalheNovo .detInfo .sub{margin:0;font-size:15px}
+.detalheNovo .detChip{padding:6px 13px;font-size:14.5px}
+.detalheNovo .rodaInfo{margin:0;padding:8px 12px;font-size:15.5px}
 .detalheNovo .detColuna{overflow:hidden}
-.detalheNovo .detDesc{font-size:16px;line-height:1.5}
-.detalheNovo .detTitulo{font-size:44px}
-.detalheNovo .detPreco{font-size:30px}
-.detalheNovo .detAcao{padding:14px 18px}
-.detalheNovo .detAcao.primaria{padding:16px 20px;font-size:22px}
-.detalheNovo .detFotos{grid-template-columns:repeat(3,minmax(0,296px));justify-content:space-between}
-.detalheNovo .detSecao{padding:18px 22px}
+.detalheNovo .detDesc{font-size:15px;line-height:1.45}
+.detalheNovo .detSobre h2{font-size:20px;margin-bottom:4px}
+.detalheNovo .detSobre .dicaRola{font-size:13px;opacity:.65;margin-top:6px}
+.detalheNovo .detAcao small{font-size:13.5px;line-height:1.35}
+.detalheNovo .detTitulo{font-size:40px}
+.detalheNovo .detPreco{font-size:28px}
+.detalheNovo .detAcao{padding:10px 16px}
+.detalheNovo .detAcao.primaria{padding:12px 18px;font-size:21px}
+/* Joao 2026-12-19 17:38: anel branco da selecao cortado na borda
+   esquerda do botao + fotos muito separadas. Causas: .detInfo com
+   overflow:hidden sem folga (o scale da selecao + anel de 3px
+   passava da borda e era cortado) e fotos limitadas a 296px com
+   space-between (vaos enormes entre elas). Correcao: folga interna
+   de 10px na coluna (padding + margem negativa, layout nao muda),
+   escala de selecao menor nos blocos largos da pagina e fotos
+   preenchendo a largura com espacamento pequeno e uniforme. */
+.detalheNovo .detInfo{padding:10px;margin:-10px}
+.detalheNovo .detAcao.sel{transform:scale(1.015)}
+.detalheNovo .detFotos .tile.sel{transform:scale(1.02)}
+.detalheNovo .detSobre.sel{transform:scale(1.008)}
+.detalheNovo .detFotos{grid-template-columns:repeat(3,1fr);gap:12px;justify-content:stretch}
+.detalheNovo .detFotos:has(>.tile:nth-child(4)){grid-template-columns:repeat(6,1fr);gap:10px}
+.detalheNovo .detSecao{padding:12px 20px}
 .detalheNovo .detSecao h2{margin-bottom:8px;font-size:21px}
 /* Joao 2026-12-19 17:29: capa "quadrada, mas nao quadrada quadrada"
    (quase quadrada, levemente retangular 4/3) e o mesmo nas fotos.

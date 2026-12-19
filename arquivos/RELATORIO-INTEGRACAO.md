@@ -167,9 +167,9 @@ Contra a integrada:
 
 ## Pacote local (sem publicar)
 
-- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.568.398 bytes,
+- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.569.958 bytes,
   33 arquivos (+pacote.json), com regra polkit, sem chave.
-- SHA-256: 4af6a6e9c9cb191301b47e55c75b7503537bc9f19fa1ab008f9ce86f1249498e
+- SHA-256: 212f0cb2f631716abad65ffeb065901e826760515e7c45be5b1a6e82a5b859ff
 - Manifest local em `pacote/starkos-manifest.json`
   (requer_reiniciar true) — NÃO foi para o repositório.
 - Simulação: raiz falsa com a 1.5.0 → aplicar 1.5.1 ok
@@ -197,6 +197,22 @@ Contra a integrada:
   cortado (prévia 04 conferida visualmente).
 - Ramo/recado desta integração: ver seção final abaixo.
 
+- Ajuste João 17:38 (prévia 04): anel branco da seleção no
+  "Comprar na Steam" estava cortado na esquerda e as fotos
+  estavam muito separadas. Causas: `.detInfo` com
+  `overflow:hidden` sem folga (scale da seleção + anel de 3px
+  passava da borda) e fotos limitadas a 296px com
+  `space-between`. Correção: folga interna de 10px na coluna
+  (padding + margem negativa), escala de seleção menor nos
+  blocos largos (botão 1.015, foto 1.02, Sobre 1.008 — mesmo
+  risco conferido nos outros selecionáveis da página), fotos
+  preenchendo a largura com gap uniforme de 12px (4+ fotos:
+  6 colunas, gap 10px), coluna direita compactada para o
+  Sobre continuar inteiro. Checks novos no teste de
+  integração: anel inteiro, gaps ≤16px, Sobre dentro da tela.
+  Integração headless 26/26, foto-loja 13/13, loja-mao2
+  0 falhas. Prévia 04 regenerada e conferida visualmente.
+
 ## A testar (só o PC do João prova)
 
 - Prévias: Guide maior/destaque e página do jogo nova (ok dele).
@@ -221,5 +237,6 @@ Contra a integrada:
 ## Commits
 
 - Ramo `base-1.5.1`: 330f647 + ajuste capa/fotos 4/3 a6289ee (texto em `arquivos/`, sem chave/manifest/release).
-- Recado na main: f990499 + ajuste 12077f7 (só RECADOS.md).
+- Recado na main: f990499 + ajuste 12077f7 + parte (a)/layout dc8c38b (só RECADOS.md).
+- Ramo base-1.5.1 parte (a)+layout: 751eb4a.
 - Repo local da integrada: merges bc07959/52647d0/91316af + correções de integração.
