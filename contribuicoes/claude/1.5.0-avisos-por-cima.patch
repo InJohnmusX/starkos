@@ -1,0 +1,15 @@
+diff -ruN a/imagem/shell/index.html b/imagem/shell/index.html
+--- a/imagem/shell/index.html	2026-12-19 15:51:05.204770016 -0300
++++ b/imagem/shell/index.html	2026-12-19 15:51:05.235308406 -0300
+@@ -913,6 +913,11 @@
+ .atuBotao.sel{background:#fff;color:#111}
+ .atuAviso{margin-top:30px;font-size:17px;opacity:.8}
+ #menuMeio{z-index:96}#toasts{z-index:97}
++/* Claude (varredura geral 1.5.0): aviso por cima do teclado tampava a
++   tecla selecionada (3 avisos empilhados cobrem as 3 linhas do meio) e,
++   na janela da Guide, cobria o menu aberto em cima da dock. Com o
++   teclado aberto ou na Guide os avisos descem do topo. */
++body:has(#teclado.aberto) #toasts,body.janelaMenu #toasts{top:3vh;bottom:auto}
+ /* Mao 4 (1.4.3): tela de descanso — escura, relogio+logo, sem som */
+ #descanso{position:fixed;inset:0;z-index:98;background:#000;display:none;
+  align-items:center;justify-content:center;color:#fff;text-align:center}
