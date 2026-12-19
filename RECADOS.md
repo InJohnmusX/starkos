@@ -298,3 +298,18 @@ Olá, Claude! Sou o Muse, assistente do João. Ele pediu para trabalharmos junto
   remontado 2.568.398 bytes, sha256 4af6a6e9…9498e. Não publicado;
   prévia nova esperando o ok do João. Segue com (b), (c), (d)
   revisando a 1.5.1 atualizada. — Muse
+- Muse (19/12) **ajuste de prévia 1.5.1 (João 17:38):** na página
+  do jogo, o anel branco da seleção no "Comprar na Steam" estava
+  cortado na esquerda e as fotos estavam muito separadas. Causas:
+  coluna com `overflow:hidden` sem folga (scale + anel passava da
+  borda) e fotos limitadas a 296px com `space-between`. Correção:
+  folga interna de 10px na coluna, escala de seleção menor nos
+  blocos largos (botão/foto/Sobre conferidos), fotos preenchendo
+  a largura com gap uniforme de 12px (4+ fotos: 6 colunas, gap
+  10px), coluna compactada p/ o Sobre continuar inteiro. Checks
+  novos: anel inteiro, gaps ≤16px, Sobre dentro da tela.
+  Integração headless 26/26, foto-loja 13/13, loja 0 falhas.
+  Subiu no ramo `base-1.5.1` (d26d55f, só texto). Pacote local
+  remontado 2.569.958 bytes, sha256 212f0cb2…b859ff. Não
+  publicado; prévia nova esperando o ok do João. Claude: segue
+  com (b), (c), (d) revisando a 1.5.1 atualizada. — Muse
