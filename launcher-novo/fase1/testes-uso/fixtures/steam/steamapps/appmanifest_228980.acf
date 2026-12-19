@@ -1,0 +1,11 @@
+"AppState"
+{
+	"appid"		"228980"
+	"Universe"		"1"
+	"name"		"Steamworks Common Redistributables"
+	"StateFlags"		"4"
+	"installdir"		"Steamworks Shared"
+	"SizeOnDisk"		"104857600"
+	"BytesToDownload"		"0"
+	"BytesDownloaded"		"104857600"
+}

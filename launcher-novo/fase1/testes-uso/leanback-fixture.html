@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fixture Leanback (DOM real capturado, sem conta)</title>
+<!--
+  Fixture que reproduz o DOM REAL do youtube.com/tv capturado no PC do
+  João em 2026-12-19 (probe-pc2.json): ytlr-* são TAGS, classes
+  ofuscadas + zylon-focus na cadeia de ancestrais, foco real em
+  :focus/activeElement com pílula branca rgb(241,241,241).
+  Contagens iguais às da sonda: ytlr-app x1, ytlr-guide-entry-renderer
+  x11, ytlr-button x14 (11 da guia + 3 do menu), ytlr-menu-item x3,
+  ytlr-compact-link-renderer x3, ytlr-thumbnail-details x3, :focus x1.
+  O CSS base abaixo simula o visual padrão do Leanback (fundo preto,
+  pílula branca no foco); o tema StarkOS entra por cima no teste.
+  Nenhum texto/conta real: rótulos são de exemplo.
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: rgb(0,0,0); color: #fff; font-family: system-ui, sans-serif;
+         width: 1920px; height: 1080px; overflow: hidden; }
+  ytlr-app { display: block; width: 1920px; height: 1080px; position: relative; }
+  ytlr-app-background-container { display: block; position: absolute; inset: 0; background: #000; }
+  ytlr-guide-response { display: block; position: absolute; left: 36px; top: 36px;
+                        width: 300px; padding: 22px 18px; }
+  ytlr-guide-entry-renderer { display: block; margin-bottom: 10px; }
+  ytlr-button { display: flex; align-items: center; gap: 14px; padding: 14px 22px;
+                border-radius: 999px; font-size: 25px; outline: none; }
+  /* Pílula branca do Leanback no foco real (igual à sonda/foto). */
+  ytlr-button:focus, yt-button-container:focus {
+    background: rgb(241,241,241); color: rgb(15,15,15); }
+  yt-icon { display: inline-block; width: 26px; height: 26px; border-radius: 8px;
+            background: currentColor; opacity: .85; flex: none; }
+  .palco { position: absolute; left: 400px; top: 54px; width: 1440px; }
+  .busca { width: 720px; margin-bottom: 34px; }
+  .busca input { width: 100%; font-size: 26px; padding: 16px 30px;
+                 background: #1f1f1f; color: #fff; border: 1px solid #333; }
+  ytlr-compact-link-renderer, ytlr-menu-item { display: block; width: 640px; margin-bottom: 12px; }
+  /* Na sonda, menu-item e button têm o MESMO retângulo (210,421,530,83). */
+  ytlr-menu-item ytlr-button { width: 100%; }
+  .fileira { display: flex; gap: 28px; margin-top: 44px; }
+  ytlr-thumbnail-details { display: block; width: 440px; padding-bottom: 16px; }
+  ytlr-thumbnail-details img { display: block; width: 440px; height: 248px; }
+  yt-formatted-string { display: block; font-size: 24px; padding: 14px 18px 0; }
+  ytlr-player-container, ytlr-player { display: none; }
+</style>
+</head>
+<body class="WEB_PAGE_TYPE_WELCOME landscape app-quality-root yt-icon-font-loaded">
+<ytlr-app>
+  <ytlr-app-background-container></ytlr-app-background-container>
+  <ytlr-player-container><ytlr-player><video></video></ytlr-player></ytlr-player-container>
+
+  <ytlr-guide-response>
+    <!-- 11 entradas da guia, classes ofuscadas como na sonda -->
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Início</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Shorts</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Inscrições</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Biblioteca</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Histórico</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Buscar</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Filmes</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Música</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Jogos</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Configurações</ytlr-button></ytlr-guide-entry-renderer>
+    <ytlr-guide-entry-renderer class="kUATW Xf8QZd"><ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Conta</ytlr-button></ytlr-guide-entry-renderer>
+  </ytlr-guide-response>
+
+  <div class="palco">
+    <div class="busca"><input type="search" role="searchbox" placeholder="Buscar no YouTube"></div>
+
+    <!-- Menu com o foco real no 1º item; ancestrais com zylon-focus,
+         igual à cadeia capturada na sonda (activeElement = ytlr-button). -->
+    <ytlr-compact-link-renderer class="EsYk6e zylon-focus">
+      <ytlr-menu-item class="oaz1oe WVlLcb ykVEzc hpbH0e zylon-focus zylon-ve">
+        <ytlr-button id="focado" class="iM3bAd aJ2IYc EZJGFd BZ345e zylon-focus zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Continuar assistindo</ytlr-button>
+      </ytlr-menu-item>
+    </ytlr-compact-link-renderer>
+    <ytlr-compact-link-renderer class="EsYk6e">
+      <ytlr-menu-item class="oaz1oe WVlLcb ykVEzc hpbH0e zylon-ve">
+        <ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Trocar de conta</ytlr-button>
+      </ytlr-menu-item>
+    </ytlr-compact-link-renderer>
+    <ytlr-compact-link-renderer class="EsYk6e">
+      <ytlr-menu-item class="oaz1oe WVlLcb ykVEzc hpbH0e zylon-ve">
+        <ytlr-button class="iM3bAd aJ2IYc EZJGFd zylon-ve" tabindex="-1" role="menuitem"><yt-icon class="ieYpu"></yt-icon>Sair</ytlr-button>
+      </ytlr-menu-item>
+    </ytlr-compact-link-renderer>
+
+    <div class="fileira">
+      <ytlr-thumbnail-details class="cFrowd">
+        <img alt="" src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='440' height='248'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff2e88'/%3E%3Cstop offset='1' stop-color='%235c0a33'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='440' height='248' fill='url(%23g)'/%3E%3C/svg%3E">
+        <yt-formatted-string class="XGffTd">Vídeo de exemplo um</yt-formatted-string>
+      </ytlr-thumbnail-details>
+      <ytlr-thumbnail-details class="cFrowd">
+        <img alt="" src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='440' height='248'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c3aed'/%3E%3Cstop offset='1' stop-color='%232a0a5c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='440' height='248' fill='url(%23g)'/%3E%3C/svg%3E">
+        <yt-formatted-string class="XGffTd">Vídeo de exemplo dois</yt-formatted-string>
+      </ytlr-thumbnail-details>
+      <ytlr-thumbnail-details class="cFrowd">
+        <img alt="" src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='440' height='248'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230ea5e9'/%3E%3Cstop offset='1' stop-color='%23082f49'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='440' height='248' fill='url(%23g)'/%3E%3C/svg%3E">
+        <yt-formatted-string class="XGffTd">Vídeo de exemplo três</yt-formatted-string>
+      </ytlr-thumbnail-details>
+    </div>
+  </div>
+</ytlr-app>
+<script>
+  // Foco real igual ao Leanback: activeElement é o ytlr-button.
+  document.getElementById('focado').focus();
+</script>
+</body>
+</html>
