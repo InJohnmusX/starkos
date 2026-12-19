@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Página Um — fixture</title>
+<style>
+  body{margin:0;background:#181820;color:#fff;font-family:system-ui,sans-serif;padding:48px 64px}
+  h1{font-size:44px} .linha{display:flex;gap:24px;margin:28px 0;align-items:center}
+  a,button{font-size:24px;color:#fff;background:#262633;border:2px solid #3a3a4a;
+    border-radius:16px;padding:20px 28px;text-decoration:none;cursor:pointer}
+  a:focus,button:focus,input:focus,img:focus,video:focus{outline:3px solid #ff2e88}
+  input{font-size:24px;padding:18px 24px;border-radius:28px;border:2px solid #3a3a4a;
+    background:#101014;color:#fff;width:720px}
+  img{width:480px;height:270px;object-fit:cover;border-radius:18px;background:#333}
+  video{width:640px;height:360px;background:#000;border-radius:18px}
+  #modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.7);z-index:9}
+  #modal.aberto{display:flex}
+  #modal .caixa{background:#22222e;padding:44px;border-radius:24px;text-align:center}
+  .alto{height:1600px;background:linear-gradient(#181820,#2a1230);border-radius:18px;
+    padding:30px;font-size:24px}
+</style></head>
+<body>
+  <h1>Página Um</h1>
+  <div class="linha">
+    <input id="busca" type="search" placeholder="Buscar aqui (A abre o teclado StarkOS)">
+  </div>
+  <div class="linha">
+    <a id="linkPagina2" href="pagina2.html">Ir p/ Página Dois</a>
+    <button id="btnModal" type="button">Abrir aviso</button>
+    <button id="btnVideo" type="button">Vídeo em tela cheia</button>
+  </div>
+  <div class="linha">
+    <img id="foto" tabindex="0" src="foto.png" alt="Foto da fixture">
+    <video id="video" tabindex="0" controls muted loop preload="auto" src="video.mp4"></video>
+  </div>
+  <div class="alto">Role com o analógico direito… fim da página lá embaixo.</div>
+  <div id="modal" role="dialog" aria-modal="true" aria-label="Aviso">
+    <div class="caixa">
+      <h2>Aviso da página</h2>
+      <p>B fecha este aviso sem voltar a página.</p>
+      <button id="btnFecharModal" type="button">Fechar aviso</button>
+    </div>
+  </div>
+  <script>
+    const modal = document.getElementById('modal');
+    document.getElementById('btnModal').addEventListener('click', () => {
+      modal.classList.add('aberto');
+      document.getElementById('btnFecharModal').focus();
+    });
+    document.getElementById('btnFecharModal').addEventListener('click',
+      () => modal.classList.remove('aberto'));
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') modal.classList.remove('aberto');
+    });
+    document.getElementById('btnVideo').addEventListener('click', async () => {
+      const v = document.getElementById('video');
+      v.currentTime = 3;
+      await v.play().catch(() => {});
+      if (v.requestFullscreen) await v.requestFullscreen().catch(() => {});
+    });
+  </script>
+</body></html>

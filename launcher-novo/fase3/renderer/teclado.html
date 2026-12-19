@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>StarkOS — teclado</title>
+<link rel="stylesheet" href="teclado.css">
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;cursor:none}</style>
+</head>
+<body>
+<div id="teclado"></div>
+<script src="teclado-core.js"></script>
+<script src="teclado-ui.js"></script>
+<script>
+/* Janela do teclado sobre app/jogo: transparente, não-focável, clique
+ * atravessa (teclado-main.js). O foco fica no campo atrás; cada letra
+ * vai na hora pelo ajudante (digitação ao vivo do launcher atual).
+ * Botões chegam do ajudante (eventos PAD, controle isolado pelo
+ * HidHide) e, como reserva, da Gamepad API. */
+const ponte = window.tecladoPonte || null;
+let tec = null, ui = null, pararPad = null;
+function abrir(d) {
+  if (pararPad) pararPad();
+  const som = StarkTecladoUI.criarSom();
+  tec = StarkTeclado.criarTeclado({
+    modo: d.modo || 'texto', aoVivo: !!d.aoVivo, valor: d.texto || '',
+    selecionado: !!d.selecionado,
+    recentes: JSON.parse(localStorage.getItem('starkosTecRecentes') || '[]'),
+    som,
+    aoGravarRecentes: r => { try {
+      localStorage.setItem('starkosTecRecentes', JSON.stringify(r)); } catch (e) {} },
+    aoDigitar: t => ponte && ponte.digitar(t),
+    aoApagar: n => ponte && ponte.apagar(n),
+    aoApagarTudo: () => ponte && ponte.apagarTudo(),
+    aoTeclaEspecial: nome => { if (nome !== 'enter' && ponte) ponte.especial(nome); },
+    aoConfirmar: () => { if (ponte) ponte.fechar(true); ui.desenha(); },
+    aoCancelar: () => { if (ponte) ponte.fechar(false); ui.desenha(); },
+  });
+  ui = StarkTecladoUI.montarTeclado(document.getElementById('teclado'), tec,
+    { titulo: d.titulo || 'Teclado', sub: d.sub || '' });
+  pararPad = StarkTecladoUI.ligarGamepad(tec, ui.desenha);
+  window.__tec = tec;
+}
+if (ponte && ponte.onAbrir) ponte.onAbrir(abrir);
+if (ponte && ponte.onPad) ponte.onPad((botao, apertado) => {
+  if (!tec) return;
+  if (apertado) tec.apertar(botao, 'ajudante'); else tec.soltar(botao, 'ajudante');
+  ui.desenha();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+"AppState"
+{
+	"appid"		"1245620"
+	"Universe"		"1"
+	"name"		"ELDEN RING"
+	"StateFlags"		"6"
+	"installdir"		"ELDEN RING"
+	"LastUpdated"		"1766000000"
+	"LastPlayed"		"1766050000"
+	"SizeOnDisk"		"75161927680"
+	"BytesToDownload"		"1073741824"
+	"BytesDownloaded"		"0"
+	"BytesToStage"		"1073741824"
+	"BytesStaged"		"0"
+	"TargetBuildID"		"16000002"
+}

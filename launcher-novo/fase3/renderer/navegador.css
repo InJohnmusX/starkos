@@ -1,0 +1,79 @@
+/* Navegador StarkOS — casca estilo Xbox, tema escuro.
+   A página ocupa a tela inteira SEMPRE; a barra é véu por cima e
+   some sozinha (não empurra nem cobre a busca do Google). */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #101014;
+  font-family: "Segoe UI", system-ui, sans-serif; color: #fff;
+  cursor: none; user-select: none; }
+#paginas { position: fixed; inset: 0; background: #101014; }
+#paginas webview, #paginas iframe { position: absolute; inset: 0;
+  width: 100%; height: 100%; border: 0; background: #101014; }
+#paginas .oculta { display: none; }
+
+#barra { position: fixed; top: 0; left: 0; right: 0; height: 72px;
+  display: flex; align-items: center; gap: 10px; padding: 12px 18px;
+  background: linear-gradient(180deg, rgba(12,12,18,.96), rgba(12,12,18,.82));
+  backdrop-filter: blur(14px); z-index: 30;
+  transform: translateY(-110%); transition: transform .28s ease; }
+#barra.visivel { transform: translateY(0); }
+.barraBtn { min-width: 48px; height: 48px; border: 0; border-radius: 14px;
+  background: rgba(255,255,255,.09); color: #fff; font-size: 24px;
+  cursor: pointer; }
+.barraBtn.largo { padding: 0 14px; font-size: 19px; }
+.barraBtn:disabled { opacity: .32; }
+.barraBtn.favorito { color: #ffd23f; }
+#formEndereco { flex: 1; display: flex; align-items: center; gap: 10px;
+  height: 48px; padding: 0 18px; border-radius: 24px;
+  background: rgba(255,255,255,.11); border: 2px solid transparent; }
+#formEndereco:focus-within { border-color: #ff2e88; background: rgba(255,255,255,.16); }
+#endereco { flex: 1; border: 0; outline: 0; background: transparent;
+  color: #fff; font-size: 20px; }
+#endereco::placeholder { color: rgba(255,255,255,.55); }
+#escudo { font-size: 18px; color: #9be7c4; white-space: nowrap; }
+#carregando { position: fixed; top: 0; left: 0; height: 4px; width: 38%;
+  background: #ff2e88; z-index: 40; animation: desliza 1.1s ease-in-out infinite; }
+@keyframes desliza { 0% { left: -38%; } 100% { left: 100%; } }
+
+#painel { position: fixed; top: 0; right: 0; bottom: 0; width: 560px;
+  max-width: 92vw; z-index: 50; padding: 44px 36px 30px;
+  background: rgba(16,16,22,.94); backdrop-filter: blur(18px);
+  box-shadow: -30px 0 80px rgba(0,0,0,.55); overflow-y: auto; }
+#painel h1 { font-size: 34px; font-weight: 650; }
+#painelSub { margin: 6px 0 22px; color: rgba(255,255,255,.62); font-size: 17px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.painelSecao { margin: 20px 4px 8px; font-size: 14px; letter-spacing: .14em;
+  text-transform: uppercase; color: rgba(255,255,255,.45); }
+.painelItem { display: flex; align-items: center; gap: 14px;
+  padding: 14px 16px; border-radius: 16px; border: 2px solid transparent;
+  font-size: 20px; }
+.painelItem small { display: block; color: rgba(255,255,255,.55);
+  font-size: 15px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 420px; }
+.painelItem.sel { background: rgba(255,46,136,.18); border-color: #ff2e88; }
+.painelItem .marca { margin-left: auto; color: #ffd23f; }
+.painelDica { margin-top: 26px; color: rgba(255,255,255,.5); font-size: 16px; }
+
+#cursor { position: fixed; left: 0; top: 0; width: 44px; height: 44px;
+  margin: -22px 0 0 -22px; border: 3px solid rgba(255,255,255,.92);
+  border-radius: 50%; z-index: 60; pointer-events: none;
+  box-shadow: 0 2px 14px rgba(0,0,0,.45), inset 0 0 0 2px rgba(0,0,0,.25);
+  transition: width .12s, height .12s, margin .12s, border-color .12s, opacity .3s; }
+#cursor i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+  margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; }
+#cursor.grudado { width: 30px; height: 30px; margin: -15px 0 0 -15px;
+  border-color: #ff2e88; }
+#cursor.apertado { width: 34px; height: 34px; margin: -17px 0 0 -17px;
+  border-color: #ff2e88; background: rgba(255,46,136,.18); }
+#cursor.sumido { opacity: 0; }
+
+#toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
+  z-index: 55; max-width: 80vw; padding: 14px 24px; border-radius: 18px;
+  background: rgba(20,20,28,.94); border: 1px solid rgba(255,255,255,.16);
+  font-size: 19px; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+#dicas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+  display: flex; justify-content: center; gap: 26px; padding: 14px;
+  font-size: 16px; color: rgba(255,255,255,.72);
+  background: linear-gradient(0deg, rgba(10,10,14,.82), transparent);
+  transition: opacity .4s; pointer-events: none; }
+#dicas b { color: #fff; }
+#dicas.sumido { opacity: 0; }

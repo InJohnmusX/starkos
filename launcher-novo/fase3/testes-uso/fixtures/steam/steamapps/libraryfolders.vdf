@@ -1,0 +1,31 @@
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+		"contentid"		"1111111111111111111"
+		"totalsize"		"0"
+		"update_clean_bytes_tally"		"123456789"
+		"time_last_update_verified"		"1766000000"
+		"apps"
+		{
+			"1677740"		"2147483648"
+			"252950"		"1073741824"
+			"228980"		"104857600"
+		}
+	}
+	"1"
+	{
+		"path"		"D:\\SteamLibrary"
+		"label"		"Jogos"
+		"contentid"		"2222222222222222222"
+		"totalsize"		"500107862016"
+		"update_clean_bytes_tally"		"0"
+		"time_last_update_verified"		"1766000000"
+		"apps"
+		{
+			"1245620"		"75161927680"
+		}
+	}
+}

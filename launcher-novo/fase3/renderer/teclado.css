@@ -1,0 +1,70 @@
+/* StarkOS Launcher Novo — teclado estilo Xbox (Fase 2, mão do teclado).
+   Valores da shell 1.5.1 aprovada (fase1/renderer/index.html, bloco
+   "Mao 10 (1.4.8)"): painel flutuante inferior de vidro escuro, grade
+   rígida 10 colunas + coluna de ação, foco brilhante, sugestões no
+   topo, selos dos botões. --cor/--cor2 vêm do tema da shell. */
+:root{--cor:#e91e63;--cor2:#7b1fa2}
+#teclado{position:fixed;inset:0;z-index:95;background:rgba(5,5,9,.38);
+ display:none;font-family:"Segoe UI",system-ui,sans-serif;color:#fff;
+ user-select:none}
+#teclado.aberto{display:block}
+#teclado .painel{position:absolute;left:2.6vw;right:2.6vw;bottom:2.4vh;
+ border-radius:28px;background:rgba(17,17,22,.85);
+ backdrop-filter:blur(14px) saturate(1.2);
+ border:1px solid rgba(255,255,255,.16);
+ box-shadow:0 24px 70px rgba(0,0,0,.55);padding:2.2vh 2.4vw 2.4vh;
+ animation:tecEntra .18s cubic-bezier(.22,.9,.28,1)}
+@keyframes tecEntra{from{transform:translateY(26px);opacity:0}to{transform:none;opacity:1}}
+#tecTopo{display:flex;align-items:center;justify-content:space-between;gap:16px}
+#teclado #tecTitulo{font-size:28px;margin:0}
+#teclado #tecSub{margin:2px 0 10px;opacity:.82;font-size:16px}
+#tecDitado{flex:none;display:flex;align-items:center;gap:8px;
+ padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.22);
+ background:rgba(255,255,255,.09);color:#fff;font-size:16px;font-weight:700}
+#teclado #campo{font-size:32px;font-weight:650;line-height:1.25;
+ min-height:64px;padding:12px 20px;margin-bottom:10px;
+ background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);
+ border-radius:16px;word-break:break-all}
+#teclado #campo.longo{font-size:23px}
+#teclado #campo .tecSelecionado{background:var(--cor);border-radius:6px;padding:0 6px}
+.tecPlaceholder{opacity:.45;font-weight:400}
+.tecCursor{display:inline-block;width:3px;height:.95em;margin:0 1px;
+ vertical-align:-.12em;background:var(--cor);border-radius:2px;
+ animation:tecPisca 1.05s steps(1) infinite}
+@keyframes tecPisca{50%{opacity:0}}
+.tecSugestoes{display:flex;gap:10px;margin:0 0 10px;min-height:44px;
+ align-items:center;overflow:hidden}
+.tecChip{padding:9px 18px;border-radius:999px;font-size:19px;font-weight:600;
+ background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.12);
+ white-space:nowrap}
+.tecChip.sel{background:var(--cor);color:#fff;transform:scale(1.05);
+ box-shadow:0 0 0 3px #fff,0 0 26px color-mix(in srgb,var(--cor) 60%,transparent)}
+#tecEstado{min-height:24px;font-size:16px;font-weight:700;
+ letter-spacing:.4px;margin-bottom:10px}
+#teclado .teclas{display:grid;grid-template-columns:repeat(10,1fr) 1.35fr;
+ grid-auto-rows:60px;gap:8px}
+#teclado .teclas.pin{grid-template-columns:repeat(3,1fr);
+ width:min(540px,60vw);margin:0 auto;grid-auto-rows:84px}
+#teclado .tecla{position:relative;display:flex;align-items:center;
+ justify-content:center;font-size:23px;font-weight:600;border-radius:14px;
+ background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.09)}
+#teclado .teclas.pin .tecla{font-size:34px}
+#teclado .tecla.acao{font-size:18px;font-weight:700;
+ background:rgba(255,255,255,.13)}
+#teclado .tecla.emoji{font-size:30px}
+#teclado .tecla.maiusc-on{background:linear-gradient(160deg,var(--cor),var(--cor2));color:#fff}
+#teclado .tecla.sel{background:linear-gradient(160deg,var(--cor),var(--cor2));
+ color:#fff;border-color:#fff;transform:scale(1.06);z-index:2;
+ box-shadow:0 0 0 3px #fff,0 0 18px color-mix(in srgb,var(--cor) 60%,transparent)}
+.tecBadge{position:absolute;top:5px;right:7px;font-size:11px;font-weight:800;
+ letter-spacing:.4px;padding:2px 7px;border-radius:999px;color:#fff;
+ border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.35)}
+#tecDitado .tecBadge{position:static}
+#tecDicas{margin-top:14px;font-size:16.5px;opacity:.85;text-align:center}
+#tecPopup{position:absolute;bottom:calc(2.4vh + 356px);z-index:6;
+ display:none;gap:8px;padding:10px;border-radius:18px;
+ background:rgba(20,20,26,.94);border:1px solid rgba(255,255,255,.2);
+ box-shadow:0 18px 50px rgba(0,0,0,.55);transform:translateX(-12%)}
+#tecPopup .tecChip{font-size:27px;padding:10px 16px}
+@media (prefers-reduced-motion:reduce){
+ .tecCursor{animation:none}#teclado .painel{animation:none}}
