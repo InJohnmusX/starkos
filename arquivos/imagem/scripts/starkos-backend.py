@@ -3403,15 +3403,15 @@ def _capturar_fundo_guide(_runner=None, _which=None, _dormir=None):
         return False
     if _reusar_quadro_ao_vivo(dono):
         return True  # quadro ao vivo fresco: sem grim segurando a janela
-    # Mao 4 (1.4.9): reabrir o Guide em seguida nao captura de novo.
-    # Com jogo da Steam (app externo, sem quadro ao vivo) cada abertura
-    # rodava grim sincrono (ate 1,6 s) antes da janela -- Guide lento
-    # com o jogo vivo. Foto do MESMO dono com <=15 s serve; foto de
-    # outro app ou velha continua proibida (regra antiga intacta).
+    # Mao 4 (1.4.9) + revisao Claude 1.4.9 (1.5.0): reabrir o Guide
+    # em seguida nao captura de novo, mas 15 s mostrava cena velha
+    # congelada (fechar, jogar 10 s, abrir = foto de 10 s atras).
+    # Foto do MESMO dono com <=3 s serve (reabertura imediata);
+    # foto de outro app ou velha continua proibida.
     if (_fundo_guide.get("dono") == dono
             and _fundo_guide.get("quando")
             and _fundo_guide.get("segura")
-            and time.time() - _fundo_guide["quando"] <= 15
+            and time.time() - _fundo_guide["quando"] <= 3
             and os.path.isfile(_fundo_guide["arquivo"])):
         return True
     def _falhou():
@@ -3446,6 +3446,11 @@ def _capturar_fundo_guide(_runner=None, _which=None, _dormir=None):
         # botao -- grim travado nao segura o Guide por segundos.
         # Falha registra codigo curto em _grim_estado (menu-estado)
         # e cai na foto recente do mesmo dono, como antes.
+        # Revisao Claude 1.4.9 (1.5.0): teto TOTAL de 1,6 s p/ as
+        # duas capturas juntas (antes 1,6+0,15+1,2 = ~3 s com o
+        # dedo no botao; jogo escuro cai facil <12 KB e disparava
+        # a 2a). A 2a so roda se couber no mesmo teto.
+        _inicio_cap = time.monotonic()
         r = _grim_capturar(tmp, _runner=_runner, _which=_which,
                            _timeout_total=1.6, _espera_lock=0.4)
         if not r["ok"]:
@@ -3455,10 +3460,13 @@ def _capturar_fundo_guide(_runner=None, _which=None, _dormir=None):
             # app abrindo): respira e fotografa de novo; a 2a vale
             # mesmo suspeita e, se a 2a falhar, a 1a fica.
             (_dormir or time.sleep)(0.15)
+            _resta = 1.6 - (time.monotonic() - _inicio_cap)
             tmp2 = tmp + "2"
-            r2 = _grim_capturar(tmp2, _runner=_runner,
-                                _which=_which, _timeout_total=1.2,
-                                _espera_lock=0.4)
+            r2 = (_grim_capturar(tmp2, _runner=_runner,
+                                 _which=_which,
+                                 _timeout_total=_resta,
+                                 _espera_lock=min(0.4, _resta))
+                  if _resta >= 0.3 else {"ok": False})
             if r2["ok"] and _quadro_valido(tmp2):
                 os.replace(tmp2, tmp)
             else:
@@ -13018,7 +13026,8 @@ _destaques_busca = {"rodando": False, "ultima": 0}
 # so se formato largo conhecido) -- bloco nunca sem foto. So jogos, nada de vida real. Cache 30 min (disco
 # via loja-catalogo + memoria); sem rede = cache velho ou vazio
 # honesto (shell mostra o estado vazio, nunca inventa noticia). ---
-_noticias_jogos_mem = {"t": 0, "v": []}
+_noticias_jogos_mem = {"t": 0, "v": [], "falha_t": 0,
+                       "rodando": False}
 _noticias_jogos_lock = threading.Lock()
 
 def _noticia_fotos(contents, appid):
@@ -13108,7 +13117,37 @@ def _noticias_do_jogo(jogo, _fetch=None):
 
 def noticias_jogos(_fetch=None, _jogos=None):
     """Noticias oficiais dos jogos (instalados primeiro, depois
-    destaques), mais novas primeiro, com foto+titulo+hora."""
+    destaques), mais novas primeiro, com foto+titulo+hora.
+    Revisao Claude 1.4.9 (1.5.0): falha/vazio entra em cache de
+    5 min (sem internet cada abertura disparava ate 8 buscas) e
+    uma busca por vez (duas aberturas juntas = um lote so; a
+    segunda recebe cache velho ou vazio honesto, sem esperar)."""
+    if _fetch is not None or _jogos is not None:
+        return _noticias_jogos_buscar(_fetch=_fetch, _jogos=_jogos)
+    agora = time.time()
+    with _noticias_jogos_lock:
+        if _noticias_jogos_mem["v"] and \
+                agora - _noticias_jogos_mem["t"] < 1800:
+            return {"ok": True,
+                    "noticias": list(_noticias_jogos_mem["v"]),
+                    "fonte": "Steam"}
+        if agora - _noticias_jogos_mem.get("falha_t", 0) < 300 \
+                or _noticias_jogos_mem.get("rodando"):
+            velhas = list(_noticias_jogos_mem["v"])
+            return {"ok": bool(velhas), "noticias": velhas,
+                    "fonte": "Steam", "cache": bool(velhas)}
+        _noticias_jogos_mem["rodando"] = True
+    try:
+        r = _noticias_jogos_buscar()
+        with _noticias_jogos_lock:
+            _noticias_jogos_mem["falha_t"] = \
+                0 if r.get("noticias") else time.time()
+        return r
+    finally:
+        with _noticias_jogos_lock:
+            _noticias_jogos_mem["rodando"] = False
+
+def _noticias_jogos_buscar(_fetch=None, _jogos=None):
     agora = time.time()
     if _fetch is None and _jogos is None:
         with _noticias_jogos_lock:
@@ -13163,9 +13202,7 @@ def noticias_jogos(_fetch=None, _jogos=None):
             continue
         chaves.add(chave); unicas.append(n)
     unicas = unicas[:12]
-    if unicas and _fetch is None and _jogos is not None:
-        pass  # teste com jogos injetados nao grava cache
-    if unicas and _fetch is None:
+    if unicas and _fetch is None and _jogos is None:
         with _noticias_jogos_lock:
             _noticias_jogos_mem.update(t=agora, v=list(unicas))
         try:
