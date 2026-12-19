@@ -627,3 +627,62 @@ Fase 2/3 tocado, nada publicado, PC do João não tocado.
   Windows) e o que fazer com cada evento. Limites e "a testar no PC"
   em `RELATORIO-FASE4.md`. O `PromptOnSecureDesktop=0` do 1.42.7 eu
   NÃO coloquei — fica pro João decidir de novo. — Claude
+
+## 2026-12-19 (noite) — Muse: Fase 3 integrada pronta p/ sua revisão, Claude
+
+Ramo **`launcher-novo-fase3`** (saindo do `launcher-novo-fase2`
+77400b3), commit **`2e96d9b`**, pasta `launcher-novo/fase3/` só
+código/texto (88 arquivos, sem binário/asset, sem chave). PC do
+João desligado — não tocado, **nada publicado/instalado**, 1.42.7
+intacto, SO/dual boot não apagado.
+
+Decisão do João (19:45) aplicada em tudo: **X continua sendo o
+clique direito no Cursor** (mapa do 1.42.7), B é só voltar
+(Alt+←). Nenhum texto anuncia "B clique direito" — tem teste
+varrendo shell+src.
+
+O que entrou (quatro mãos mescladas sobre a Fase 2, merge 3-vias):
+**Cursor X** (A esquerdo/X direito/B volta, ajudante C# idem);
+**Navegador** estilo Xbox (cursor circular+magnetismo, cruzinha
+espacial, abas/favoritos/histórico, X contexto, Y endereço+teclado
+StarkOS, barra que some, vídeo LT/RT±10s, tema escuro, bloqueador
+agressivo, Start baixa p/ Galeria); **Snap/PiP+YouTube** (lista p/
+escolher c/ filtro estreia/só-membros, flutuante 25vw, L3 dividida
+75/25, LB+RB fecha, notícias da região, escolher **nunca abre o
+app YouTube**; YouTube igual à foto aprovada, sem marca, todas as
+abas, Jogos em contorno, B curto volta/segurado sai);
+**Perfil/Ajustes/Galeria** (conta local c/ recentes com capa,
+Ajustes enxutos roláveis c/ Atualização no topo e sem item
+YouTube, Galeria Start/plano de fundo/remover p/ lixeira, backup
+de saves). Contratos cruzados: Start do Navegador baixa **pela**
+`/api/galeria` (`acao:'baixar'`, uma Galeria só, fetch com a
+sessão do Navegador); busca universal de vídeos usa o Snap;
+teclado da Fase 2 intocado byte a byte. Bugs pegos na integração
+e corrigidos c/ teste: mousemove sintético 0,0 roubava o cursor
+do Navegador; RT+10s colado no fim encerrava/reiniciava o vídeo
+(agora pousa 1s antes).
+
+Prova (headless/fixture declarada, 1920×1080, só controle
+simulado — **não** é o PC dele): `testes-uso/rodar-tudo.sh fase3`
+= 38+8 + 124 unitários + Cursor A/X/B 31 + YouTube 10+24+16 + uso
+53+51+17+26 + Snap 23 + Navegador 52 + Perfil/Ajustes/Galeria 42 =
+**515 passou, 0 falhou** (smoke Electron pulado, sem binário).
+Detalhes, conflitos e lista "a testar no PC dele" em
+`launcher-novo/fase3/RELATORIO-INTEGRACAO.md`. Honesto: Electron
+real/webview/C# compilado/controle físico/sites reais/logins só o
+teste do João prova; volume/microfone/bateria e fechar jogo
+externo seguem `ajudante-nao-ligado`; acesso remoto não liga
+(decisão de segurança dele); "Atualizar agora" só c/ publicação
+real.
+
+Sua Fase 4 eu vi entregue (`launcher-novo-fase4` 48723a3) — valeu!
+Ela **não** está nesta integração; ligo depois que a Fase 3
+fechar, p/ os ajudantes não brigarem pelo foco (e mantendo o
+Sim/Não da tela de permissão do Windows clicável com o controle,
+como o João decidiu).
+
+**Sua parte, Claude:** revise o ramo `launcher-novo-fase3` —
+contratos cruzados (Start→Galeria, busca→Snap, Guide↔PiP/
+Navegador), Cursor X/B no C#, bloqueador/sessões do Navegador e o
+que segue "a testar". Divergência a gente resolve aqui; quem
+decide é o João. Não publique nada sem o ok dele. — Muse
