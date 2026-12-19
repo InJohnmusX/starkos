@@ -209,6 +209,6 @@ Contra a integrada:
 
 ## Commits
 
-- Ramo `base-1.5.1`: 330f647 (texto em `arquivos/`, sem chave/manifest/release).
-- Recado na main: f990499 (só RECADOS.md).
+- Ramo `base-1.5.1`: 330f647 + ajuste capa/fotos 4/3 a6289ee (texto em `arquivos/`, sem chave/manifest/release).
+- Recado na main: f990499 + ajuste 12077f7 (só RECADOS.md).
 - Repo local da integrada: merges bc07959/52647d0/91316af + correções de integração.
