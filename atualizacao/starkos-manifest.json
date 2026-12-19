@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "versao": "1.4.2",
- "notas": "Som corrigido: navegação, YouTube e jogos com áudio no HDMI.\nYouTube agora abre no Chrome (baixa sozinho na primeira vez; enquanto isso abre no Firefox).\nSteam abre sem passo manual; fechar app/jogo fecha de verdade, com um aviso só.\nBotão do meio abre o Guide certo de primeira, sem tela rosa/preta.\nNavegador com seta automática, teclado ao clicar em campo de texto e sem cara de Firefox.\nHome: bloco ao vivo limpo, menu Start enxuto, fotos de personagem e contador de uso contando apps e jogos.",
- "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.2/starkos-sistema-1.4.2.tar.gz",
- "sha256": "8892247b85db59f75319436a6de5365bf3eef655ddb06416dc6fd01ed1fcb27f",
- "tamanho": 2021264,
- "publicado_em": "2026-12-18",
+ "versao": "1.4.3",
+ "notas": "Reiniciar no Windows 10 pelo controle (Guide > Energia): entra no Windows uma vez e depois volta pro StarkOS sozinho.\nPasta compartilhada C:\\StarkOS: downloads, ROMs, mídia e backups nos dois sistemas (Ajustes > Armazenamento).\nAcesso remoto: o Muse alcança o StarkOS pela rede privada, sem você entrar no Windows (Ajustes > Sistema > Acesso remoto; login uma vez no celular).\nModo descanso: jogo pausado, downloads continuando, qualquer botão acorda; automático após 15 min sem uso (ajustável).\nBusca universal: bloco Buscar na home ou R3 acha jogo, app e vídeo no YouTube de uma vez.\nResumo da semana no perfil: tempo de uso, mais usado, capturas novas e os 7 dias.\nSons de navegação mais graves.\nAnimações ao abrir, trocar e fechar abas e telas.\nFoto oficial STARK STORE no bloco da loja na tela inicial, bloco maior.\nBloco da Stark Store sem bordas pretas nas laterais e com o nome escrito igual aos outros apps.\nBlocos de Destaques da tela inicial mais altos e equilibrados: imagem do jogo aparece e nome e preço cabem sem cobrir o bloco.",
+ "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.3/starkos-sistema-1.4.3.tar.gz",
+ "sha256": "139037dd4f512e0fc4aabdaab35dafe6ee0c6204938cb9f846bf213d4943a7ff",
+ "tamanho": 2272038,
+ "publicado_em": "2026-12-19",
  "requer_reiniciar": true
 }
