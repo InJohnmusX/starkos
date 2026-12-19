@@ -1,10 +1,10 @@
 {
  "schema": 1,
  "versao": "1.4.8",
- "notas": "Baixar de verdade: o StarkOS agora reconhece seu login da Steam e baixa escondido com porcentagem, sem abrir aplicativo. Se falhar, o botão mostra \"Não baixou — tentar de novo\".\nTeclado novo estilo Xbox em tudo, inclusive dentro do jogo sem o jogo mexer atrás, e navegador estilo Xbox com cursor magnético e cruzinha pulando de link em link.\nGuide nova estilo PS5: só o menu do que você clicou, ícones desenhados, editar blocos removendo qualquer bloco, e vídeo fixado na lateral enquanto joga.\nRoblox na Stark Store, foto/logo em todos os blocos, Arquivos navegável pela cruzinha e Biblioteca duplicada removida.",
+ "notas": "Baixar de verdade: o StarkOS agora reconhece seu login da Steam e baixa escondido com porcentagem, sem abrir aplicativo. Se falhar, o botão mostra \"Não baixou — tentar de novo\".\nTeclado novo estilo Xbox em tudo, inclusive dentro do jogo sem o jogo mexer atrás, e navegador estilo Xbox com cursor magnético e cruzinha pulando de link em link.\nGuide nova estilo PS5: só o menu do que você clicou flutuando sobre o jogo, sem faixa preta, ícones desenhados, editar blocos removendo qualquer bloco, e vídeo fixado na lateral enquanto joga.\nRoblox na Stark Store, foto/logo em todos os blocos, Arquivos navegável pela cruzinha e Biblioteca duplicada removida.",
  "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.8/starkos-sistema-1.4.8.tar.gz",
- "sha256": "a898b7f673ae7efb71b9500ab0e9a02c79b9c5a80fb0bd08c9a6e33be3a23756",
- "tamanho": 2510333,
+ "sha256": "7ceb30ee87086a44653545dbe5929bd0a2154d49f1f3ecdc8ecae3fdfb53b0b3",
+ "tamanho": 2510361,
  "publicado_em": "2026-12-19",
  "requer_reiniciar": true
 }
