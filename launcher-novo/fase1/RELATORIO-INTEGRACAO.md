@@ -148,3 +148,41 @@ oficial, com aprovação nos cartões de escrita.
   **`7405429cf790fb4f8f8ff3a87dc33fcc820fb71a`**: Fase 1 pronta p/
   revisão do Claude + YouTube adiantado + o que segue "a testar".
 - Nenhuma release publicada.
+
+## Correção YouTube — igual à foto aprovada, sem marca (2026-12-19 18:49–18:50)
+
+João reprovou a prévia 07 anterior: fundo roxo escuro sólido, menu
+largo de pílulas rotuladas, cartões em caixa de vidro, selinho rosa
+STARKOS embaixo, sem vídeo de fundo nem controles do player — nada a
+ver com a foto aprovada
+(`starkos-youtube-fundo-preto/previa/05-youtube-cara-starkos.png`).
+
+Correção em `src/youtube-tema.css` (+ diagnóstico em
+`src/youtube-main.js`, fixture/testes em `testes-uso/`):
+- Fundo transparente: o vídeo em tela cheia aparece, só o véu
+  diagonal rosa/roxo da foto sobre o contêiner de fundo.
+- Trilho lateral de vidro fino, entradas sem caixa (só ícone);
+  foco no trilho = quadrado arredondado rosa (raio 22).
+- Busca em pílula de vidro; título sem caixa/fundo preto (sombra);
+  capas soltas arredondadas, sem caixa de vidro atrás.
+- Foco = botão Assistir da foto: gradiente rosa→vermelho, anel
+  branco, brilho; progresso rosa→vermelho.
+- **Sem nome/marca StarkOS dentro do YouTube** (pedido dele):
+  nenhum ::before/::after, nenhum elemento nosso na página.
+  Diagnóstico honesto não exige mais marca; prova = gradiente
+  computado no foco/véu + contagem real de alvos ytlr-*.
+
+Desempenho (provado aqui, headless, fixture com tags reais):
+CSS de 7.326 bytes, sem animação, sem MutationObserver; quadro
+médio 16,67 ms (~60 fps) com tema; 200 recálculos de estilo em
+todos os alvos em ~8 ms. Polling de 30 ms existente é do controle
+(padrão provado do launcher atual), não do tema.
+Só o PC do João prova: vídeo real rodando liso na RX 580, YouTube
+logado, foco rosa na tela dele, sem delay no controle físico.
+
+Prévias: `previa/07-youtube-com-tema.png` (nova, mesma composição
+da aprovada) e `previa/09-youtube-comparacao-aprovada-vs-nova.png`
+(aprovada em cima, nova embaixo). Diferenças restantes honestas:
+sem logo/marca (pedido dele), trilho com 11 ícones reais (foto
+tinha 7), só o elemento focado fica rosa (foto mock pintava dois),
+3 capas da sonda real (foto tinha 4).

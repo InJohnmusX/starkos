@@ -68,7 +68,7 @@ await ok('abrir: janela com UA de TV, URL /tv, preload e partição do perfil', 
   assert.equal(j.opts.webPreferences.partition, 'persist:perfil-joao');
   assert.ok(j.opts.webPreferences.preload.endsWith('youtube-preload.js'));
   assert.equal(j.opts.webPreferences.nodeIntegration, false);
-  assert.equal(j.opts.backgroundColor, '#12041c');
+  assert.equal(j.opts.backgroundColor, '#000000');
 });
 
 await ok('dom-ready injeta o CSS por tags ytlr-* (não por classe)', async () => {

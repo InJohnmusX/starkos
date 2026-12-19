@@ -59,14 +59,14 @@ const EXPRESSAO_DIAGNOSTICO = `(() => {
              backgroundImage: cs.backgroundImage, color: cs.color,
              borderRadius: cs.borderRadius };
   };
-  let marca = null;
-  try { marca = getComputedStyle(document.body, '::after').content; } catch (e) {}
+  const marca = null; // sem marca StarkOS dentro do YouTube (pedido do João)
   return {
     host: location.host, caminho: location.pathname,
     contagens,
     foco: estilo(document.querySelector(':focus')),
     fundoApp: estilo(document.querySelector('ytlr-app')),
     fundoCorpo: estilo(document.body),
+    fundoContainer: estilo(document.querySelector('ytlr-app-background-container')),
     marca,
   };
 })()`;
@@ -82,7 +82,7 @@ const temGradienteRosa = e =>
  *  - tema ligado e CSS injetado (chave do insertCSS viva);
  *  - pelo menos 1 alvo real do Leanback na página (ytlr-app/guia/botão);
  *  - prova visual: gradiente rosa computado no fundo (app/corpo) ou no
- *    foco, e a marca STARKOS presente no body::after.
+ *    foco ou no véu do contêiner de fundo (sem marca no YouTube).
  * Qualquer falta vira estado nomeado + motivo em português simples.
  */
 function avaliarDiagnostico(bruto, { temaLigado = true, cssInjetado = false } = {}) {
@@ -108,16 +108,13 @@ function avaliarDiagnostico(bruto, { temaLigado = true, cssInjetado = false } = 
   if (!cssInjetado) {
     return { ...base, estado: 'nao-injetado', motivo: 'CSS do tema não está injetado nesta página' };
   }
-  const provaFundo = temGradienteRosa(bruto.fundoApp) || temGradienteRosa(bruto.fundoCorpo);
+  const provaFundo = temGradienteRosa(bruto.fundoApp) || temGradienteRosa(bruto.fundoCorpo)
+    || temGradienteRosa(bruto.fundoContainer);
   const provaFoco = temGradienteRosa(bruto.foco);
-  const provaMarca = typeof bruto.marca === 'string' && bruto.marca.includes('STARKOS');
+  const provaMarca = true; // sem marca no YouTube: prova é o gradiente computado
   if (!provaFundo && !provaFoco) {
     return { ...base, estado: 'sem-prova-visual',
       motivo: 'alvos existem mas o gradiente rosa não aparece no estilo computado' };
-  }
-  if (!provaMarca) {
-    return { ...base, estado: 'sem-prova-visual',
-      motivo: 'gradiente presente mas a marca STARKOS não apareceu (CSS parcial?)' };
   }
   return { ...base, aplicado: true, estado: 'aplicado',
     motivo: `tema aplicado: ${alvos} alvos ytlr-* contados na página, gradiente rosa confirmado`,
@@ -200,7 +197,7 @@ function criarYouTube(opcoes = {}) {
       fullscreen: telaCheia,
       frame: !telaCheia, // Fase 1 ao lado do launcher atual: janela comum p/ testar
       width: 1600, height: 900,
-      backgroundColor: '#12041c', // roxo escuro do tema, nunca flash preto/branco
+      backgroundColor: '#000000', // preto do vídeo (foto aprovada: vídeo em tela cheia, sem fundo roxo)
       title: 'YouTube — StarkOS',
       webPreferences: {
         preload: path.join(__dirname, 'youtube-preload.js'),

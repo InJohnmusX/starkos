@@ -111,7 +111,7 @@ async function main() {
       const cs = getComputedStyle(f);
       return { tag: f.tagName.toLowerCase(), bg: cs.backgroundColor,
                bgImg: cs.backgroundImage, cor: cs.color,
-               marca: getComputedStyle(document.body, '::after').content };
+               marca: getComputedStyle(document.body, '::before').content };
     })()`);
     ok('antes: foco é ytlr-button com pílula branca (igual à sonda)',
       antes.tag === 'ytlr-button' && antes.bg === 'rgb(241, 241, 241)'
@@ -149,6 +149,8 @@ async function main() {
       const img = getComputedStyle(document.querySelector('ytlr-thumbnail-details img'));
       const busca = getComputedStyle(document.querySelector('[role="searchbox"]'));
       const app = getComputedStyle(document.querySelector('ytlr-app'));
+      const cont = getComputedStyle(document.querySelector('ytlr-app-background-container'));
+      const prog = getComputedStyle(document.querySelector('.ytp-play-progress'));
       return {
         contagens: {
           'ytlr-app': contar('ytlr-app'),
@@ -165,8 +167,10 @@ async function main() {
         entradaRaio: entrada.borderTopLeftRadius,
         cartaoBg: cartao.backgroundColor, cartaoRaio: cartao.borderTopLeftRadius,
         imgRaio: img.borderTopLeftRadius, buscaRaio: busca.borderTopLeftRadius,
-        appBgImg: app.backgroundImage,
-        marca: getComputedStyle(document.body, '::after').content,
+        appBg: app.backgroundColor, appBgImg: app.backgroundImage,
+        contBgImg: cont.backgroundImage, progBgImg: prog.backgroundImage,
+        marcaAntes: getComputedStyle(document.body, '::before').content,
+        marcaDepois: getComputedStyle(document.body, '::after').content,
       };
     })()`);
 
@@ -184,17 +188,22 @@ async function main() {
       depois.focoSombra);
     ok('ancestral .zylon-focus NÃO é pintado de gradiente (só o :focus)',
       !depois.ancestralBgImg.includes('255, 46, 136'), depois.ancestralBgImg);
-    ok('fundo do app: gradiente escuro roxo/rosa',
-      depois.appBgImg.includes('linear-gradient')
-      && depois.appBgImg.includes('255, 46, 136'), depois.appBgImg.slice(0, 120));
+    ok('fundo: app transparente (vídeo aparece) + véu rosa/roxo da foto aprovada',
+      depois.appBg === 'rgba(0, 0, 0, 0)'
+      && depois.contBgImg.includes('linear-gradient')
+      && depois.contBgImg.includes('255, 0, 90'), depois.contBgImg.slice(0, 120));
+    ok('progresso rosa→vermelho (foto aprovada)',
+      depois.progBgImg.includes('255, 46, 136'), depois.progBgImg);
     ok('guia: vidro translúcido arredondado (34px)',
       depois.guiaBg.startsWith('rgba(') && depois.guiaRaio === '34px',
       depois.guiaBg + ' raio=' + depois.guiaRaio);
-    ok('cartão: vidro arredondado (24px) e capa arredondada (24px)',
-      depois.cartaoRaio === '24px' && depois.imgRaio === '24px',
-      `cartão=${depois.cartaoRaio} img=${depois.imgRaio}`);
+    ok('capa solta sem caixa (transparente) e arredondada (24px)',
+      depois.cartaoBg === 'rgba(0, 0, 0, 0)' && depois.imgRaio === '24px',
+      `cartão=${depois.cartaoBg} img=${depois.imgRaio}`);
     ok('busca: pílula (raio 999px)', depois.buscaRaio === '999px', depois.buscaRaio);
-    ok('marca STARKOS discreta presente', depois.marca.includes('STARKOS'), depois.marca);
+    ok('SEM marca/nome StarkOS dentro do YouTube (pedido do João)',
+      !depois.marcaAntes.includes('STARKOS') && !depois.marcaDepois.includes('STARKOS'),
+      depois.marcaAntes + ' / ' + depois.marcaDepois);
     await foto('07-youtube-com-tema.png');
 
     // --- diagnóstico honesto rodando a MESMA expressão do main ---
@@ -203,13 +212,43 @@ async function main() {
     ok('diagnóstico diz aplicado com contagem real (26 alvos)',
       diag.aplicado === true && diag.alvos === 26, diag.motivo);
 
+    // --- desempenho/fluidez: tema não pode pesar nem travar ---
+    const perf = await avaliar(`(async () => {
+      const medir = () => new Promise(res => {
+        const tempos = []; let ultimo = performance.now(); let n = 0;
+        const passo = t => { tempos.push(t - ultimo); ultimo = t;
+          if (++n < 90) requestAnimationFrame(passo); else res(tempos.slice(1)); };
+        requestAnimationFrame(passo);
+      });
+      const comTema = await medir();
+      // recálculo de estilo forçado em todos os alvos ytlr-*
+      const t0 = performance.now();
+      for (let i = 0; i < 200; i++)
+        document.querySelectorAll('ytlr-button,ytlr-guide-entry-renderer,ytlr-thumbnail-details')
+          .forEach(el => void getComputedStyle(el).backgroundImage);
+      const recalcMs = performance.now() - t0;
+      const media = a => a.reduce((x, y) => x + y, 0) / a.length;
+      return { quadroMedioMs: media(comTema),
+               quadroMaxMs: Math.max(...comTema), recalc200Ms: recalcMs };
+    })()`);
+    ok('fluidez: quadro médio ~60fps com tema (headless)',
+      perf.quadroMedioMs < 25, JSON.stringify(perf));
+    ok('tema leve: 200 recálculos de estilo em todos os alvos < 500ms',
+      perf.recalc200Ms < 500, perf.recalc200Ms.toFixed(1) + 'ms');
+    ok('CSS leve (<10KB), sem animação nem MutationObserver (polling 30ms é do controle, padrão provado)',
+      CSS_TEMA.length < 10240 && !/@keyframes|animation\s*:/.test(CSS_TEMA)
+      && !/MutationObserver/.test(
+        fs.readFileSync(path.join(AQUI, '..', '..', 'src', 'youtube-main.js'), 'utf8')
+        + fs.readFileSync(path.join(AQUI, '..', '..', 'src', 'youtube-preload.js'), 'utf8')),
+      CSS_TEMA.length + ' bytes');
+
     // --- kill switch: tirar o CSS volta à pílula branca, sem marca ---
     await avaliar(`document.getElementById('starkos-tema').remove();
                    document.getElementById('focado').focus();`);
     const desligado = await avaliar(`(() => {
       const cs = getComputedStyle(document.querySelector(':focus'));
       return { bg: cs.backgroundColor, bgImg: cs.backgroundImage,
-               marca: getComputedStyle(document.body, '::after').content };
+               marca: getComputedStyle(document.body, '::before').content };
     })()`);
     ok('kill switch: volta pílula branca e some a marca',
       desligado.bg === 'rgb(241, 241, 241)' && desligado.bgImg === 'none'
