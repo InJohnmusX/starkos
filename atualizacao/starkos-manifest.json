@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "versao": "1.4.6",
- "notas": "Baixar sem abrir aplicativo: clicar em Baixar na Stark Store começa a baixar escondido, com porcentagem na tela. Pausar, retomar e cancelar ficam na tela Downloads. Comprar continua na loja dona, e o primeiro login de cada loja continua sendo dentro dela.\nNada abre sozinho atrás: com Steam ou YouTube na frente, a cruzinha e o A não mexem mais na tela inicial escondida. Acabou o aplicativo aleatório abrindo do nada.\nTrailer rápido: o trailer da loja carrega em segundos, sem aquela espera longa de tela preta.\nSteam em tamanho certo: a Steam abre em tela cheia de verdade, sem janela minúscula no canto sobre fundo cinza.\nCor da tela restaurada: ao fechar Steam ou outro aplicativo, as cores da tela inicial voltam ao normal sozinhas.\nReiniciar interface no botão do meio: em Energia, Reiniciar interface destrava a tela sem reiniciar o PC.\nYouTube com a cara do StarkOS de verdade: sem fundo preto atrás dos títulos e botões, e o vídeo roda liso, sem travar. Dá pra conferir em Ajustes > Sistema > YouTube.\nRelógio no horário de São Paulo: o sistema agora usa o fuso America/Sao_Paulo.",
- "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.6/starkos-sistema-1.4.6.tar.gz",
- "sha256": "44b5d8646e5b2c8f2f02e0bd2f76e72a8601f6ad78122e2b570242780321e72c",
- "tamanho": 2438337,
+ "versao": "1.4.7",
+ "notas": "Baixar corrigido: o botão Baixar da Stark Store não dá mais \"loja desconhecida\". Apertou Baixar, o jogo começa a baixar escondido com porcentagem, sem abrir aplicativo nenhum. Pausar, retomar e cancelar ficam na tela Downloads.\nReiniciar e desligar sem erro: reiniciar pelo StarkOS funciona sempre, sem pedir senha e sem travar na tela de atualização.\nRelógio certo: a hora da tela inicial agora bate com o horário de São Paulo, sem ficar 3 horas atrás, e o Windows continua com a hora certa também.",
+ "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.7/starkos-sistema-1.4.7.tar.gz",
+ "sha256": "f969133df11a02707b885cde95dc394e1e06a69b446a7b9e46e9948612ed932c",
+ "tamanho": 2446880,
  "publicado_em": "2026-12-19",
  "requer_reiniciar": true
 }
