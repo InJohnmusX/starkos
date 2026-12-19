@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>StarkOS Novo — Fase 1 (casca de teste)</title>
+<style>
+  body { background:#101014; color:#f4f6ff; font-family:"Segoe UI", Arial, sans-serif; margin:48px; }
+  h1 { font-size:34px; margin:0 0 8px; }
+  p { color:#b9c0d8; max-width:760px; line-height:1.5; }
+  pre { background:#1a1d2b; border:1px solid #2c3150; border-radius:12px; padding:16px;
+        overflow:auto; max-height:55vh; font-size:13px; }
+  button { background:#3d6bff; color:#fff; border:0; border-radius:10px;
+           padding:12px 20px; font-size:16px; cursor:pointer; margin-right:10px; }
+</style>
+</head>
+<body>
+<h1>StarkOS Novo — casca da Fase 1</h1>
+<p>Esta é a página de espera da mão do processo principal. A interface de
+verdade é a shell 1.5.1 portada (outra mão); quando ela estiver na pasta
+esperada, esta casca abre ela no lugar desta página. Os botões abaixo já
+falam com os dados reais pela ponte <code>window.starkNovo.api</code> —
+o mesmo caminho que a shell vai usar.</p>
+<p>
+  <button id="bDash">Dashboard (scan real)</button>
+  <button id="bLoja">Loja: descobrir</button>
+  <button id="bFila">Downloads: fila</button>
+</p>
+<pre id="saida">aperte um botão…</pre>
+<script>
+  const saida = document.getElementById('saida');
+  async function chamar(rota) {
+    saida.textContent = 'chamando ' + rota + '…';
+    const r = await window.starkNovo.api(rota);
+    saida.textContent = rota + '\n' + JSON.stringify(r, null, 1).slice(0, 12000);
+  }
+  document.getElementById('bDash').onclick = () => chamar('/api/dashboard');
+  document.getElementById('bLoja').onclick = () => chamar('/api/loja/catalogo?secao=descobrir');
+  document.getElementById('bFila').onclick = () => chamar('/api/downloads/fila');
+</script>
+</body>
+</html>
