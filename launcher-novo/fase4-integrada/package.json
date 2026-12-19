@@ -1,0 +1,54 @@
+{
+  "author": "João",
+  "build": {
+    "appId": "br.com.starkos.novo",
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "ajudante/StarkOSNovoAjudante.cs",
+      "package.json",
+      "ajudante/StarkOSInvisivel.cs"
+    ],
+    "nsis": {
+      "createDesktopShortcut": false,
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": false,
+      "shortcutName": "StarkOS Novo"
+    },
+    "productName": "StarkOS Novo",
+    "publish": null,
+    "win": {
+      "artifactName": "StarkOS-Novo-Instalador-${version}.${ext}",
+      "target": "nsis"
+    },
+    "extraResources": [
+      {
+        "from": "build-helper/StarkOSInvisivel.exe",
+        "to": "build-helper/StarkOSInvisivel.exe"
+      },
+      {
+        "from": "build-helper/StarkOSNovoAjudante.exe",
+        "to": "ajudante/StarkOSNovoAjudante.exe"
+      }
+    ]
+  },
+  "description": "StarkOS launcher novo (Fase 4 integrada: Windows invisível do Claude + árbitro de foco + Sim/Não UAC clicável, sobre Fase 3), ao lado do 1.42.7. Nada publicado/instalado.",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "src/main.js",
+  "name": "starkos-novo",
+  "private": true,
+  "productName": "StarkOS Novo",
+  "scripts": {
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/adapter.js && node --check src/scan.js && node --check src/store.js && node --check src/downloads.js && node --check src/estado.js && node --check src/clima.js && node --check src/selos.js && node --check src/recursos.js && node --check src/snap.js && node --check src/galeria.js && node --check src/navegador-core.js && node --check src/navegador-guest.js && node --check src/navegador-main.js && node --check src/navegador-preload.js && node --check src/navegador-guest-preload.js && node --check src/youtube-main.js && node --check src/youtube-preload.js && node --check src/guide.js && node --check src/guide-main.js && node --check src/teclado-main.js && node --check src/teclado-preload.js && node --check src/cursor-core.js && node --check src/ajudante-protocolo.js && node --check src/ajudante-main.js && node --check src/hidhide-main.js && node --check renderer/teclado-core.js && node --check renderer/teclado-ui.js && node --check renderer/navegador-ui.js && node --check tools/compilar-ajudante.js && node --check src/invisivel-main.js && node --check src/invisivel-protocolo.js && node --check src/arbitro-foco.js && node --check tools/compilar-invisivel.js",
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "test:guide": "node --test tests/guide.test.js && node testes-uso/uso-guide.mjs",
+    "test:navegador": "node --test tests/navegador.test.js && node testes-uso/uso-navegador.mjs",
+    "test:uso": "bash testes-uso/rodar-tudo.sh fase4"
+  },
+  "version": "0.4.0"
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navegador — StarkOS</title>
+<link rel="stylesheet" href="navegador.css">
+</head>
+<body>
+  <main id="paginas" aria-label="Página"></main>
+
+  <header id="barra" class="visivel">
+    <button id="btnVoltar" class="barraBtn" title="Voltar (B)">‹</button>
+    <button id="btnAvancar" class="barraBtn" title="Avançar">›</button>
+    <button id="btnRecarregar" class="barraBtn" title="Recarregar">↻</button>
+    <form id="formEndereco">
+      <span id="cadeado" aria-hidden="true">🔒</span>
+      <input id="endereco" type="text" autocomplete="off" spellcheck="false"
+        placeholder="Endereço ou busca — aperte Y" aria-label="Endereço ou busca">
+    </form>
+    <button id="btnFavorito" class="barraBtn" title="Favoritar">☆</button>
+    <span id="escudo" title="Anúncios e popups bloqueados">🛡 <b id="bloqueados">0</b></span>
+    <button id="btnAbas" class="barraBtn largo" title="Abas (View)">▦ <b id="qtdAbas">1</b></button>
+  </header>
+  <div id="carregando" hidden></div>
+
+  <section id="painel" hidden aria-label="Menu do Navegador">
+    <h1 id="painelTitulo">Navegador</h1>
+    <p id="painelSub"></p>
+    <div id="painelLista"></div>
+    <p class="painelDica">Cruzinha escolhe · <b>A</b> abre · <b>B</b> volta</p>
+  </section>
+
+  <div id="cursor" aria-hidden="true"><i></i></div>
+  <div id="toast" hidden></div>
+  <footer id="dicas">
+    <span><b>A</b> abrir</span><span><b>B</b> voltar</span>
+    <span><b>X</b> opções</span><span><b>Y</b> buscar</span>
+    <span><b>LB/RB</b> abas</span><span><b>View</b> abas e favoritos</span>
+    <span><b>Menu</b> navegador</span><span><b>Start</b> baixar foto/vídeo</span>
+  </footer>
+
+  <script src="../src/navegador-core.js"></script>
+  <script src="../src/navegador-guest.js"></script>
+  <script src="navegador-ui.js"></script>
+</body>
+</html>

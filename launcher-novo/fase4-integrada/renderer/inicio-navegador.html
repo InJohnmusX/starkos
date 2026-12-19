@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Início — Navegador StarkOS</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 34px;
+    background: radial-gradient(1100px 620px at 50% 18%, #2a1230 0%, #101014 62%);
+    color: #fff; font-family: "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: 54px; font-weight: 650; letter-spacing: .02em; }
+  h1 span { color: #ff2e88; }
+  form { display: flex; width: min(880px, 86vw); height: 68px;
+    border-radius: 34px; background: rgba(255,255,255,.10);
+    border: 2px solid rgba(255,255,255,.16); overflow: hidden; }
+  form:focus-within { border-color: #ff2e88; }
+  input { flex: 1; border: 0; outline: 0; background: transparent;
+    color: #fff; font-size: 24px; padding: 0 28px; }
+  input::placeholder { color: rgba(255,255,255,.5); }
+  button { border: 0; padding: 0 34px; background: #ff2e88; color: #fff;
+    font-size: 21px; font-weight: 650; cursor: pointer; }
+  nav { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+  nav a { display: flex; flex-direction: column; align-items: center; gap: 10px;
+    width: 132px; padding: 22px 8px 16px; border-radius: 22px;
+    background: rgba(255,255,255,.07); color: #fff; text-decoration: none;
+    font-size: 18px; border: 2px solid transparent; }
+  nav a:focus, nav a:hover { border-color: #ff2e88; background: rgba(255,46,136,.14); }
+  nav .ico { font-size: 40px; }
+  p { color: rgba(255,255,255,.5); font-size: 17px; }
+  p b { color: rgba(255,255,255,.85); }
+</style>
+</head>
+<body>
+  <h1>Navegador <span>StarkOS</span></h1>
+  <form action="https://www.google.com/search" method="get">
+    <input name="q" type="search" autocomplete="off" spellcheck="false"
+      placeholder="Buscar no Google ou digitar um endereço" aria-label="Buscar">
+    <button type="submit">Buscar</button>
+  </form>
+  <nav>
+    <a href="https://www.google.com"><span class="ico">🔎</span>Google</a>
+    <a href="https://www.youtube.com"><span class="ico">▶️</span>YouTube</a>
+    <a href="https://www.twitch.tv"><span class="ico">🟣</span>Twitch</a>
+    <a href="https://store.steampowered.com"><span class="ico">🎮</span>Steam</a>
+    <a href="https://www.wikipedia.org"><span class="ico">📚</span>Wikipédia</a>
+  </nav>
+  <p><b>A</b> abre · <b>Y</b> endereço ou busca · <b>View</b> abas e favoritos · <b>Menu</b> opções</p>
+</body>
+</html>

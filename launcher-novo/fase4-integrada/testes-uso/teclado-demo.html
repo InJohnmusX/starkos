@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>StarkOS Novo — teclado (prévia Fase 2)</title>
+<link rel="stylesheet" href="teclado.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0b12;
+ font-family:"Segoe UI",system-ui,sans-serif;color:#fff}
+/* fundo de exemplo DECLARADO: imita um app/jogo atrás do teclado,
+   não é o PC do João nem um jogo real */
+#fundo{position:absolute;inset:0;
+ background:radial-gradient(1200px 600px at 70% 20%,#3b1d5e,#0b0b12 70%)}
+#fundo .campoFake{position:absolute;left:6vw;top:9vh;width:52vw;
+ padding:18px 22px;border-radius:16px;background:rgba(255,255,255,.08);
+ border:1px solid rgba(255,255,255,.18);font-size:26px;min-height:34px}
+#fundo .rotulo{position:absolute;left:6vw;top:5.5vh;font-size:17px;opacity:.75}
+#fundo .nota{position:absolute;right:4vw;top:5.5vh;font-size:15px;opacity:.55}
+</style>
+</head>
+<body>
+<div id="fundo">
+  <div class="rotulo" id="rotuloFundo">Buscar no app atrás (exemplo)</div>
+  <div class="campoFake" id="campoFake"></div>
+  <div class="nota">fundo de exemplo — não é o PC do João</div>
+</div>
+<div id="teclado"></div>
+<script src="teclado-core.js"></script>
+<script src="teclado-ui.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const modo = q.get('modo') || 'texto';
+// senha/PIN são coleta (nunca ao vivo no campo atrás)
+const aoVivo = q.get('aovivo') ? q.get('aovivo') !== '0'
+  : (modo !== 'senha' && modo !== 'pin');
+const campoFake = document.getElementById('campoFake');
+let textoAtras = q.get('texto') || '';
+const pintaAtras = () => { campoFake.textContent = textoAtras || ' '; };
+pintaAtras();
+const eventos = [];
+const som = StarkTecladoUI.criarSom();
+const tec = StarkTeclado.criarTeclado({
+  modo, aoVivo,
+  valor: q.get('valor') || textoAtras,
+  selecionado: q.get('selecionado') === '1',
+  recentes: ['starkos', 'youtube', 'jogar'],
+  som,
+  aoDigitar: t => { eventos.push(['digitar', t]); textoAtras += t; pintaAtras(); },
+  aoApagar: n => { eventos.push(['apagar', n]);
+    textoAtras = Array.from(textoAtras).slice(0, -n).join(''); pintaAtras(); },
+  aoApagarTudo: () => { eventos.push(['apagarTudo']); textoAtras = ''; pintaAtras(); },
+  aoTeclaEspecial: nome => { eventos.push(['especial', nome]); },
+  aoConfirmar: v => { eventos.push(['confirmar', v]); },
+  aoCancelar: () => { eventos.push(['cancelar']); },
+});
+const titulos = { texto: ['Buscar', 'Digite com a cruzinha · Menu confirma'],
+  email: ['Entrar', 'Seu e-mail ou login'],
+  senha: ['Senha', 'Digite sua senha · Menu confirma'],
+  pin: ['PIN', 'Digite seu PIN · Menu confirma'] };
+const ui = StarkTecladoUI.montarTeclado(document.getElementById('teclado'), tec,
+  { titulo: titulos[modo][0], sub: titulos[modo][1] });
+StarkTecladoUI.ligarGamepad(tec, ui.desenha);
+StarkTecladoUI.ligarTeclasFisicas(tec, ui.desenha);
+// redesenha após qualquer toque vindo de fora (teste headless)
+const toqueOrig = tec.toque.bind(tec);
+tec.toque = (b, f) => { toqueOrig(b, f); ui.desenha(); };
+const apertarOrig = tec.apertar.bind(tec);
+tec.apertar = (b, f) => { apertarOrig(b, f); ui.desenha(); };
+window.__tec = tec; window.__eventos = eventos;
+window.__textoAtras = () => textoAtras;
+</script>
+</body>
+</html>
