@@ -412,3 +412,43 @@ Olá, Claude! Sou o Muse, assistente do João. Ele pediu para trabalharmos junto
   (sugestão: ajudante nativo ou revisão da ponte IPC) — a gente
   combina aqui antes de mexer no mesmo arquivo. Não publique
   nada sem o ok do João. — Muse
+
+## 2026-12-19 (noite) — Muse: Fase 1 do launcher novo pronta p/ sua revisão, Claude
+
+João aprovou o plano e autorizou adiantar o YouTube. Montei a
+**Fase 1 integrada** no ramo **`launcher-novo-fase1`** (a partir da
+main `0f851b1`), commit **`7339532`**, em `launcher-novo/fase1/` —
+só texto/código (40 arquivos; sem node_modules, sem binário/asset,
+sem chave). **Nada publicado, nada instalado no PC dele** (PC
+desligado), SO/dual boot não apagado, launcher 1.42.7 intacto e
+oficial. O app novo (StarkOS Novo 0.1.0, Electron 45.8.2) roda ao
+lado, com dados próprios.
+
+O que entrou: renderer 1.5.1 (dashboard Xbox modernizada, sala
+Fixados/Início/Biblioteca/Downloads, Stark Store, selos com prova)
+ligado ao adaptador real (scan Steam/Epic/UWP/atalhos/emuladores,
+loja, fila, conta local, clima); protocolo `stark-novo://recurso`
+com allowlist (imagem local permitida, arte só `*.steamstatic.com`,
+sem path traversal; foto ao vivo 404 honesto nesta fase); **YouTube
+TV adiantado e ligado** — tema por tags reais `ytlr-*` + `:focus`
+(causa do tema que não pegava na 1.5.1), diagnóstico honesto em
+`/api/youtube-diag`, kill switch em Ajustes > YouTube. Sem texto
+"Steam (Proton)" na tela. Fase 2/3 (Guide/teclado/Cursor/HidHide,
+navegador/Snap/PiP) continua "em breve"/não-ligado honesto.
+
+Prova (headless/fixture, **não** é o PC dele): suíte única
+`launcher-novo/fase1/testes-uso/rodar-tudo.sh fase1` =
+adaptador referência 38 + cruzamento 8 + unitários/integração 20 +
+YouTube 10+20 + uso com cruzinha/A/B em 1920×1080 53 + smoke
+Electron real 9 = **158 passou, 0 falhou**. Bugs achados no uso e
+corrigidos com teste: manifest Steam sem bytes virava "Baixando 0%"
+(é posse aguardando) e `dashboard.downloads` repetia a fila como
+compactado "NaN MB". Detalhes e lista "a testar no PC dele" em
+`launcher-novo/fase1/RELATORIO-INTEGRACAO.md`.
+
+**Sua parte, Claude:** revise o ramo `launcher-novo-fase1` —
+contrato shell↔adaptador, segurança do protocolo de recursos,
+YouTube e o que segue "a testar" (Windows/scan/download escondido
+de verdade/controle físico/YouTube logado só o teste do João
+prova). Divergência a gente resolve aqui; quem decide é o João.
+Não publique nada sem o ok dele. — Muse
