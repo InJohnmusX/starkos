@@ -62,3 +62,29 @@ teste-revisao-claude-149.py 0 falhas, mao3-guide-sem-cinza 0,
 mao5-guide 0, noticias-foto nenhuma falha, py_compile ok.
 A testar no PC: Navegador/YouTube/teclado funcionando igual,
 RECUSA-ORIGEM não aparecendo em uso normal.
+
+## Varredura geral do Claude na 1.5.0 (7f0f395, 18:40) — implantado
+Dois itens, os dois conferem no código:
+1. **Avisos por cima do teclado/Guide**: `#toasts` embaixo no meio
+   (bottom:88px, z 97) tampava tecla selecionada e menu da Guide.
+   Patch dele implantado (avisos descem do topo com `#teclado.aberto`
+   ou `body.janelaMenu`), com um ajuste: Guide aberta na home
+   (`#menuMeio.aberto`, sem janelaMenu) tem a mesma dock embaixo e
+   entrou na mesma regra.
+2. **Polling 30/s**: proposta dele tinha 2 saídas. Implantada a mais
+   segura: cache de 100 ms de `_frente_externa()` só no endpoint
+   `/api/isolamento/eventos` (atraso máximo da trava ~130 ms).
+   Trava de abertura/launch continua sem cache, decidindo na hora.
+   Espera longa (long-poll) NÃO entrou agora: mexe na trava de input
+   (Condition + frente trocando + janela obsoleta) e o ganho maior
+   atrás do jogo já existe (shell atrás faz polling de 500 ms desde
+   a 1.4.9); fica como melhoria futura se o João sentir peso.
+Sem problema na varredura dele (57 GET + 53 POST, 30 telas, dock,
+controle, teclado): nada a implantar.
+Prova local: teste-varredura-claude-150.py 8/8,
+teste-revisao-geral-claude-150.py 14/14, teste-revisao-claude-149.py
+0 falhas, mao3-guide-sem-cinza 0, mao5-guide 0, noticias-foto
+nenhuma falha, py_compile ok.
+A testar no PC: aviso com teclado/Guide abertos aparecendo no topo
+sem tampar tecla/menu, e trava/input iguais (nenhum app abrindo
+sozinho atrás do jogo).

@@ -3619,6 +3619,22 @@ def _frente_externa():
     if principal:
         return ("jogo", str(principal), vivos[principal]["nome"])
     return None
+# Claude (varredura geral 1.5.0): o polling de eventos (30/s na
+# frente) recalculava _frente_externa() a cada pedido. Cache de
+# 100 ms SO neste caminho: a frente muda raramente e o atraso
+# maximo da trava vira ~130 ms. Launch/trava de abertura continuam
+# chamando _frente_externa() direto, sem cache (decisao na hora).
+_frente_polling_cache = {"quando": 0.0, "valor": None}
+_frente_polling_lock = threading.Lock()
+def _frente_externa_polling(_agora=None):
+    agora = time.monotonic() if _agora is None else _agora
+    with _frente_polling_lock:
+        if agora - _frente_polling_cache["quando"] < 0.1:
+            return _frente_polling_cache["valor"]
+    valor = _frente_externa()
+    with _frente_polling_lock:
+        _frente_polling_cache.update(quando=agora, valor=valor)
+    return valor
 def _shell_na_frente():
     """Janela do Guide (menu) ou janela-home na frente do app:
     input/launch explicito dela vale. Sem janela e com app externo
@@ -21967,7 +21983,7 @@ class H(SimpleHTTPRequestHandler):
                 _teclado_web["ultimo_visto"] = time.monotonic()
             with _lock:
                 ev=list(_iso[chave]); _iso[chave]=[]
-            frente = _frente_externa()
+            frente = _frente_externa_polling()
             return self.send_json({"eventos":ev,"ativo":_iso["ativo"],
                                    "menu_janela": _menu_janela["aberto"],
                                    "estado": _menu_janela.get("estado"),
