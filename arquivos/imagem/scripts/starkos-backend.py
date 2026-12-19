@@ -13008,6 +13008,177 @@ def trailer_youtube(nome, _fetch=None):
             _trailer_yt_voo.pop(chave, None)
 
 _destaques_busca = {"rodando": False, "ultima": 0}
+# --- Mao 9 (1.4.9): Noticias OFICIAIS de jogos com foto (Joao viu a
+# comparacao com o PS5: bloco "Noticias oficiais" = foto da noticia
+# preenchendo + assunto principal/titulo visivel). Fonte real e
+# oficial: ISteamNews/GetNewsForApp (sem chave) dos jogos instalados
+# + destaques do catalogo. Cada item sai com titulo, hora, jogo,
+# texto curto e FOTO preenchendo o bloco inteiro, sem laterais
+# (header no bloco grande, capsule na miniatura; imagem do anuncio
+# so se formato largo conhecido) -- bloco nunca sem foto. So jogos, nada de vida real. Cache 30 min (disco
+# via loja-catalogo + memoria); sem rede = cache velho ou vazio
+# honesto (shell mostra o estado vazio, nunca inventa noticia). ---
+_noticias_jogos_mem = {"t": 0, "v": []}
+_noticias_jogos_lock = threading.Lock()
+
+def _noticia_fotos(contents, appid):
+    """Arte da noticia no FORMATO do bloco, preenchendo tudo
+    (Joao rejeitou laterais borradas/pretas: igual PS5, foto do
+    jogo preenche o bloco inteiro). Bloco grande ~2,35:1 usa
+    header.jpg (460x215); miniatura da lista 104x62 usa
+    capsule_616x353 (1,75:1). Imagem do anuncio so entra se o
+    formato largo for conhecido pela URL (dimensao no nome ou
+    arte conhecida) e couber em cover sem corte feio; formato
+    ruim/desconhecido = arte do jogo no formato certo. So CDN
+    da Steam: e o host que /api/loja/arte serve com cache."""
+    grande = _CDN_STEAM % (appid, "header.jpg")
+    mini = _CDN_STEAM % (appid, "capsule_616x353.jpg")
+    t = str(contents or "")
+    t = t.replace("{STEAM_CLAN_IMAGE}",
+                  "https://cdn.akamai.steamstatic.com"
+                  "/steamcommunity/public/images/clans")
+    t = t.replace("{STEAM_CLAN_LOC_IMAGE}",
+                  "https://clan.akamai.steamstatic.com/images")
+    t = t.replace("{STEAM_CLAN_IMAGE_LOC}",
+                  "https://clan.akamai.steamstatic.com/images")
+    for m in re.finditer(
+            r"(?:\[img\]|<img[^>]+src=[\"']|\(\s*|^|\s)"
+            r"(https://[^\s\]<>\"')]+\.(?:jpe?g|png|webp)"
+            r"(?:\?[^\s\]<>\"')]*)?)", t, re.I):
+        u = m.group(1).strip()
+        host = (urlparse(u).hostname or "")
+        if not (host == "steamstatic.com"
+                or host.endswith(".steamstatic.com")):
+            continue
+        dim = re.search(r"(\d{3,4})x(\d{3,4})", u)
+        if dim:
+            aspecto = int(dim.group(1)) / max(1, int(dim.group(2)))
+        elif "capsule_616x353" in u:
+            aspecto = 616 / 353
+        elif "header" in u:
+            aspecto = 460 / 215
+        else:
+            aspecto = 0  # desconhecido: nao arrisca lateral/corte
+        if 1.55 <= aspecto <= 2.9:
+            return {"foto": u, "foto_mini": u, "capa_jogo": mini}
+    return {"foto": grande, "foto_mini": mini, "capa_jogo": mini}
+
+def _noticia_foto(contents, appid):
+    return _noticia_fotos(contents, appid)["foto"]
+
+def _noticia_texto(contents):
+    t = str(contents or "")
+    t = re.sub(r"\[img\][\s\S]*?\[/img\]", " ", t, flags=re.I)
+    t = re.sub(r"\{STEAM_[A-Z_]+\}[^\s\]]*", " ", t)
+    t = re.sub(r"\[/?[a-zA-Z][^\]]*\]", " ", t)
+    t = _sem_tags(t)
+    t = re.sub(r"https?://\S+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t[:240]
+
+def _noticias_do_jogo(jogo, _fetch=None):
+    appid = str(jogo.get("appid") or jogo.get("steam_id") or "")
+    if not re.fullmatch(r"\d{1,12}", appid):
+        return []
+    url = ("https://api.steampowered.com/ISteamNews/GetNewsForApp"
+           "/v0002/?appid=" + appid + "&count=3&maxlength=1500"
+           "&format=json")
+    try:
+        dados = (_fetch(url) if _fetch else _http_json(url, timeout=6))
+    except Exception:
+        return []
+    itens = ((dados or {}).get("appnews") or {}).get("newsitems") or []
+    out = []
+    for n in itens:
+        titulo = _sem_tags(n.get("title") or "")
+        if not titulo:
+            continue
+        fotos = _noticia_fotos(n.get("contents"), appid)
+        out.append({
+            "titulo": titulo[:180],
+            "texto": _noticia_texto(n.get("contents")),
+            "quando": int(n.get("date") or 0),
+            "foto": fotos["foto"], "foto_mini": fotos["foto_mini"],
+            "capa_jogo": fotos["capa_jogo"],
+            "jogo": str(jogo.get("nome") or "")[:80],
+            "appid": appid,
+            "fonte": "Steam",
+            "url": str(n.get("url") or "")[:400]})
+    return out
+
+def noticias_jogos(_fetch=None, _jogos=None):
+    """Noticias oficiais dos jogos (instalados primeiro, depois
+    destaques), mais novas primeiro, com foto+titulo+hora."""
+    agora = time.time()
+    if _fetch is None and _jogos is None:
+        with _noticias_jogos_lock:
+            if _noticias_jogos_mem["v"] and \
+                    agora - _noticias_jogos_mem["t"] < 1800:
+                return {"ok": True,
+                        "noticias": list(_noticias_jogos_mem["v"]),
+                        "fonte": "Steam"}
+        item = _loja_cache().get("noticias_jogos")
+        if item and item.get("v") and agora - item.get("t", 0) < 1800:
+            with _noticias_jogos_lock:
+                _noticias_jogos_mem.update(t=item["t"], v=item["v"])
+            return {"ok": True, "noticias": list(item["v"]),
+                    "fonte": "Steam"}
+    if _jogos is None:
+        _jogos = []
+        try:
+            _jogos += _jogos_steam()
+        except Exception:
+            pass
+        try:
+            _jogos += _embutidos()[:6]
+        except Exception:
+            pass
+    jogos, vistos = [], set()
+    for j in _jogos:
+        appid = str(j.get("appid") or j.get("steam_id") or "")
+        if appid and appid not in vistos:
+            vistos.add(appid); jogos.append(j)
+    jogos = jogos[:8]
+    todas = []
+    if _fetch is not None or len(jogos) <= 1:
+        for j in jogos:
+            todas += _noticias_do_jogo(j, _fetch=_fetch)
+    elif not _sem_rede():
+        resultados = [[] for _ in jogos]
+        def buscar(i, j):
+            resultados[i] = _noticias_do_jogo(j)
+        fios = [threading.Thread(target=buscar, args=(i, j),
+                                  daemon=True)
+                for i, j in enumerate(jogos)]
+        for f in fios:
+            f.start()
+        for f in fios:
+            f.join(timeout=8)
+        for r in resultados:
+            todas += r
+    unicas, chaves = [], set()
+    for n in sorted(todas, key=lambda x: -(x.get("quando") or 0)):
+        chave = n.get("url") or (n["appid"] + "|" + n["titulo"])
+        if chave in chaves:
+            continue
+        chaves.add(chave); unicas.append(n)
+    unicas = unicas[:12]
+    if unicas and _fetch is None and _jogos is not None:
+        pass  # teste com jogos injetados nao grava cache
+    if unicas and _fetch is None:
+        with _noticias_jogos_lock:
+            _noticias_jogos_mem.update(t=agora, v=list(unicas))
+        try:
+            _loja_cache_gravar("noticias_jogos", unicas)
+        except Exception:
+            pass
+    if not unicas:
+        item = _loja_cache().get("noticias_jogos")
+        if item and item.get("v"):
+            return {"ok": True, "noticias": list(item["v"]),
+                    "fonte": "Steam", "cache": True}
+    return {"ok": bool(unicas), "noticias": unicas, "fonte": "Steam"}
+
 def loja_destaques_home():
     """Destaques da Home (Xbox One): artes de jogos da Stark Store cobrindo
     os blocos. Nunca espera a rede: cache/embutido agora, atualiza atras."""
@@ -21665,6 +21836,8 @@ class H(SimpleHTTPRequestHandler):
             return self.send_json(downloads_fila_acao({"acao": "listar"}))
         if u.path=="/api/armazenamento": return self.send_json(armazenamento_estado())
         if u.path=="/api/quickresume": return self.send_json({"abertos": quick_resume()})
+        if u.path=="/api/noticias-jogos":
+            return self.send_json(noticias_jogos())
         if u.path=="/api/notificacoes":
             with _lock: return self.send_json({"notificacoes": list(_notificacoes)})
         if u.path=="/api/isolamento/eventos":

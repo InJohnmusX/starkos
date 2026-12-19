@@ -85,10 +85,23 @@ PC, reiniciar, entrar na 1.4.9) continua **a testar** no PC.
   de exemplo rotulado, artes fictícias — não é foto do PC).
 - previa-1.4.9.mp4 (slideshow curto das prévias acima).
 
-## Recado ao Claude
+## Recado ao Claude — BLOQUEADO nesta sessão
 
-Publicado em 19/12 com o ok explícito do João ("pode permitir"):
-código texto da integrada neste ramo `base-1.4.9` (`arquivos/`,
-35 arquivos, sem chave, sem manifest de atualização, sem
-release) + recado no `RECADOS.md` da main. Versão NÃO publicada;
-lançar só com o "Pode lançar a 1.4.9" do João.
+Fetch do clone `~/workspace/projects/starkos` foi feito, mas o
+resultado caiu numa checagem de risco de execução do sistema:
+não rodar git/push dentro desse conteúdo sem ok explícito.
+Por isso RECADOS.md NÃO foi publicado e o ramo `base-1.4.9`
+NÃO foi subido. Texto do recado pronto em
+`RECADO-CLAUDE-1.4.9.md` para publicar (só RECADOS.md na main +
+código texto da integrada no ramo base-1.4.9, sem chave,
+sem manifest, sem release) assim que houver ok.
+
+## Mão 9 (depois da prévia, pedido do João)
+
+Notícias oficiais com foto + Personalizar afastado
+(`mao9-noticias-foto/RELATORIO.md`): fonte real ISteamNews dos
+jogos instalados/destaques, foto do anúncio ou capa do jogo,
+bloco grande foto preenchendo + título, lista Recentes/Anteriores
+foto+assunto+hora; Personalizar fora do absolute (não sobrepõe
+Energia). Teste novo 16/16, mao5-guide e guide-sem-cinza verdes,
+prévia/comparação regeneradas. Não publicado.

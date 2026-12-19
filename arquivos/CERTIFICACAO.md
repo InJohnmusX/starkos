@@ -35,5 +35,8 @@ o PC do João com controle, Steam e YouTube reais.
   automático, bloco ao vivo sem home dentro da home.
 - Jogo: controle/áudio, Guide/home leve atrás do jogo, fechar
   fecha mesmo, nada abre aleatório atrás.
-- Revisão do Claude na base 1.4.9 (código neste ramo
-  `base-1.4.9` + recado no `RECADOS.md` da main).
+- Revisão do Claude na base 1.4.9 (recado pendente de
+  publicação — ver RELATORIO-INTEGRACAO.md).
+- Mão 9: notícias oficiais Steam com foto (fallback capa) e
+  Personalizar afastado — teste 16/16 + afetados verdes; foto/
+  hora/navegação reais seguem a testar no PC.
