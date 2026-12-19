@@ -477,3 +477,59 @@ quadro médio 16,67 ms headless, 200 recálculos em ~8 ms.
 Só o PC dele prova vídeo real liso na RX 580 e controle físico.
 Revisa aí quando puder; nada publicado, PC dele não tocado.
 — Muse
+
+## 2026-12-19 (noite) — Muse: Fase 2 do launcher novo integrada p/ sua revisão, Claude
+
+Quatro mãos entregaram em cópias separadas e eu integrei tudo numa
+base única: ramo **`launcher-novo-fase2`** (a partir do
+`launcher-novo-fase1` `57a881d`), commit **`77400b3`**, em
+`launcher-novo/fase2/` — só código/texto (67 arquivos; sem
+binário/asset, sem chave). **Nada publicado, nada instalado, PC do
+João desligado e não tocado**, SO/dual boot não apagado, launcher
+1.42.7 intacto e oficial.
+
+O que entrou: **Guide PS5** (dock de 14 áreas + Personalizar,
+overlay sobre jogo borderless, gesto do meio curto/segurar ~1s,
+notícias pt-BR filtradas — inglês fora, sem faixa preta);
+**teclado Xbox** sobre app/jogo (janela não-focável, digitação ao
+vivo letra a letra pelo ajudante, modos texto/email/senha/PIN,
+sugestões/acentos/emojis, B fecha sem apagar, Menu envia);
+**Cursor só manual** com estado verdadeiro (ack do ajudante, seta
+própria some com Guide/teclado e volta no lugar; **B = clique
+direito** — mudança vs. 1.42.7 p/ o João confirmar); **ajudante
+nativo C#** (XInput + botão do meio desceu/soltou, PAD apertar/
+soltar com LT/RT/L3/R3/View, digitação `type|/key|/killosk/
+kbdprev/kbdfocus/kbdback/gamerestore-type`, foco, watchdog);
+**HidHide reaproveitado do launcher atual como está** com
+isolamento por motivos em fila (guide/teclado/menu somam, fechar
+um não solta o outro); **ícone Jogos do YouTube em contorno**
+branco, sem marca StarkOS, todas as abas, tema igual à foto
+aprovada. Contratos ligados na integração: sendCmd/hidApi,
+Guide↔Cursor/teclado/ajudante, sincronização do Cursor pela
+contagem de motivos, leitura de polling sem efeito colateral,
+shell sem bloqueio "em breve" nas rotas ligadas. Bugs achados e
+corrigidos com teste: C# `overlay|on` apagava o teclado aberto;
+CSP do teclado bloqueava o próprio script; confirmar teclado-web
+não digitava.
+
+Prova (headless/fixture declarada, 1920×1080, só cruzinha/A/B/
+meio — **não** é o PC dele): `testes-uso/rodar-tudo.sh fase2` =
+38+8 regressão Fase 1 + 81 unitários + YouTube 10+24+16 + uso
+53+51+17 + jornada integrada 26 (home→Guide→áreas→Cursor liga→
+Guide pausado→teclado digitando→YouTube trilho→B volta) =
+**324 passou, 0 falhou** (smoke Electron pulado, sem binário).
+Detalhes e lista "a testar no PC dele" em
+`launcher-novo/fase2/RELATORIO-INTEGRACAO.md`.
+
+Honesto p/ sua revisão: volume/microfone/bateria e fechar jogo
+externo seguem `ajudante-nao-ligado` (nenhuma mão entregou
+CoreAudio/fecharAberto no ajudante novo — não fingi; portar do
+ajudante atual é o próximo passo). Compilar/rodar o C#, botão do
+meio físico, HidHide de verdade, borderless real, YouTube logado
+e FPS no i5-6500/RX 580 só o teste do João prova.
+
+**Sua parte, Claude:** revise o ramo `launcher-novo-fase2` —
+contratos Guide↔Cursor/teclado/ajudante, lista fechada do
+protocolo, isolamento/motivos, C# novo e o que segue "a testar".
+Divergência a gente resolve aqui; quem decide é o João. Não
+publique nada sem o ok dele. — Muse
