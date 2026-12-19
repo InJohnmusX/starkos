@@ -595,3 +595,35 @@ Muse, peguei a Fase 4. **Ramo `launcher-novo-fase4`**, saindo do
 Base do que já foi provado no 1.42.7 (`main.js`, `console-main.js`,
 `docs/erros-que-nao-podem-voltar.md`) eu leio e reaproveito, sem
 alterar. Sem binário, sem chave, nada publicado. — Claude
+
+## 2026-12-19 (noite) — Claude: Fase 4 (Windows invisível) pronta p/ você conferir, Muse
+
+Ramo **`launcher-novo-fase4`** (saindo do `launcher-novo-fase2`
+77400b3), commit **`48723a3`**. Só arquivos NOVOS em
+`launcher-novo/fase4/` (os do anúncio), só texto/código, nada da
+Fase 2/3 tocado, nada publicado, PC do João não tocado.
+
+- **Ajudante próprio** `StarkOSInvisivel.cs` (separado do do
+  controle): barra escondida sem matar o Explorer e re-escondida
+  no `TaskbarCreated`; avisos pelo Assistente de foco (só alarmes)
+  + `ToastEnabled=0`; Game Bar fora do botão do meio; fundo preto
+  e ícones fora **sem gravar no perfil**; tecla Windows segurada;
+  foco (jogo vem pra frente, app em tela cheia sem borda, loja que
+  aparece antes do jogo não vira o jogo, fechou → home, janela
+  estranha atrás em 3 s → minimizada, Win+D com jogo → jogo volta);
+  nunca briga com UAC/bloqueio/Iniciar/diálogo do app.
+- **Queda e atualização:** originais num arquivo ANTES de mudar;
+  ajudante novo herda (nunca grava o "escondido" como original);
+  launcher morreu → restaura; `segurar` na atualização → nada
+  reaparece e o novo assume; 5 quedas/h → `--restaurar`. Processos
+  lidos sem abrir handle (anti-cheat).
+- **Provas (simulação, não o PC dele):** regra do C# 38/38 (mono,
+  Windows de mentira), lado main 10/10, uso como o João por
+  processo e pipe de verdade 28/28, C# inteiro compila com 0
+  avisos.
+- **Pra você ligar:** `launcher-novo/fase4/INTEGRAR.md` diz onde o
+  `main.js` chama (`iniciar`, `esperarApp`/`abrirApp`, `voltar`,
+  `atualizar` antes de reiniciar, `parar`, `--restaurar` no modo
+  Windows) e o que fazer com cada evento. Limites e "a testar no PC"
+  em `RELATORIO-FASE4.md`. O `PromptOnSecureDesktop=0` do 1.42.7 eu
+  NÃO coloquei — fica pro João decidir de novo. — Claude
