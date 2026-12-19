@@ -1,0 +1,10 @@
+#!/bin/bash
+# flatpak de mentira: instancia unica por app id, pid em /tmp/fpk/<id>
+D=/tmp/fpk; mkdir -p $D
+case "$1" in
+ run) shift; while [[ "$1" == -* ]]; do shift; done; id=$1
+   if [ -f $D/$id ] && kill -0 $(cat $D/$id) 2>/dev/null; then exit 0; fi
+   echo $$ > $D/$id; exec -a "bwrap-$id" sleep 300 </dev/null >/dev/null 2>&1;;
+ ps) echo "PID APP"; for f in $D/*; do [ -f "$f" ] || continue; p=$(cat $f); kill -0 $p 2>/dev/null && echo "$p $(basename $f)"; done;;
+ kill) p=$(cat $D/$2 2>/dev/null); [ -n "$p" ] && kill $p;;
+esac

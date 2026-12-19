@@ -1,0 +1,584 @@
+diff -ruN orig/usr/bin/starkos-session novo/usr/bin/starkos-session
+--- orig/usr/bin/starkos-session	2026-12-19 13:18:58.188305984 -0300
++++ novo/usr/bin/starkos-session	2026-12-19 13:27:07.010322268 -0300
+@@ -114,6 +114,25 @@
+ user_pref("media.gmp-manager.updateEnabled", true);
+ user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+ PREFS
++  # Claude (1.4.8): a janela nova da Guide nasce com o fundo do tema
++  # do Firefox (cinza do compact-dark) antes do documento pintar; no
++  # perfil da shell esse fundo vira preto e a foto do app ja vem no
++  # HTML (?gf= do backend), entao nenhum quadro cinza aparece.
++  if [ "$p" = firefox-shell ]; then
++    mkdir -p "$HOME/.config/starkos/$p/chrome"
++    cat > "$HOME/.config/starkos/$p/chrome/userChrome.css" <<'CSS'
++:root, #main-window, #browser, #appcontent, #tabbrowser-tabbox,
++#tabbrowser-tabpanels, .browserStack, .browserContainer, browser {
++  background-color: #000 !important;
++  --tabpanel-background-color: #000 !important;
++  --toolbox-bgcolor: #000 !important;
++}
++CSS
++    cat >> "$HOME/.config/starkos/$p/user.js" <<'PREFS'
++user_pref("browser.display.background_color", "#000000");
++user_pref("browser.display.background_color.dark", "#000000");
++PREFS
++  fi
+   # Firefox cru escondido nos apps de video/navegador (item 20):
+   # barra de avisos, abas, toolbar e o status em ingles no rodape
+   # ("Waiting for www.google.com...") nao sao interface do StarkOS.
+Binary files orig/usr/lib/starkos/__pycache__/starkos-backend.cpython-313.pyc and novo/usr/lib/starkos/__pycache__/starkos-backend.cpython-313.pyc differ
+diff -ruN orig/usr/lib/starkos/shell/index.html novo/usr/lib/starkos/shell/index.html
+--- orig/usr/lib/starkos/shell/index.html	2026-12-19 13:18:58.178383528 -0300
++++ novo/usr/lib/starkos/shell/index.html	2026-12-19 13:26:14.660327352 -0300
+@@ -633,6 +633,16 @@
+ 
+ /* ===== Mao 6 (1.4.1): Guide translucido sem apagar o fundo, Snap
+    pequeno com escolha, janela do Guide sobre o app/jogo ===== */
++/* Claude (1.4.8): selo "Acesso remoto ligado" -- pequeno, fixo no
++   canto de baixo, nunca focavel nem clicavel (nao mexe na cruzinha) */
++#seloAcesso{position:fixed;left:3.2vw;bottom:1.2vh;z-index:2147483000;display:none;
++ pointer-events:none;align-items:center;gap:8px;padding:6px 14px 6px 10px;
++ border-radius:20px;background:rgba(12,12,16,.78);border:1.5px solid #f2a900;
++ font-size:17px;font-weight:600;color:#ffd666;letter-spacing:.2px}
++#seloAcesso.on{display:flex}
++body.janelaMenu #seloAcesso{left:auto;right:3.2vw;bottom:2.4vh}
++#seloAcesso i{width:9px;height:9px;border-radius:50%;background:#f2a900;
++ box-shadow:0 0 0 3px rgba(242,169,0,.25);font-style:normal}
+ #fundoGuide{position:fixed;inset:0;z-index:0;display:none;background:#000}
+ /* Mao 3 (1.4.5): foto do fundo SEM fade no nascimento -- opacity 1
+    direto (JPEG progressivo pinta conforme chega sobre o preto).
+@@ -751,6 +761,7 @@
+ #snap .snapTopo span{white-space:nowrap}
+ </style></head><body data-cor="rosa" class="semcursor">
+ <div id="abertura"><img class="logoAbertura" src="logo-oficial-transparente.png" alt="" onerror="this.remove()"><div class="nomeAbertura">STARKOS</div><video id="vid" src="abertura-oficial.mp4" poster="logo-oficial-transparente.png" autoplay playsinline preload="auto"></video><div class="pular">Aperte qualquer botão para pular</div></div>
++<div id="seloAcesso" aria-live="polite"><i></i><span>Acesso remoto ligado</span></div>
+ <div id="fundoGuide" aria-hidden="true"><img alt="" fetchpriority="high" decoding="sync"></div>
+ <div id="papelParede" hidden aria-hidden="true"><img alt=""><video muted loop playsinline preload="auto" hidden></video></div>
+ <div id="modoNoite" hidden aria-hidden="true"></div>
+@@ -2715,7 +2726,8 @@
+   else{removerToast(grupo);api("/api/recente",{nome:j.nome}); /* so quem abriu vira recente */
+    if(janelaMenu)setTimeout(fecharJanelaMenu,700)}
+   if(r.fechou)toast("Jogos abertos",r.fechou+" fechou (no máximo 2 abertos).");setTimeout(carregar,1500)})}
+-function lancar(app,nome,nomeRecente){pararMusica144();const grupo="app:"+app;
++function lancar(app,nome,nomeRecente){if(app=="arquivos"){pararMusica144();return abrirArquivos("")} /* Claude (1.4.8) */
++ pararMusica144();const grupo="app:"+app;
+  api("/api/launch",{app,origem:origemLaunch146()},["steam","youtube"].includes(app)?360000:30000) /* sandbox pode corrigir 1-2 min */.then(r=>{
+   if(!r.ok){toast("Não abriu",r.erro||"Tente de novo.","erro",grupo);
+    /* nao instalada nao e beco sem saida: leva direto ao item da Loja
+@@ -5535,6 +5547,50 @@
+  else if(midiaRetorno=="galeria"){midiaRetorno=null;overlay=null;
+   $("midia").classList.remove("aberto");desenha()}
+  else fecharOverlay()}
++/* Claude (1.4.8): Arquivos navegavel pela cruzinha (antes: terminal
++   de texto sem saida pelo controle). Lista StarkOS: A entra na pasta /
++   abre o jogo no emulador / mostra a foto ou o video em tela cheia;
++   B sobe uma pasta (na raiz, fecha). .exe: aviso na tela, sem terminal. */
++let arqTok=-1,arqPai="",arqAtual="";
++const arqTam=b=>{b=Number(b)||0;if(b>=1073741824)return(b/1073741824).toFixed(1).replace(".",",")+" GB";
++ if(b>=1048576)return Math.round(b/1048576)+" MB";return Math.max(1,Math.round(b/1024))+" KB"};
++async function abrirArquivos(caminho=""){
++ const tok=overlay=="lista"&&arqTok===listaToken
++  ?(atualizaLista("📂 Arquivos","Carregando…",carregando),listaToken)
++  :abrirLista("📂 Arquivos","Carregando…",carregando);
++ arqTok=tok;
++ const r=await api("/api/arquivos/listar",{caminho},20000);
++ if(tok!=listaToken||overlay!="lista")return;
++ if(!r||!r.ok){arqPai="";
++  atualizaLista("📂 Arquivos",(r&&r.erro)||"Não consegui ler esta pasta agora.",[
++   {rotulo:"🔄 Tentar de novo",acao:()=>abrirArquivos(caminho)},
++   {rotulo:"🏠 Ir para a sua pasta",acao:()=>abrirArquivos("")},
++   {rotulo:"Fechar",fechar:true}]);return}
++ arqPai=r.pai||"";arqAtual=r.caminho||"";
++ const itens=[];
++ if(r.pai)itens.push({rotulo:"⬆ Voltar uma pasta",desc:"B também volta",acao:()=>abrirArquivos(r.pai)});
++ else if((r.raizes||[]).length>1)for(const rz of r.raizes)
++  if(rz.caminho!==r.caminho&&!(r.itens||[]).some(f=>f.caminho===rz.caminho))itens.push({rotulo:"🗂 "+rz.nome,desc:"Trocar de lugar",acao:()=>abrirArquivos(rz.caminho)});
++ for(const f of r.itens||[]){
++  if(f.tipo=="pasta")itens.push({rotulo:"📁 "+f.nome,desc:"Pasta",acao:()=>abrirArquivos(f.caminho)});
++  else if(f.tipo=="jogo")itens.push({rotulo:"🎮 "+f.nome,desc:(f.plataforma||"Jogo")+" · A abre no emulador",
++   acao:()=>{fecharOverlay();abrirJogo({caminho:f.caminho,nome:f.nome.replace(/\.[^.]+$/,""),tipo:"jogo"})}});
++  else if(f.tipo=="imagem")itens.push({rotulo:"🖼️ "+f.nome,desc:"Foto · "+arqTam(f.tamanho),
++   acao:()=>abrirMidia("imagem",imgUrl(f.caminho),f.nome)});
++  else if(f.tipo=="video")itens.push({rotulo:"🎬 "+f.nome,desc:"Vídeo · "+arqTam(f.tamanho),
++   acao:()=>abrirMidia("video",imgUrl(f.caminho),f.nome)});
++  else if(f.tipo=="windows")itens.push({rotulo:"🪟 "+f.nome,desc:"Programa do Windows · abre no Windows 10",
++   acao:()=>toast("Programa do Windows",f.nome+" abre no Windows 10. Reinicie no Windows pelo botão do meio → Energia.")});
++  else if(f.tipo=="compactado")itens.push({rotulo:"🗜 "+f.nome,desc:"Compactado · "+arqTam(f.tamanho),
++   acao:()=>toast("Arquivos","Arquivo compactado: extraia no Windows ou pela Biblioteca.")});
++  else itens.push({rotulo:"📄 "+f.nome,desc:arqTam(f.tamanho),
++   acao:()=>toast("Arquivos","Esse tipo de arquivo não abre no StarkOS.")})}
++ if(!(r.itens||[]).length)itens.push({rotulo:"Pasta vazia",desc:"Nada aqui ainda",acao:()=>{}});
++ itens.push({rotulo:"Fechar",desc:"Volta para onde estava",fechar:true});
++ const sub=(r.nome||"Arquivos")+(r.cortado?" · mostrando "+r.itens.length+" de "+r.total:"")
++  +" · A abre · B "+(r.pai?"volta uma pasta":"fecha");
++ atualizaLista("📂 Arquivos",sub,itens);
++ if(r.pai&&itens.length>2){listaSel=1;desenhaLista()}}
+ /* Mao 7 (29/30): Internet e Bluetooth em telas StarkOS pt-BR pelo
+    controle. Antes abriam um terminal em inglês.
+    Backend faz nmcli/bluetoothctl por baixo; aqui so lista StarkOS,
+@@ -6408,6 +6464,7 @@
+  if(overlay=="menu")return fecharMenuVoltar();
+  if(overlay=="nick"&&nickSub){nickSub=false;nickItens=itensMenuNick();
+   nickSel=0;desenhaMenuNick();return}
++ if(overlay=="lista"&&arqTok===listaToken&&arqPai)return abrirArquivos(arqPai); /* Claude (1.4.8) */
+  if(overlay)return fecharOverlay();
+  /* Snap NAO fecha no B (Joao 2026-12-19: jogando, apertar B fecharia
+     o video). Fecha no combo LB+RB ou em Encaixar > Fechar encaixe. */
+@@ -6828,4 +6885,15 @@
+    attributeFilter:["class"]});
+  agendar()})();
+ </script>
++<script>/* Claude (1.4.8): selo de acesso remoto (home e janela da Guide).
++   1o quadro pelo hash da Guide (acesso=1), depois /api a cada 15 s. */
++(function(){const el=document.getElementById("seloAcesso");if(!el)return;
++ const pos=()=>{const rod=document.querySelector(".rodape");
++  el.style.bottom=(rod&&rod.offsetParent&&!document.body.classList.contains("janelaMenu"))
++   ?(rod.offsetHeight+10)+"px":""};
++ const mostrar=on=>{el.classList.toggle("on",!!on);if(on)pos()};
++ try{const h=location.hash||"";if(h.includes("menu-rapido")&&/(^|&)acesso=1(&|$)/.test(h.slice(1)))mostrar(true)}catch(e){}
++ const ler=()=>fetch("/api/acesso-remoto/selo",{cache:"no-store"}).then(r=>r.json())
++  .then(j=>mostrar(j&&j.ligado)).catch(()=>{});
++ ler();setInterval(ler,15000)})();</script>
+ </body></html>
+diff -ruN orig/usr/lib/starkos/starkos-backend.py novo/usr/lib/starkos/starkos-backend.py
+--- orig/usr/lib/starkos/starkos-backend.py	2026-12-19 13:18:58.183239057 -0300
++++ novo/usr/lib/starkos/starkos-backend.py	2026-12-19 13:28:55.625144825 -0300
+@@ -1128,6 +1128,8 @@
+         if not cmd: continue
+         existe = (os.path.exists(cmd[0]) if cmd[0].startswith("/")
+                   else bool(shutil.which(cmd[0])))
++        if chave == "arquivos":  # Claude (1.4.8): tela propria, nao depende do foot
++            existe = True
+         if chave == "steam":  # flatpak instalado conta mesmo sem binario
+             existe = existe and "com.valvesoftware.Steam" in (
+                 _flatpaks_instalados() | _flatpaks_sistema())
+@@ -1907,7 +1909,7 @@
+         metas = {a: _apps_meta.get(a) for a in alvos}
+     resultados = {}
+     def _um(a, p):
+-        resultados[a] = _encerrar_processo(p, espera=_espera)
++        resultados[a] = _encerrar_app_de_verdade(p, espera=_espera)  # Claude (1.4.8)
+     fios = [threading.Thread(target=_um, args=(a, p), daemon=True)
+             for a, p in alvos.items()]
+     for f in fios:
+@@ -2861,7 +2863,10 @@
+               "yt_retorno=%d" % (
+                   1 if _yt_comentarios_estado()["retorno_disponivel"]
+                   else 0),
+-              "abertos=" + _q(json.dumps(abertos, ensure_ascii=False))]
++              "abertos=" + _q(json.dumps(abertos, ensure_ascii=False)),
++              # Claude (1.4.8): selo de acesso remoto ja no 1o quadro
++              "acesso=%d" % (1 if acesso_selo(_so_cache=True)["ligado"]
++                             else 0)]
+     if aviso:
+         partes.append("aviso=" + _q(aviso[0] + "|" + aviso[1]))
+     if descanso:
+@@ -2882,6 +2887,11 @@
+                           os.path.join(CFG_DIR, "firefox-shell"),
+                           "--new-window",
+                           "http://127.0.0.1:8765/"
++                          # Claude (1.4.8): ?gf= = foto do app/jogo ja
++                          # dentro do HTML (1o quadro sem cinza/preto)
++                          + ("?gf=%d" % _fundo_guide["quando"]
++                             if (not descanso and _fundo_guide.get("quando"))
++                             else "")
+                           + _hash_menu_janela(janela_id, aviso,
+                                               descanso=descanso)],
+                          stdout=subprocess.DEVNULL,
+@@ -6423,6 +6433,142 @@
+         caps.get("CapInh", "?"))).encode())
+     arq.flush()
+     return log, arq, arq.tell()
++# --- Claude (1.4.8): app de instancia unica fechando pela Guide ---
++# Caso: Chrome/Discord/Steam (e o Firefox do Navegador/YouTube, que
++# tambem e instancia unica por perfil) ja abertos. Abrir de novo: o
++# `flatpak run`/`firefox` novo so entrega o pedido a instancia viva e
++# sai com 0 -- _tentar_lancar tirava o app do registro e respondia
++# "ja aberto". Resultado: o app VIVO na frente ficava fora do registro,
++# a Guide nao achava o que fechar ("Nenhum app aberto"), a frente e a
++# trava de input erravam o dono. Agora a instancia viva e ADOTADA no
++# registro (processo de verdade, nao o lancamento que saiu) e o fechar
++# confirma pelo `flatpak ps`, com `flatpak kill` de reserva.
++class _ProcAdotado:
++    """Imita o pedaco do Popen que o registro usa (pid/poll/wait/
++    kill/terminate) para um processo que o StarkOS nao criou."""
++    def __init__(self, pid, inicio, cmd):
++        self.pid = int(pid); self._inicio = inicio
++        self.returncode = None; self.args = list(cmd)
++        self._starkos_cmd = list(cmd); self._starkos_adotado = True
++    def poll(self):
++        if self.returncode is None and not _pid_vivo(self.pid, self._inicio):
++            self.returncode = 0
++        return self.returncode
++    def wait(self, timeout=None):
++        fim = None if timeout is None else time.monotonic() + timeout
++        while self.poll() is None:
++            if fim is not None and time.monotonic() > fim:
++                raise subprocess.TimeoutExpired(self.args, timeout)
++            time.sleep(0.05)
++        return self.returncode
++    def send_signal(self, sinal):
++        if self.poll() is None:
++            try: os.kill(self.pid, sinal)
++            except OSError: pass
++    def terminate(self): self.send_signal(signal.SIGTERM)
++    def kill(self): self.send_signal(signal.SIGKILL)
++def _flatpak_id_do_cmd(cmd):
++    """'flatpak run [--opcoes] ID [args]' -> ID (ou "")."""
++    cmd = [str(c) for c in (cmd or [])]
++    if not cmd or os.path.basename(cmd[0]) != "flatpak" or "run" not in cmd:
++        return ""
++    for c in cmd[cmd.index("run") + 1:]:
++        if c.startswith("-"):
++            continue
++        return c if re.fullmatch(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+", c) else ""
++    return ""
++def _perfil_firefox_do_cmd(cmd):
++    cmd = [str(c) for c in (cmd or [])]
++    if not cmd or "firefox" not in os.path.basename(cmd[0]):
++        return ""
++    if "--profile" in cmd and cmd.index("--profile") + 1 < len(cmd):
++        return cmd[cmd.index("--profile") + 1]
++    return ""
++def _flatpak_instancias(_runner=None):
++    """{app_id: pid do processo da instancia} pelo `flatpak ps`."""
++    runner = _runner or (lambda c: subprocess.run(
++        c, capture_output=True, text=True, timeout=4))
++    try:
++        r = runner(["flatpak", "ps", "--columns=pid,application"])
++    except Exception:
++        return {}
++    if getattr(r, "returncode", 1) != 0:
++        return {}
++    out = {}
++    for linha in (getattr(r, "stdout", "") or "").splitlines():
++        partes = linha.split()
++        if len(partes) >= 2 and partes[0].isdigit():
++            out.setdefault(partes[1], int(partes[0]))
++    return out
++def _firefox_do_perfil(perfil):
++    """PID do Firefox raiz que usa este perfil (o mais antigo cujo pai
++    nao usa o mesmo perfil), lendo /proc/*/cmdline."""
++    if not perfil:
++        return None
++    achados = {}
++    try:
++        nomes = os.listdir("/proc")
++    except OSError:
++        return None
++    for nome in nomes:
++        if not nome.isdigit():
++            continue
++        try:
++            arg = open("/proc/%s/cmdline" % nome, "rb").read().split(b"\0")
++        except OSError:
++            continue
++        arg = [a.decode("utf-8", "ignore") for a in arg if a]
++        if arg and "firefox" in os.path.basename(arg[0]) \
++                and "--profile" in arg and perfil in arg:
++            info = _proc_info(int(nome))
++            if info and info[0] != "Z":
++                achados[int(nome)] = info
++    raizes = [pid for pid, info in achados.items() if info[1] not in achados]
++    return min(raizes, key=lambda p: achados[p][3]) if raizes else None
++def _adotar_instancia(app, cmd, _instancias=None, _ff=None):
++    """Instancia viva do app (flatpak ou Firefox por perfil) como
++    _ProcAdotado, ou None se nao der para provar qual e."""
++    pid = None
++    fid = _flatpak_id_do_cmd(cmd)
++    if fid:
++        pid = (_instancias or _flatpak_instancias)().get(fid)
++    else:
++        pid = (_ff or _firefox_do_perfil)(_perfil_firefox_do_cmd(cmd))
++    if not pid or pid == os.getpid():
++        return None
++    info = _proc_info(pid)
++    if not info or info[0] == "Z":
++        return None
++    return _ProcAdotado(pid, info[3], cmd)
++def _flatpak_ainda_vivo(proc, _instancias=None):
++    fid = _flatpak_id_do_cmd(getattr(proc, "_starkos_cmd", None)
++                             or getattr(proc, "args", None))
++    if not fid:
++        return False, ""
++    return fid in (_instancias or _flatpak_instancias)(), fid
++def _encerrar_app_de_verdade(proc, espera=1.2, _instancias=None,
++                             _runner=None):
++    """_encerrar_processo + conferencia pelo flatpak ps: se a arvore
++    morreu mas a instancia flatpak continua (app de instancia unica
++    fora da arvore), `flatpak kill ID` e confere de novo."""
++    ok = _encerrar_processo(proc, espera=espera)
++    vivo, fid = _flatpak_ainda_vivo(proc, _instancias)
++    if not vivo:
++        return ok
++    runner = _runner or (lambda c: subprocess.run(
++        c, capture_output=True, text=True, timeout=6))
++    print("starkos: FECHAR-UNICA %s ainda vivo apos fechar a arvore; "
++          "flatpak kill" % fid, flush=True)
++    try:
++        runner(["flatpak", "kill", fid])
++    except Exception as e:
++        print("starkos: flatpak kill %s falhou: %r" % (fid, e), flush=True)
++    for _ in range(int(max(1.0, espera) / 0.1) + 10):
++        if not _flatpak_ainda_vivo(proc, _instancias)[0]:
++            return True
++        time.sleep(0.1)
++    return False
++# --- fim Claude (1.4.8): instancia unica ---
+ def _tentar_lancar(app, cmd, popen, espera):
+     """Uma tentativa: spawna, registra como frente e espera a partida.
+     Retorna dict de resultado; morte rapida traz diagnostico completo."""
+@@ -6446,6 +6592,8 @@
+                     + ". Tente de novo.", "APP-SPAWN"),
+                 "detalhe": str(e)[:200], "log": log}
+     arq.close()
++    try: proc._starkos_cmd = list(cmd)  # Claude (1.4.8): p/ fechar/adotar
++    except Exception: pass
+     with _lock:
+         _apps_externos.pop(app, None)
+         _apps_externos[app] = proc
+@@ -6476,6 +6624,19 @@
+         if codigo == 0:
+             # instancia unica: quem ja estava aberto recebeu o pedido
+             if not app.endswith("-sinal"):
++                # Claude (1.4.8): a instancia VIVA entra no registro no
++                # lugar do lancamento que saiu (Guide acha e fecha)
++                adotado = None
++                try:
++                    adotado = _adotar_instancia(app, cmd)
++                except Exception as e:
++                    print("starkos: adotar %s falhou: %r" % (app, e), flush=True)
++                if adotado is not None:
++                    with _lock:
++                        _apps_externos.pop(app, None)
++                        _apps_externos[app] = adotado
++                    print("starkos: ADOTA-UNICA %s pid=%d" % (app, adotado.pid),
++                          flush=True)
+                 _menu_app_subiu()
+             return {"ok": True, "app": app, "ja_aberto": True}
+         diag = _diagnostico_lancamento(app, log, codigo, _desde=desde)
+@@ -9137,6 +9298,34 @@
+         bruto, instalado, _acesso_trabalhando["fase"], erro,
+         bool(persistido.get("desligado_pelo_usuario")),
+         _acesso_login_url["url"])
++# --- Claude (1.4.8): selo "Acesso remoto ligado" ---
++# Decisao do Joao: o acesso remoto fica ligado (ele usa e confia).
++# Para ele SEMPRE saber quando a porta esta aberta, a home e a Guide
++# mostram um selo pequeno quando o Tailscale esta conectado de verdade
++# (estado "conectado" do acesso_remoto_estado). So leitura, cache de
++# 15 s (tailscale status nao roda a cada pedido), nada a confirmar,
++# nada focavel: nao entra na navegacao pela cruzinha.
++_acesso_selo_cache = {"ligado": False, "quando": 0.0, "nome": ""}
++_acesso_selo_lock = threading.Lock()
++def acesso_selo(_estado=None, _agora=None, _so_cache=False):
++    agora = time.time() if _agora is None else _agora
++    with _acesso_selo_lock:
++        fresco = agora - _acesso_selo_cache["quando"] < 15
++        if fresco or _so_cache:
++            return {"ok": True, "ligado": _acesso_selo_cache["ligado"],
++                    "nome": _acesso_selo_cache["nome"]}
++        _acesso_selo_cache["quando"] = agora  # 1 leitura por vez
++    try:
++        e = (_estado or acesso_remoto_estado)() or {}
++    except Exception:
++        e = {}
++    ligado = e.get("estado") == "conectado"
++    with _acesso_selo_lock:
++        _acesso_selo_cache.update(ligado=ligado,
++                                  nome=str(e.get("nome") or "")[:80])
++    return {"ok": True, "ligado": ligado,
++            "nome": _acesso_selo_cache["nome"]}
++# --- fim Claude (1.4.8): selo ---
+ def _acesso_rodar_helper(acao, _runner=None, timeout=600):
+     cmd = ["sudo", "-n", _ACESSO_HELPER, acao]
+     try:
+@@ -17448,6 +17637,132 @@
+         "atalhos_guide": _atalhos_guide(aviso, continuar)}
+ 
+ 
++# --- Claude (1.4.8): Arquivos navegavel pelo controle ---
++# Antes: "Arquivos" abria um terminal foot com `ls -la; exec sh` --
++# com controle era uma tela de texto sem saida pela cruzinha. Agora e
++# uma tela StarkOS (lista do shell): pastas, jogos (abrem no emulador
++# certo de PLATAFORMAS), imagens e videos (tela cheia da Galeria) e
++# .exe com aviso na propria tela. So le: nada aqui apaga ou move.
++# Raizes: a pasta do usuario e a Compartilhada com o Windows (que pode
++# ser um ponto de montagem fora do HOME).
++_ARQ_IMAGENS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif")
++_ARQ_VIDEOS = (".mp4", ".webm", ".mkv", ".mov")
++_ARQ_LIMITE = 400  # itens por pasta (pasta gigante nao trava a lista)
++def _arq_raizes():
++    raizes = [os.path.realpath(HOME)]
++    comp = os.path.realpath(os.path.join(HOME, "Compartilhada"))
++    if os.path.isdir(comp) and comp not in raizes:
++        raizes.append(comp)
++    return raizes
++def _arq_permitido(real):
++    return any(real == r or real.startswith(r + os.sep)
++               for r in _arq_raizes())
++def _arq_tipo(nome):
++    ext = os.path.splitext(nome)[1].lower()
++    if ext == ".exe":
++        return "windows"
++    if ext in ARQUIVOS_JOGO:
++        return "jogo"
++    if ext in _ARQ_IMAGENS:
++        return "imagem"
++    if ext in _ARQ_VIDEOS:
++        return "video"
++    if ext in COMPACTADOS:
++        return "compactado"
++    return "arquivo"
++def arquivos_listar(caminho=""):
++    """Lista uma pasta (so dentro das raizes). Pastas primeiro, depois
++    jogos, midias e o resto; ocultos (.algo) ficam de fora."""
++    pedido = str(caminho or "").strip() or HOME
++    real = os.path.realpath(os.path.expanduser(pedido))
++    if not _arq_permitido(real) or not os.path.isdir(real):
++        real = os.path.realpath(HOME)
++    try:
++        nomes = os.listdir(real)
++    except OSError as e:
++        return {"ok": False, "caminho": real,
++                "erro": "Não consegui abrir esta pasta (%s)."
++                        % (e.strerror or "sem permissão")}
++    itens = []
++    for nome in nomes:
++        if nome.startswith("."):
++            continue
++        c = os.path.join(real, nome)
++        try:
++            st = os.stat(c)
++        except OSError:
++            continue  # link quebrado: some, nao trava
++        if os.path.isdir(c):
++            itens.append({"nome": nome, "caminho": c, "tipo": "pasta",
++                          "quando": int(st.st_mtime)})
++        else:
++            t = _arq_tipo(nome)
++            item = {"nome": nome, "caminho": c, "tipo": t,
++                    "tamanho": int(st.st_size), "quando": int(st.st_mtime)}
++            if t == "jogo":
++                item["plataforma"] = PLATAFORMAS[
++                    os.path.splitext(nome)[1].lower()][0]
++            itens.append(item)
++    ordem = {"pasta": 0, "jogo": 1, "windows": 2, "imagem": 3,
++             "video": 4, "compactado": 5, "arquivo": 6}
++    itens.sort(key=lambda i: (ordem.get(i["tipo"], 9), i["nome"].lower()))
++    total = len(itens)
++    raizes = _arq_raizes()
++    pai = os.path.dirname(real)
++    if real in raizes or not _arq_permitido(pai):
++        pai = ""
++    nome_pasta = ("Sua pasta" if real == raizes[0]
++                  else "Compartilhada (Windows)" if len(raizes) > 1
++                  and real == raizes[1] else os.path.basename(real))
++    return {"ok": True, "caminho": real, "nome": nome_pasta, "pai": pai,
++            "raizes": [{"nome": "Sua pasta", "caminho": raizes[0]}]
++                      + ([{"nome": "Compartilhada (Windows)",
++                           "caminho": raizes[1]}] if len(raizes) > 1
++                         else []),
++            "itens": itens[:_ARQ_LIMITE], "total": total,
++            "cortado": total > _ARQ_LIMITE}
++# --- fim Claude (1.4.8): Arquivos ---
++# --- Claude (1.4.8): Guide sem quadro cinza/preto ---
++# A janela nova da Guide pintava: cinza do tema do Firefox (antes do
++# documento) -> preto (html{background:#000}) -> foto do app (o <img>
++# so comeca a carregar depois que o script roda). Aqui a foto vai
++# DENTRO do HTML (data: URI no <style> do topo do <head>), entao o 1o
++# quadro do documento ja e o app/jogo parado atras do painel. O cinza
++# do Firefox antes do documento sai pelo userChrome.css do perfil
++# firefox-shell (starkos-session). So para ?gf= da propria abertura
++# (quando bate com _fundo_guide); foto grande demais = caminho antigo.
++_GF_MAX = 3 * 1024 * 1024
++def _html_guide_com_foto(html_bytes, gf, _fundo=None):
++    fundo = _fundo or _fundo_guide
++    try:
++        if not gf or int(gf) != int(fundo.get("quando") or 0):
++            return html_bytes
++        arq = fundo["arquivo"]
++        if not os.path.isfile(arq) or os.path.getsize(arq) > _GF_MAX:
++            return html_bytes
++        dados = open(arq, "rb").read()
++    except Exception:
++        return html_bytes
++    if dados[:2] == b"\xff\xd8":
++        mime = "image/jpeg"
++    elif dados[:8] == b"\x89PNG\r\n\x1a\n":
++        mime = "image/png"
++    else:
++        return html_bytes
++    estilo = ('<style id="gfInline">html,body{background:#000 url("data:%s;'
++              'base64,%s") center/cover no-repeat!important}'
++              '#fundoGuide,#fundoVivo{background-color:transparent!important}</style>'
++              % (mime, base64.b64encode(dados).decode("ascii"))).encode()
++    marca = b'<meta charset="utf-8">'
++    i = html_bytes.find(marca)
++    if i < 0:
++        i = html_bytes.find(b"<head>")
++        if i < 0:
++            return html_bytes
++        marca = b"<head>"
++    i += len(marca)
++    return html_bytes[:i] + estilo + html_bytes[i:]
++# --- fim Claude (1.4.8): Guide sem cinza ---
+ class H(SimpleHTTPRequestHandler):
+     def __init__(self,*a,**k): super().__init__(*a, directory=SHELL_DIR, **k)
+     def log_message(self,*a): pass
+@@ -17639,6 +17954,8 @@
+         if u.path=="/api/saudacao": return self.send_json(saudacao_estado())
+         if u.path=="/api/home-config":
+             return self.send_json({"ok": True, "config": home_config()})
++        if u.path=="/api/acesso-remoto/selo":  # Claude (1.4.8)
++            return self.send_json(acesso_selo())
+         if u.path=="/api/ao-vivo":
+             return self.send_json(_aovivo_estado())
+         if u.path=="/api/guide-fundo.png":
+@@ -17700,7 +18017,7 @@
+         if u.path=="/api/imagem":
+             p = parse_qs(u.query).get("path",[""])[0]
+             real = os.path.realpath(p)
+-            if not real.startswith(os.path.realpath(HOME)+os.sep) or not os.path.isfile(real):
++            if not (real.startswith(os.path.realpath(HOME)+os.sep) or _arq_permitido(real)) or not os.path.isfile(real):  # Claude (1.4.8): + Compartilhada
+                 return self.send_json({"ok":False},404)
+             st = os.stat(real)
+             etag = '"%x-%x"' % (st.st_mtime_ns, st.st_size)
+@@ -17748,6 +18065,24 @@
+             return
+         if u.path.startswith("/api/"):
+             return self.send_json({"ok":False,"erro":"rota desconhecida"},404)
++        if u.path=="/" and parse_qs(u.query).get("gf"):
++            # Claude (1.4.8): janela da Guide com a foto ja no HTML
++            try:
++                html = open(os.path.join(SHELL_DIR, arquivo_dashboard()),
++                            "rb").read()
++            except OSError:
++                html = None
++            if html is not None:
++                corpo = _html_guide_com_foto(
++                    html, parse_qs(u.query).get("gf", [""])[0])
++                self.send_response(200)
++                self.send_header("Content-Type", "text/html; charset=utf-8")
++                self.send_header("Cache-Control", "no-store")
++                self.send_header("Content-Length", str(len(corpo)))
++                self.end_headers()
++                try: self.wfile.write(corpo)
++                except (OSError, BrokenPipeError, ConnectionResetError): pass
++                return
+         if u.path=="/":
+             # Home = dashboard escolhida; no-store para a troca valer no
+             # proximo carregamento/reinicio da sessao, sem cache velho.
+@@ -17774,8 +18109,12 @@
+                              "/api/menu-janela", "/api/teclado-web",
+                              "/api/isolamento"):
+             dashboard_invalidar()
++        if self.path=="/api/arquivos/listar":  # Claude (1.4.8)
++            return self.send_json(arquivos_listar(data.get("caminho","")))
+         if self.path=="/api/launch":
+             app=data.get("app","")
++            if app=="arquivos":  # Claude (1.4.8): tela StarkOS, sem terminal
++                return self.send_json({"ok":True,"tela":"arquivos"})
+             if app not in APPS: return self.send_json({"ok":False,"erro":"app desconhecido"},400)
+             cmd=APPS[app]
+             if (cmd[0].startswith("/") and not os.path.exists(cmd[0])) or \
