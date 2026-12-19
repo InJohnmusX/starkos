@@ -19037,23 +19037,25 @@ def validar_caminho_papel(caminho, tipo="foto", _existe=None):
 
 def _guide14_prefs(cfg):
     """Prefs da Guide PS5 (mao 14) normalizadas: ordem completa da
-    dock (Inicio 1o, Energia ultimo, fixos nunca ocultos) + ocultos
-    + acessibilidade. Valor torto vira o padrao, nunca quebra."""
+    dock na ordem do Joao + ocultos (Editar blocos: qualquer bloco
+    pode sair/reordenar, pelo menos 1 visivel sempre) +
+    acessibilidade. Valor torto vira o padrao, nunca quebra."""
     g = cfg.get("guide") if isinstance(cfg.get("guide"), dict) else {}
     ordem_bruta = g.get("ordem") if isinstance(g.get("ordem"), list) \
         else []
-    meio = [i for i in ordem_bruta
-            if i in GUIDE14_DOCK_IDS and i not in ("inicio", "energia")]
-    meio += [i for i in GUIDE14_DOCK_IDS
-             if i not in meio and i not in ("inicio", "energia")]
-    ocultos = [i for i in (g.get("ocultos")
-                           if isinstance(g.get("ocultos"), list) else [])
-               if i in GUIDE14_DOCK_IDS
-               and i not in ("inicio", "energia")]
+    ordem = list(dict.fromkeys(
+        i for i in ordem_bruta if i in GUIDE14_DOCK_IDS))
+    ordem += [i for i in GUIDE14_DOCK_IDS if i not in ordem]
+    ocultos = list(dict.fromkeys(
+        i for i in (g.get("ocultos")
+                    if isinstance(g.get("ocultos"), list) else [])
+        if i in GUIDE14_DOCK_IDS))
+    if len(ocultos) >= len(ordem):
+        ocultos = [i for i in ocultos if i != ordem[0]]
     ac = g.get("acessibilidade") if isinstance(
         g.get("acessibilidade"), dict) else {}
-    return {"ordem": ["inicio"] + meio + ["energia"],
-            "ocultos": list(dict.fromkeys(ocultos)),
+    return {"ordem": ordem,
+            "ocultos": ocultos,
             "acessibilidade": {
                 "reduzir_movimento": ac.get("reduzir_movimento") is True,
                 "texto_grande": ac.get("texto_grande") is True}}
@@ -19287,7 +19289,7 @@ def _aplicar_home_config(cfg, data):
                 if campo in ac and not isinstance(ac[campo], bool):
                     return "guide.acessibilidade." + campo + \
                         " precisa ser true ou false"
-        # normaliza (fixos protegidos) sobre o estado atual
+        # normaliza (qualquer bloco, >=1 visivel) sobre o estado atual
         mesclado = dict(novo["guide"])
         for campo in ("ordem", "ocultos"):
             if campo in bruto:
@@ -20047,8 +20049,8 @@ def home_extras(_agora=None, _buscar_clima=True):
         "desejos": seguro(lambda: {k: loja_desejos_estado()[k]
                                    for k in ("total", "em_promocao")},
                           {"total": 0, "em_promocao": 0}),
-        # mao 4 (1.4.8): aviso "Acesso remoto ligado" na faixa da
-        # home; ligado=None (desconhecido) nao mostra aviso nenhum
+        # estado do acesso remoto p/ Ajustes; Joao 2026-12-19 nao
+        # quer aviso disso na home nem na Guide (shell nao mostra)
         "acesso_remoto": seguro(lambda: acesso_remoto_resumo_home(),
                                 {"ligado": None,
                                  "estado": "desconhecido"}),
@@ -20118,9 +20120,8 @@ class H(SimpleHTTPRequestHandler):
                 "descanso": descanso_estado(),
                 "replay": replay_acao({"acao": "estado"}),
                 "captura_disponivel": bool(shutil.which("grim")),
-                # mao 12: selo "Acesso remoto ligado" tambem no
-                # Guide (mao 4 fez a faixa da home); mesmo tri-estado
-                # honesto -- so ligado+conectado mostra
+                # estado do acesso remoto (Ajustes); sem selo na
+                # Guide nem na home, a pedido do Joao
                 "acesso_remoto": _acesso_remoto_seguro(),
                 # mao 14: PiP espelhado + social honesto (sem fingir)
                 "pip": dict(_pip14_estado),

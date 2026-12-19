@@ -334,3 +334,12 @@ copiar os 18 `integrada/teste-mao*-1.4.8.*` p/ dentro de
 parar); conferir `versao` = 1.4.8 e greps do helper; publicar
 só com o "Pode lançar a 1.4.8" do João e prévias
 teclado/navegador/Guide PS5 aprovadas por ele.
+
+## Ajuste Guide/sem aviso remoto (2026-12-19 13:57-13:58)
+
+Supersede cards fixos e selo home/Guide descritos acima: Guide só
+dock + menu do ícone clicado; Editar blocos remove/reordena/
+restaura qualquer bloco (>=1 visível); aviso de acesso remoto só
+em Ajustes. Testes mao14 79/79, mao4/12/15 verdes, integrada
+16/18 (2 falhas de caminho pré-existentes). Prévia nova em
+previa/previa-guide-nova-1.4.8.mp4. Não publicado.

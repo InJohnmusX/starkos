@@ -199,3 +199,20 @@ pré-documento do Firefox real só o PC prova.
 Nada publicado, PC não tocado, `~/workspace/projects/` só lido
 (hashes conferidos), produção só a integração declarada das
 mãos 14–15.
+
+## Ajuste 2026-12-19 13:57-13:58 (pedido do João, supersede acima)
+
+- Guide sem abas/cards fixos sob o nome: área superior só mostra o
+  menu específico do ícone clicado (Downloads só download, Perfil
+  só perfil, todos); sem clique, só a dock.
+- Botão visível "✏️ Editar blocos" (+ Menu): remover/mostrar e
+  reordenar QUALQUER bloco (inclusive Início/Energia), Restaurar
+  padrão; pelo menos 1 visível sempre. Shell+backend normalizam
+  igual.
+- Sem aviso "Acesso remoto ligado" na home nem na Guide; estado
+  continua só em Ajustes > Sistema > Acesso remoto.
+- Recertificação afetada: mao14 79/79, mao4, mao12, mao15 verdes;
+  suíte integrada 16/18 (mao3/mao2 falham por caminho de arquivo
+  ausente na integrada, pré-existente e sem relação). Prévia nova:
+  previa/previa-guide-nova-1.4.8.mp4 + PNGs 01/14/19/20/16.
+- Nada publicado; aguardando aprovação do João.

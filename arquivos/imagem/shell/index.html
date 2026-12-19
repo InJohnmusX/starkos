@@ -1610,14 +1610,8 @@ body.comPapel144 #fundoVivo{opacity:0}
    "Boa noite, Joao  [clima] 27C . ceu limpo . Sao Paulo . 62 GB livres" */
 #extrasInfo{display:flex;align-items:center;gap:20px;flex:1;min-width:0;padding:12px 24px;background:var(--acrilico);border:var(--borda);border-radius:var(--raio);backdrop-filter:blur(18px) saturate(1.3);font-size:20px;font-weight:650;white-space:nowrap;overflow:hidden}
 #extrasInfo .saudacao144{font-weight:750}
-/* Mao 4 (1.4.8): aviso discreto mas visivel de acesso remoto ligado,
-   na faixa de baixo da home. So texto (sem foco do D-pad, sem toast);
-   flex:none p/ nunca ser cortado pelo overflow da pilula. */
-#extrasInfo .acessoRemoto148{flex:none;font-weight:750;color:#7ee2a8}
-/* Mao 12 (1.4.8): selo do acesso remoto tambem no Guide -- so texto
-   na fileira das abas, sem foco do D-pad (nao rouba a cruzinha) */
-#menuAbas .acessoRemotoGuide148{margin-left:auto;flex:none;font-weight:750;
- color:#7ee2a8;font-size:16px;white-space:nowrap}
+/* Joao 2026-12-19: sem aviso "Acesso remoto ligado" na home nem na
+   Guide; o estado continua so em Ajustes > Sistema > Acesso remoto. */
 /* Mao 12 (1.4.8): tela Arquivos (antes era terminal de texto) */
 .arqLista{display:flex;flex-direction:column;gap:10px;max-width:1180px;
  max-height:calc(100vh - 300px);overflow-y:auto;padding:14px;scrollbar-width:none}
@@ -1709,7 +1703,8 @@ body.comPapel144 #fundoVivo{opacity:0}
 /* ===== Mao 14 (1.4.8): Guide estilo PS5 Control Center + PiP
    "Fixar Lateral" (Snap unificado). Overlay INFERIOR glass/blur
    sobre a foto do jogo/app (primeiro quadro sem cinza, mao 5):
-   cards em cima, dock embaixo, popover acima da dock. Sem fade do
+   dock embaixo, menu do icone clicado acima dela (sem cards fixos
+   sob o nome, pedido do Joao). Sem fade do
    zero: so desliza de baixo (cinza nunca entra). */
 @keyframes entraGuideBaixo{from{transform:translateY(54px)}to{transform:none}}
 #menuMeio.guide{background:transparent;backdrop-filter:none;
@@ -1726,18 +1721,6 @@ body.janelaMenu #menuMeio.guide .painel{animation:entraGuideBaixo .26s cubic-bez
 #menuMeio.guide .painel h2{font-size:27px;display:inline-block;margin:0 16px 2px 0}
 #menuMeio.guide .painel p{display:inline-block;font-size:15px;margin:0;opacity:.8}
 #menuMeio.guide #menuAbas{display:none}
-.guideCards{display:flex;gap:14px;margin:12px 0 14px}
-.guideCard{flex:1 1 0;min-width:0;background:rgba(255,255,255,.09);
- border:1px solid rgba(255,255,255,.15);border-radius:18px;
- padding:14px 16px;min-height:104px;position:relative}
-.guideCard .gcIco{font-size:30px;line-height:1}
-.guideCard b{display:block;font-size:20px;margin-top:8px;
- white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.guideCard small{display:block;font-size:14.5px;opacity:.82;margin-top:3px;
- line-height:1.35}
-.guideCard.sel{background:linear-gradient(140deg,var(--cor),var(--cor2));
- border-color:#fff;transform:scale(1.03);
- box-shadow:0 0 0 3px #fff,0 14px 36px rgba(0,0,0,.45)}
 .guideDock{display:flex;gap:8px;justify-content:center;align-items:flex-end}
 .guideDockItem{flex:0 1 106px;min-width:0;text-align:center;
  padding:10px 2px 8px;border-radius:16px;position:relative;
@@ -1773,6 +1756,11 @@ body.janelaMenu #menuMeio.guide .painel{animation:entraGuideBaixo .26s cubic-bez
 .guideEdicao{max-height:38vh}
 .guideEdicao .opcao{padding:7px 14px;font-size:16px}
 .guideDicas{margin-top:12px;text-align:center;font-size:14.5px;opacity:.85}
+.guideEditarBtn{margin-left:14px;background:rgba(255,255,255,.1);
+ border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;
+ padding:5px 16px;font:inherit;font-weight:700;cursor:pointer}
+.guideEditarBtn.sel{background:linear-gradient(140deg,var(--cor),var(--cor2));
+ border-color:#fff;box-shadow:0 0 0 2px #fff}
 body.guideTextoGrande #menuMeio.guide{font-size:118%}
 body.guideTextoGrande .guideDockItem small{font-size:14.5px}
 body.guideTextoGrande .guidePopover .opcao{font-size:21px}
@@ -2463,36 +2451,12 @@ function abrirContinuar144(c){pararMusica144();
  if(b.loja_id||b.id)return detalheLoja({id:b.loja_id||b.id,
   nome:c.nome,capa:c.capa,tipo:b.tipo||"jogo"});
  toast("Continuar",c.nome+" — abra em Meus jogos e apps.")}
-/* Mao 4 (1.4.8): aviso visivel quando o acesso remoto esta ligado
-   (sugestao do Claude, aprovada pelo Joao; so aviso, o padrao nao
-   muda). Le o campo acesso_remoto do /api/home-extras (polling de
-   60 s que ja existe): so mostra com ligado===true E estado
-   "conectado" -- desligado, desconhecido (null/erro) ou campo
-   ausente (backend antigo) nao mostram nada. Sem toast repetido e
-   sem item focavel: e so um texto na faixa, o D-pad nem percebe. */
-function acessoRemotoLigado148(){
- const v=campo144("acesso_remoto");
- return !!(v&&typeof v==="object"&&v.ligado===true
-  &&v.estado==="conectado")}
-/* Mao 12 (1.4.8): mesmo selo no Guide. Fonte: /api/menu-estado
-   (estadoMenu.acesso_remoto, tri-estado da mao 4) ou a faixa da
-   home ja carregada. So ligado+conectado mostra; e so um <span>
-   nas abas -- sem reg/FOC, a cruzinha nao foca nem percebe. */
-function acessoRemotoGuide148(){
- const v=(typeof estadoMenu!=="undefined"&&estadoMenu
-   &&estadoMenu.acesso_remoto)||campo144("acesso_remoto");
- return !!(v&&typeof v==="object"&&v.ligado===true
-  &&v.estado==="conectado")}
 function faixaExtras144(){ /* depois dos recentes: foco nao desloca */
  const c=continuar144(),partes=[];
  const saud=saudacao144(),clima=climaPartes144(),esp=espacoLivre144();
- /* ordem do Joao (22:37 e 23:05): saudacao, icone/graus,
-    descricao, cidade e por ultimo o armazenamento; o aviso de
-    acesso remoto (1.4.8) entra logo apos a saudacao p/ nunca ser
-    cortado, sem mudar a ordem relativa do resto */
+ /* ordem do Joao: saudacao, icone/graus, descricao, cidade e por
+    ultimo o armazenamento. Sem aviso de acesso remoto aqui. */
  if(saud)partes.push(`<span class="saudacao144">${esc(saud)}</span>`);
- if(acessoRemotoLigado148())
-  partes.push(`<span class="acessoRemoto148" role="status">🔐 Acesso remoto ligado</span>`);
  if(clima)partes.push(`<span id="extrasClima">🌤️ ${esc(clima.texto)}</span>`);
  if(clima&&clima.cidade)
   partes.push(`<span class="cidade144">${esc(clima.cidade)}</span>`);
@@ -5474,9 +5438,7 @@ function desenhaMenu(){
  if(elsRapidos&&sincronizaEstadoBarra(elsRapidos[menuSel],menuItens[menuSel])){
   rolarParaFoco(elsRapidos[menuSel]);return}
  $("menuAbas").innerHTML=menuTipo=="guide"
-  ?GUIDE_SECOES.map((g,i)=>`<span class="${i==guideSecao?"on":""}">${g}</span>`).join("")
-   +(acessoRemotoGuide148()
-     ?`<span class="acessoRemotoGuide148" role="status">🔐 Acesso remoto ligado</span>`:""):"";
+  ?GUIDE_SECOES.map((g,i)=>`<span class="${i==guideSecao?"on":""}">${g}</span>`).join(""):"";
  $("menuOpcoes").innerHTML=menuItens.map((m,i)=>`<div class="opcao ${m.perigo?"perigo ":""}${i==menuSel?"sel":""}" role="button" aria-selected="${i==menuSel}">${m.estado?`<span class="estado">${esc(m.estado)}</span>`:""}${esc(m.rotulo)}${m.desc?`<span class="desc">${esc(m.desc)}</span>`:""}${m.barra!=null?`<div class="barra"><i style="width:${m.barra}%"></i></div>`:""}</div>`).join("");
  const els=[...$("menuOpcoes").children];
  overlayRegistra("menu",menuItens,els,menuSel,extra);
@@ -5538,20 +5500,22 @@ async function fecharPeloGuide(nome,pedido){
   toast("Não fechou",(r&&r.erro)||nome+" continua aberto. Tente de novo.","erro",grupo);
   if(sobreApp&&!overlay)menuGuide();else carregar()}}
 /* ===== Mao 14 (1.4.8): Guide estilo PS5 Control Center =====
-   Overlay inferior glass: cards (atividade/midia/captura/
-   notificacoes) em cima, dock embaixo, popover por item sem sair
-   da Guide onde faz sentido. Toque curto no meio abre/fecha,
-   segurar vai p/ home, duplo com PiP alterna foco jogo<->PiP,
-   B fecha (backend segura o grab 150ms), LB/RB + cruzinha navegam,
-   memoria de posicao, Menu = modo edicao (reordenar/ocultar,
-   exceto Inicio/Energia, salvo e refletido na hora).
+   Overlay inferior glass: dock embaixo e, acima dela, SO o menu
+   especifico do icone clicado (Downloads so download, Perfil so
+   perfil...). Sem abas/cards fixos sob o nome (Joao 2026-12-19:
+   jogo aberto/fixar/captura/notificacao fora). Toque curto no meio
+   abre/fecha, segurar vai p/ home, duplo com PiP alterna foco
+   jogo<->PiP, B fecha (backend segura o grab 150ms), LB/RB +
+   cruzinha navegam, memoria de posicao, Editar blocos (botao
+   visivel ou Menu) reordena/remove/restaura QUALQUER bloco,
+   salvo e refletido na hora (pelo menos 1 visivel sempre).
    Sem Comentarios (mao 13). Amigos/party/voz/transmissao: estrutura
    completa local pronta p/ nuvem, estado honesto vazio -- ninguem
    online fingido. Cada item da dock liga na funcao real existente;
    onde nao existe (nuvem), diz a verdade. */
 /* MAO14-CORE-INICIO (nucleo puro, testavel sem DOM) */
 const GUIDE14_DOCK=[
- {id:"inicio",rotulo:"Início",ico:"🏠",fixo:true},
+ {id:"inicio",rotulo:"Início",ico:"🏠"},
  {id:"alternador",rotulo:"Alternador",ico:"🔀"},
  {id:"notificacoes",rotulo:"Notificações",ico:"🔔"},
  {id:"amigos",rotulo:"Amigos",ico:"👥"},
@@ -5564,41 +5528,45 @@ const GUIDE14_DOCK=[
  {id:"rede",rotulo:"Rede",ico:"📶"},
  {id:"captura",rotulo:"Captura",ico:"📸"},
  {id:"acessibilidade",rotulo:"Acessibilidade",ico:"♿"},
- {id:"energia",rotulo:"Energia",ico:"⏻",fixo:true}];
-const GUIDE14_CARDS=[
- {id:"atividade",rotulo:"Atividade",ico:"🎮"},
- {id:"midia",rotulo:"Mídia",ico:"▶️"},
- {id:"captura",rotulo:"Captura",ico:"📸"},
- {id:"notificacoes",rotulo:"Notificações",ico:"🔔"}];
+ {id:"energia",rotulo:"Energia",ico:"⏻"}];
 const GUIDE14_IDS=GUIDE14_DOCK.map(i=>i.id);
 function guide14NormalizarPrefs(p){
  p=(p&&typeof p==="object")?p:{};
- const meio=(Array.isArray(p.ordem)?p.ordem:[])
-  .filter(id=>GUIDE14_IDS.includes(id)&&id!=="inicio"&&id!=="energia");
- GUIDE14_IDS.forEach(id=>{if(id!=="inicio"&&id!=="energia"
-  &&!meio.includes(id))meio.push(id)});
- const ocultos=[...new Set((Array.isArray(p.ocultos)?p.ocultos:[])
-  .filter(id=>GUIDE14_IDS.includes(id)
-   &&id!=="inicio"&&id!=="energia"))];
+ const ordem=[...new Set((Array.isArray(p.ordem)?p.ordem:[])
+  .filter(id=>GUIDE14_IDS.includes(id)))];
+ GUIDE14_IDS.forEach(id=>{if(!ordem.includes(id))ordem.push(id)});
+ let ocultos=[...new Set((Array.isArray(p.ocultos)?p.ocultos:[])
+  .filter(id=>GUIDE14_IDS.includes(id)))];
+ /* qualquer bloco pode sair, mas nunca todos: pelo menos 1 visivel
+    (senao a Guide nasce vazia e sem caminho p/ editar de volta) */
+ if(ocultos.length>=ordem.length)
+  ocultos=ocultos.filter(id=>id!==ordem[0]);
  const ac=(p.acessibilidade&&typeof p.acessibilidade==="object")
   ?p.acessibilidade:{};
- return{ordem:["inicio",...meio,"energia"],ocultos,
+ return{ordem,ocultos,
   acessibilidade:{reduzir_movimento:ac.reduzir_movimento===true,
    texto_grande:ac.texto_grande===true}}}
+function guide14RestaurarPrefs(p){
+ const n=guide14NormalizarPrefs(p);
+ return{ordem:[...GUIDE14_IDS],ocultos:[],
+  acessibilidade:n.acessibilidade}}
 function guide14DockVisivel(p){
  const n=guide14NormalizarPrefs(p);
  return n.ordem.filter(id=>!n.ocultos.includes(id))}
 function guide14EditarMover(p,id,dx){
  const n=guide14NormalizarPrefs(p);
- if(id==="inicio"||id==="energia"||!dx)return n;
+ if(!dx)return n;
  const i=n.ordem.indexOf(id),j=i+(dx>0?1:-1);
- if(i<0||j<1||j>n.ordem.length-2)return n; /* nunca cruza os fixos */
+ if(i<0||j<0||j>=n.ordem.length)return n;
  [n.ordem[i],n.ordem[j]]=[n.ordem[j],n.ordem[i]];return n}
 function guide14EditarOcultar(p,id){
  const n=guide14NormalizarPrefs(p);
- if(id==="inicio"||id==="energia")return n;
- n.ocultos=n.ocultos.includes(id)
-  ?n.ocultos.filter(x=>x!==id):[...n.ocultos,id];return n}
+ if(!GUIDE14_IDS.includes(id))return n;
+ if(n.ocultos.includes(id))
+  n.ocultos=n.ocultos.filter(x=>x!==id);
+ else if(n.ordem.length-n.ocultos.length>1)
+  n.ocultos=[...n.ocultos,id]; /* ultimo visivel nao sai */
+ return n}
 function guide14Wrap(sel,dx,n){
  return n>0?((sel+dx)%n+n)%n:0}
 function guide14DecidirToque(o){
@@ -5631,7 +5599,7 @@ const SocialNuvem={
 let guidePrefs=guide14NormalizarPrefs((()=>{
  try{return JSON.parse(localStorage.getItem("starkosGuide14Prefs")
   ||"null")}catch(e){return null}})());
-let guideZona="dock",guideDockSel=0,guideCardSel=0,guidePopSel=0,
+let guideZona="dock",guideDockSel=0,guidePopSel=0,
  guidePopId=null,guideEditando=false,guideEditSel=0,
  guideSocial=null,guideMic=null,guidePrefsLidas=false;
 let guideMemoria=(()=>{try{return JSON.parse(
@@ -5642,8 +5610,8 @@ function guideDockAtualId(){
  const ids=guideDockIds();
  return ids[Math.max(0,Math.min(guideDockSel,ids.length-1))]||"inicio"}
 function guideSalvarMemoria(){
- guideMemoria={dockId:guideDockAtualId(),zona:guideZona,
-  cardSel:guideCardSel};
+ guideMemoria={dockId:guideDockAtualId(),
+  zona:guideZona==="popover"?"dock":guideZona};
  try{localStorage.setItem("starkosGuide14Memoria",
   JSON.stringify(guideMemoria))}catch(e){}}
 function guideAplicarAcessibilidade(){
@@ -5678,21 +5646,6 @@ function guideBadge(id){
   return b?Math.round(b.percento||0)+"%":at?String(at):""}
  if(id==="amigos")return""; /* sem nuvem: nenhum numero fingido */
  return""}
-function guideCardInfo(id){
- const e=estadoMenu||{},abertos=e.abertos||D?.abertos||[];
- const frente=e.frente||abertos[0]?.nome||"";
- if(id==="atividade")return frente
-  ?{titulo:frente,desc:"Aberto agora · A continua · opções no popover"}
-  :{titulo:"Nada aberto",desc:"Abra um jogo ou app e ele fica aqui"};
- if(id==="midia")return $("snap")?.classList.contains("aberto")
-  ?{titulo:$("snapTitulo")?.textContent||"Vídeo fixado",
-    desc:"Fixar Lateral ativo · duplo no meio alterna o foco"}
-  :{titulo:"Fixar Lateral",desc:"Vídeo/música flutuando no canto"};
- if(id==="captura")return{titulo:"Captura",
-  desc:"Foto, vídeo curto e Galeria"};
- const n=(D?.notificacoes||[]).length||guideSeed?.notif||0;
- return{titulo:n?n+" notificação(ões)":"Sem notificações",
-  desc:"Downloads, instalações e avisos"}}
 function guideFecharParaAcao(acao){
  /* item de popover/card que sai da Guide: fecha overlay e age
     (mesma semantica do A generico de sempre; sub-telas lista/hub/
@@ -5985,19 +5938,19 @@ function guideFecharPopover(){
 function desenhaGuidePs5(){
  const ids=guideDockIds();
  guideDockSel=Math.max(0,Math.min(guideDockSel,ids.length-1));
- guideCardSel=Math.max(0,Math.min(guideCardSel,GUIDE14_CARDS.length-1));
- const cards=GUIDE14_CARDS.map((c,i)=>{
-  const info=guideCardInfo(c.id);
-  return `<div class="guideCard ${guideZona==="cards"&&i===guideCardSel?"sel":""}" data-card="${i}" role="button" aria-selected="${guideZona==="cards"&&i===guideCardSel}"><span class="gcIco">${c.ico}</span><b>${esc(info.titulo)}</b><small>${esc(info.desc)}</small></div>`}).join("");
+ /* Area superior: NADA fixo. So aparece o menu especifico do
+    icone clicado (popover) ou o Editar blocos. Sem clique, so a
+    dock sob o nome (Joao 2026-12-19). */
  let pop="";
  if(guideEditando){
   const ordem=guidePrefs.ordem;
-  guideEditSel=Math.max(0,Math.min(guideEditSel,ordem.length-1));
-  pop=`<div class="guidePopover guideEdicao"><h3>Editar a dock</h3><div class="gpSub">▲▼ escolhe · ◀▶ move · A oculta/mostra · Início e Energia são fixos · Menu ou B termina (salva na hora)</div>`
+  guideEditSel=Math.max(0,Math.min(guideEditSel,ordem.length));
+  pop=`<div class="guidePopover guideEdicao"><h3>Editar blocos</h3><div class="gpSub">▲▼ escolhe · ◀▶ move · A remove/mostra qualquer bloco · pelo menos 1 fica visível · Menu ou B termina (salva na hora)</div>`
    +ordem.map((id,i)=>{
     const item=GUIDE14_DOCK.find(d=>d.id===id);
     const oculto=guidePrefs.ocultos.includes(id);
-    return `<div class="opcao ${oculto?"oculto ":""}${i===guideEditSel?"sel":""}" data-edit="${i}">${item.ico} ${esc(item.rotulo)}${item.fixo?'<span class="estado">fixo</span>':oculto?'<span class="estado">oculto</span>':""}</div>`}).join("")
+    return `<div class="opcao ${oculto?"oculto ":""}${i===guideEditSel?"sel":""}" data-edit="${i}">${item.ico} ${esc(item.rotulo)}<span class="estado">${oculto?"removido":"visível"}</span></div>`}).join("")
+   +`<div class="opcao ${guideEditSel===ordem.length?"sel":""}" data-edit="${ordem.length}">↩ Restaurar padrão<span class="estado">todos de volta</span></div>`
    +`</div>`;
  }else if(guidePopId){
   const p=itensGuidePopover(guidePopId);
@@ -6011,31 +5964,29 @@ function desenhaGuidePs5(){
   const item=GUIDE14_DOCK.find(d=>d.id===id);
   const badge=guideBadge(id);
   return `<div class="guideDockItem ${guideZona==="dock"&&i===guideDockSel?"sel":""}${guidePopId===id?" aberto":""}" data-dock="${i}" role="button" aria-label="${esc(item.rotulo)}" aria-selected="${guideZona==="dock"&&i===guideDockSel}">${badge?`<span class="gdBadge">${esc(badge)}</span>`:""}<span class="gdIco">${item.ico}</span><small>${esc(item.rotulo)}</small></div>`}).join("");
- const remoto=acessoRemotoGuide148()
-  ?` · 🔐 Acesso remoto ligado`:"";
  $("menuOpcoes").innerHTML=
-  `<div class="guideCards">${cards}</div>${pop}`
+  `${pop}`
   +`<div class="guideDock">${dock}</div>`
-  +`<div class="guideDicas">Cruzinha anda · LB/RB dock · A abre · B volta · ☰ Menu edita a dock · segurar o meio = Início${remoto}</div>`;
+  +`<div class="guideDicas">Cruzinha anda · A abre o menu do ícone · B volta · segurar o meio = Início<button type="button" class="guideEditarBtn ${guideEditando?"sel":""}" data-editar-blocos="1">✏️ Editar blocos</button></div>`;
  const ligar=(sel,fn)=>[...$("menuOpcoes").querySelectorAll(sel)]
   .forEach(el=>{ligarClique(el,()=>fn(+Object.values(el.dataset)[0]));
    el.onmouseenter=()=>fn(+Object.values(el.dataset)[0],true)});
- ligar("[data-card]",(i,hover)=>{guideCardSel=i;guideZona="cards";
-  guidePopId=null;desenhaMenu();if(!hover)guide14A()});
  ligar("[data-dock]",(i,hover)=>{guideDockSel=i;guideZona="dock";
   desenhaMenu();if(!hover)guide14A()});
  ligar("[data-pop]",(i,hover)=>{guidePopSel=i;guideZona="popover";
   desenhaMenu();if(!hover)guide14A()});
  ligar("[data-edit]",(i,hover)=>{guideEditSel=i;desenhaMenu();
   if(!hover)guide14A()});
+ const btnEditar=$("menuOpcoes").querySelector("[data-editar-blocos]");
+ if(btnEditar)ligarClique(btnEditar,()=>guide14EditarAlternar());
  const selEl=$("menuOpcoes").querySelector(".sel");
  if(selEl)rolarParaFoco(selEl)}
 function guide14Mover(dx,dy){
  if(guideEditando){
   const ordem=guidePrefs.ordem;
-  if(dy)guideEditSel=Math.max(0,Math.min(ordem.length-1,
+  if(dy)guideEditSel=Math.max(0,Math.min(ordem.length,
    guideEditSel+dy));
-  if(dx){const id=ordem[guideEditSel];
+  if(dx&&guideEditSel<ordem.length){const id=ordem[guideEditSel];
    guidePrefs=guide14EditarMover(guidePrefs,id,dx);
    guideEditSel=guidePrefs.ordem.indexOf(id);
    guideSalvarPrefs()}
@@ -6045,19 +5996,16 @@ function guide14Mover(dx,dy){
   const m=itens[guidePopSel];
   if(dx&&m&&(m.esquerda||m.direita)){
    if(dx<0)m.esquerda?.();else m.direita?.();return}
+  if(dy>0&&guidePopSel>=itens.length-1){
+   guideZona="dock";desenhaMenu();guideSalvarMemoria();return}
   if(dy)guidePopSel=Math.max(0,Math.min(itens.length-1,
    guidePopSel+dy));
-  if(dy>0&&guidePopSel===itens.length-1&&false)return;
   desenhaMenu();return}
- if(guideZona==="cards"){
-  if(dx)guideCardSel=guide14Wrap(guideCardSel,dx,GUIDE14_CARDS.length);
-  if(dy>0){guideZona="dock";guidePopId=null}
-  desenhaMenu();guideSalvarMemoria();return}
- /* dock */
+ /* dock: ◀▶ anda (menu aberto acompanha o icone), ▲ abre o menu
+    especifico do icone selecionado */
  if(dx){guideDockSel=guide14Wrap(guideDockSel,dx,guideDockIds().length);
   if(guidePopId)guidePopId=guideDockAtualId(),guidePopSel=0}
- if(dy<0){guideZona="cards";guidePopId=null}
- if(dy>0&&!guidePopId)guideAbrirPopover(guideDockAtualId());
+ if(dy<0)guideAbrirPopover(guideDockAtualId());
  desenhaMenu();guideSalvarMemoria()}
 function guide14NavegarDock(dx){ /* LB/RB */
  if(guideEditando)return;
@@ -6068,17 +6016,18 @@ function guide14NavegarDock(dx){ /* LB/RB */
  desenhaMenu();guideSalvarMemoria()}
 function guide14A(){
  if(guideEditando){
+  if(guideEditSel>=guidePrefs.ordem.length){
+   guidePrefs=guide14RestaurarPrefs(guidePrefs);
+   guideSalvarPrefs();desenhaMenu();
+   toast("Editar blocos","Padrão restaurado: todos os blocos de volta.");
+   return}
   const id=guidePrefs.ordem[guideEditSel];
+  const antes=guidePrefs.ocultos.length;
   guidePrefs=guide14EditarOcultar(guidePrefs,id);
+  if(guidePrefs.ocultos.length===antes
+   &&!guidePrefs.ocultos.includes(id))
+   toast("Editar blocos","Pelo menos 1 bloco precisa ficar visível.","aviso");
   guideSalvarPrefs();desenhaMenu();return}
- if(guideZona==="cards"){
-  const card=GUIDE14_CARDS[guideCardSel].id;
-  const mapa={atividade:"alternador",midia:"musica",
-   captura:"captura",notificacoes:"notificacoes"};
-  const id=mapa[card];
-  const ids=guideDockIds();
-  if(ids.includes(id))guideDockSel=ids.indexOf(id);
-  guideAbrirPopover(id);return}
  if(guideZona==="dock"){guideAbrirPopover(guideDockAtualId());return}
  const p=itensGuidePopover(guidePopId);
  const m=p.itens[guidePopSel];if(!m)return;
@@ -6203,21 +6152,19 @@ function atualizarGuide(){if(overlay!=="menu"||menuTipo!=="guide")return;
  desenhaMenu()} /* memoria/zona preservadas, sem pular selecao */
 function menuGuide(){
  /* Mao 14: abre na hora ja certo (seed do hash, foto no 1o quadro,
-    sem cinza) e reabre onde estava (memoria da dock/cards). Rede
+    sem cinza) e reabre no icone lembrado, sem menu aberto. Rede
     so confirma em paralelo. */
  menuRetorno={tela,aba,focSel,voltaPara};guideSecao=0;
  guideEditando=false;guidePopId=null;
  const ids=guideDockIds();
  const mem=ids.indexOf(guideMemoria.dockId);
  guideDockSel=mem>=0?mem:0;
- guideCardSel=Math.max(0,Math.min(guideMemoria.cardSel||0,
-  GUIDE14_CARDS.length-1));
- guideZona=guideMemoria.zona==="cards"?"cards":"dock";
+ guideZona="dock"; /* abre limpa: so dock; menu so apos clicar */
  const quem=D?.conta?.atual?.nome_exibicao
   ||D?.perfil_steam?.nome||guideSeed?.perfil||"João";
  abrirMenu([],(sobreApp
    ?"Sobre o que está aberto — nada fecha sem você mandar. ":"")
-   +"Cruzinha/LB/RB anda · A abre · B volta · ☰ edita",
+   +"Cruzinha/LB/RB anda · A abre o menu do ícone · B volta",
   quem,"guide");
  guideCarregarPrefs();guideAplicarAcessibilidade();
  const seqMenu=menuSeq;
