@@ -167,9 +167,9 @@ Contra a integrada:
 
 ## Pacote local (sem publicar)
 
-- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.569.958 bytes,
+- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.570.818 bytes,
   33 arquivos (+pacote.json), com regra polkit, sem chave.
-- SHA-256: 212f0cb2f631716abad65ffeb065901e826760515e7c45be5b1a6e82a5b859ff
+- SHA-256: 0cb8a27f18cce9df0f5e53b4fcb0502e9b76b759fd0522ed89e9bb53002d6929
 - Manifest local em `pacote/starkos-manifest.json`
   (requer_reiniciar true) — NÃO foi para o repositório.
 - Simulação: raiz falsa com a 1.5.0 → aplicar 1.5.1 ok
@@ -212,6 +212,28 @@ Contra a integrada:
   integração: anel inteiro, gaps ≤16px, Sobre dentro da tela.
   Integração headless 26/26, foto-loja 13/13, loja-mao2
   0 falhas. Prévia 04 regenerada e conferida visualmente.
+
+- Polimento João 17:43 (prévia aprovada, "agora sim tá muito
+  melhor"): bloco Detalhes embaixo da capa com textos alinhados
+  certinhos, sem espaço sobrando. Causa: linhas na altura do
+  conteúdo (valor em 2 linhas desalinhava) e o vão do card
+  flexível acumulado embaixo. Correção só no Detalhes: card em
+  coluna, grade ocupando a altura toda com espaço distribuído
+  por igual entre as linhas, colunas fixas alinhadas. Resto da
+  página intacto. Complemento no mesmo pedido: foto do jogo
+  (Foto 1/2/3) abre em tela cheia ao clicar/A e B volta para a
+  página — já existia (overlay de mídia), agora provado em
+  teste com prévia 04b; capa em cima dos Detalhes ocupa todo o
+  bloco sem sobra — arte pedida no formato do bloco
+  (formato:"medio", capsule da Steam, não a vertical) + cover
+  nos 4 lados, âncora do ajustarCapa preservando logo/nome
+  (ícone/logo transparente segue inteiro). Checks novos:
+  Detalhes em 2 colunas alinhadas sem vão embaixo, capa
+  cobrindo o bloco, foto tela cheia, B volta. Integração
+  headless 30/30, foto-loja 13/13, loja-mao2 0 falhas.
+  Prévias 04 e 04b regeneradas e conferidas visualmente.
+  Depois disso é esperar o Claude terminar (b)(c)(d);
+  publicar só com "Pode lançar a 1.5.1" explícito do João.
 
 ## A testar (só o PC do João prova)
 

@@ -2042,12 +2042,29 @@ body.comSnapDividida #extras144{max-width:68vw}
 .detalheNovo .detFotos:has(>.tile:nth-child(4)){grid-template-columns:repeat(6,1fr);gap:10px}
 .detalheNovo .detSecao{padding:12px 20px}
 .detalheNovo .detSecao h2{margin-bottom:8px;font-size:21px}
+/* Joao 2026-12-19 17:43: polimento do bloco Detalhes (embaixo da
+   capa) -- textos alinhados certinhos, cada um no seu lugar, sem
+   espaco sobrando. Causa: grade com linhas na altura do conteudo
+   (valor que quebra em 2 linhas desalinhava a linha) e o vao do
+   card flexivel todo acumulado embaixo. Correcao: card em coluna,
+   grade ocupando a altura toda com o espaco distribuido por igual
+   entre as linhas (align-content:space-between), colunas fixas
+   alinhadas a esquerda e respiro uniforme rotulo/valor. */
+.detalheNovo .detColuna .detSecao{display:flex;flex-direction:column}
+.detalheNovo .detColuna .detMeta{flex:1;min-height:0;align-content:space-between;align-items:start;column-gap:22px;row-gap:12px;font-size:16px;line-height:1.4}
+.detalheNovo .detColuna .detMeta>div{min-width:0}
+.detalheNovo .detColuna .detMeta b{margin-bottom:2px}
 /* Joao 2026-12-19 17:29: capa "quadrada, mas nao quadrada quadrada"
    (quase quadrada, levemente retangular 4/3) e o mesmo nas fotos.
    Arte INTEIRA (contain, sem cortar texto/logo) sobre a propria
    arte desfocada preenchendo o bloco -- sem faixa preta. */
 .detCapa{height:auto;aspect-ratio:4/3;border-radius:var(--raioG);overflow:hidden;position:relative;background:var(--superficie);box-shadow:var(--sombra)}
-.detCapa img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 50%}
+/* Joao 2026-12-19 17:43 (complemento): a capa ocupa/adapta-se a
+   TODO o bloco, sem sobra. Arte pedida no formato do bloco
+   (formato:"medio" = capsule da Steam, nao a vertical 600x900) e
+   cover cobrindo os 4 lados; ajustarCapa ancora p/ o corte nao
+   comer logo/nome. Icone/logo transparente segue inteiro. */
+.detCapa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%}
 .detCapa img.capaFundoDet,.detFotos img.fotoFundo{object-fit:cover;filter:blur(24px) brightness(.55) saturate(1.2);transform:scale(1.18)}
 .detCapa:has(>img.capa.ok)>.semCapa{opacity:0}
 .detCapa img.icone{object-fit:contain;padding:12%}
@@ -4739,7 +4756,7 @@ function desenhaDetalhe(){const base=itemDetalhe;
   `<div class="FOC detAcao ${cls}">${esc(a.rotulo)}${a.desc?`<small>${esc(a.desc)}</small>`:""}</div>`,a);
  $("view").innerHTML=`<div class="detalheScroll"><div class="detalheNovo">
   <div class="detTopo">
-   <div class="detColuna"><div class="detCapa">${!i.icone&&(i.capa_vertical||i.capa)?`<img class="capaFundoDet" alt="" aria-hidden="true" decoding="async" onerror="this.remove()" src="${esc(arteUrl(i.capa_vertical||i.capa))}">`:""}${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
+   <div class="detColuna"><div class="detCapa">${!i.icone&&(i.capa_vertical||i.capa)?`<img class="capaFundoDet" alt="" aria-hidden="true" decoding="async" onerror="this.remove()" src="${esc(arteUrl(i.capa_vertical||i.capa))}">`:""}${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"medio",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
    ${metaLinhas.length?`<div class="detSecao"><h2>Detalhes</h2><div class="detMeta">${metaLinhas.join("")}</div></div>`:""}</div>
    <div class="detInfo">
     <div class="sub">${ehJogo?"Jogo":"Stark Store"} · B volta</div>
