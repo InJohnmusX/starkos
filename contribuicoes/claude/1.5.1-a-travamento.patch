@@ -1,22 +1,23 @@
 Binary files a/imagem/scripts/__pycache__/starkos-backend.cpython-313.pyc and b/imagem/scripts/__pycache__/starkos-backend.cpython-313.pyc differ
 diff -ruN a/imagem/scripts/starkos-backend.py b/imagem/scripts/starkos-backend.py
---- a/imagem/scripts/starkos-backend.py	2026-12-19 17:28:05.371440497 -0300
-+++ b/imagem/scripts/starkos-backend.py	2026-12-19 17:29:38.303988411 -0300
-@@ -463,7 +463,43 @@
+--- a/imagem/scripts/starkos-backend.py	2026-12-19 17:31:08.987930758 -0300
++++ b/imagem/scripts/starkos-backend.py	2026-12-19 17:31:09.018314623 -0300
+@@ -463,7 +463,45 @@
      partes = [p for p in (inicio, fecho) if p]
      return " ".join(partes) or fecho or "Veja em Notificacoes."
  
 -def notificar(titulo, texto="", silencioso=False, chave=None, nivel=None,
 +# Claude (1.5.1): notificar pegava o _lock de dentro de outras travas
-+# (_contas_lock em conta_acao -> registrar_evento -> conquista;
-+# _cfg_lock em pin_acao -> registrar_evento), enquanto lancar/fechar
-+# seguram o _lock e pedem _contas_lock/_cfg_lock (_checkpoint_uso,
-+# registrar_recente). Ordem cruzada = DEADLOCK possivel. Agora, se o
-+# _lock estiver ocupado por OUTRA thread, o aviso vai para uma fila e
-+# uma thread propria entrega logo depois (mesma ordem e conteudo).
++# (_contas_lock em conta_acao, _cfg_lock em pin_acao e _conq_lock em
++# registrar_evento -> conquista -> notificar), enquanto lancar/fechar
++# seguram o _lock e pedem essas mesmas travas (_checkpoint_uso,
++# registrar_recente, _menu_app_subiu). Ordem cruzada = DEADLOCK. Agora,
++# se o _lock estiver com OUTRA thread, o aviso entra numa fila e uma
++# thread propria entrega logo depois (mesma ordem e conteudo).
 +_notif_fila = []
 +_notif_fila_lock = threading.Lock()
 +_notif_fila_evt = threading.Event()
++_notif_fila_fio = [None]
 +def _notif_entregador():
 +    while True:
 +        _notif_fila_evt.wait(); _notif_fila_evt.clear()
@@ -38,95 +39,17 @@ diff -ruN a/imagem/scripts/starkos-backend.py b/imagem/scripts/starkos-backend.p
 +            _lock.release()
 +    with _notif_fila_lock:
 +        _notif_fila.append((a, k))
-+        if not _notif_fila_evt.__dict__.get("_starkos_thread"):
-+            _notif_fila_evt._starkos_thread = True
-+            threading.Thread(target=_notif_entregador, daemon=True,
-+                             name="notif-entregador").start()
++        if _notif_fila_fio[0] is None:
++            _notif_fila_fio[0] = threading.Thread(
++                target=_notif_entregador, daemon=True,
++                name="notif-entregador")
++            _notif_fila_fio[0].start()
 +    _notif_fila_evt.set()
 +def _notificar_agora(titulo, texto="", silencioso=False, chave=None, nivel=None,
                codigo=None, acao=None):
      # silencioso: entra no historico de Notificacoes, mas NAO vira toast
      # (quem chamou ja mostra o aviso na tela; sem isto o mesmo erro
-@@ -8592,6 +8628,12 @@
-         if codigo is not None:
-             return codigo == 0, "codigo %s" % codigo
-         dormir(0.1)
-+    # Claude (1.5.1): sem resposta, o processo ficava solto e, quando
-+    # saia, virava ZUMBI filho do backend (visto no PC do Joao). Uma
-+    # thread espera por ele e recolhe quando sair.
-+    if _popen is None:
-+        threading.Thread(target=proc.wait, daemon=True,
-+                         name="recolhe-steam-cmd").start()
-     return False, "sem resposta em %ss" % _espera
- def _steam_dl_erro(appid, causa, codigo, erro, **extra):
-     r = {"ok": False, "appid": str(appid), "causa": causa,
-@@ -9630,8 +9672,19 @@
-     dormir = _dormir or time.sleep
-     escopo = _steam_dl.get("escopo") or \
-         (_steam_escopos() or [None])[0]
-+    # Claude (1.5.1): jogo PAUSADO pelo Quick Resume (SIGSTOP) nao
-+    # consegue atender o +app_stop da Steam: a espera corria inteira
-+    # (15 s do comando + 5 s) e so depois o encerrar dava SIGCONT.
-+    # Retoma o jogo antes de pedir para fechar; e o comando espera 4 s
-+    # (o fechamento e confirmado pelos processos logo abaixo).
-+    try:
-+        proc.send_signal(signal.SIGCONT)
-+        j["pausado"] = False
-+    except Exception:
-+        pass
-     if escopo:
--        enviar = _enviar or (lambda esc, a: _steam_enviar(esc, a))
-+        enviar = _enviar or (lambda esc, a: _steam_enviar(esc, a,
-+                                                          _espera=4.0))
-         try:
-             enviar(escopo, ["+app_stop", appid])
-         except Exception:
-@@ -20291,21 +20344,37 @@
- _DASHBOARD_CACHE_S = 30
- _dashboard_cache = {"quando": 0.0, "dados": None}
- _dashboard_lock = threading.Lock()
-+# Claude (1.5.1, causa do "backend travou ao fechar o jogo / home
-+# desmontou / Reiniciar interface nao fez nada / Heroic parado em 99%"):
-+# DEADLOCK entre _dashboard_lock e _dl_lock. dashboard() segurava o
-+# _dashboard_lock durante o _dashboard_sem_cache() inteiro, que chega
-+# no _dl_lock (loja() -> _dl_por_fonte_app); o progresso do download
-+# segura o _dl_lock e chama dashboard_invalidar(), que pedia o
-+# _dashboard_lock. Os dois ficavam esperando um ao outro para sempre
-+# -- e todo POST chama dashboard_invalidar() antes de tudo, entao a
-+# shell inteira parava (41 threads penduradas no PC do Joao).
-+# Agora: invalidar so sobe um numero (nunca espera trava) e o calculo
-+# roda FORA do _dashboard_lock; guarda o resultado so se ninguem
-+# invalidou no meio.
- def dashboard_invalidar():
--    with _dashboard_lock:
--        _dashboard_cache["dados"] = None
--        _dashboard_cache["quando"] = 0.0
-+    _dashboard_cache["gen"] = _dashboard_cache.get("gen", 0) + 1
-+    _dashboard_cache["quando"] = 0.0
- def dashboard(_forcar=False, _agora=None):
-     agora = time.monotonic() if _agora is None else _agora
-     with _dashboard_lock:
-         dados = _dashboard_cache["dados"]
-+        gen = _dashboard_cache.get("gen", 0)
-         if (not _forcar and dados is not None
-+                and _dashboard_cache.get("dados_gen") == gen
-                 and agora - _dashboard_cache["quando"] < _DASHBOARD_CACHE_S):
-             return dados
--        dados = _dashboard_sem_cache()
--        _dashboard_cache["dados"] = dados
--        _dashboard_cache["quando"] = agora
--        return dados
-+    dados = _dashboard_sem_cache()  # fora da trava (pega _dl_lock/_lock)
-+    with _dashboard_lock:
-+        if _dashboard_cache.get("gen", 0) == gen:
-+            _dashboard_cache["dados"] = dados
-+            _dashboard_cache["dados_gen"] = gen
-+            _dashboard_cache["quando"] = agora
-+    return dados
- def _dashboard_sem_cache():
-     cfg = ler_config(); bib = biblioteca(); conq = conquistas()
-     apps_loja = loja()["itens"]
-@@ -20558,21 +20627,21 @@
+@@ -21860,21 +21898,21 @@
                  "erro": _aovivo["erro"],
                  "codigo_erro": _aovivo.get("codigo", ""),
                  "falhas": _aovivo["falhas"]}
@@ -151,15 +74,16 @@ diff -ruN a/imagem/scripts/starkos-backend.py b/imagem/scripts/starkos-backend.p
              _aovivo["seq"] = seq
          _aovivo["ultimo_aviso"] = time.monotonic()
          if "pausado" in data:
-@@ -20582,7 +20651,17 @@
+@@ -21884,7 +21922,18 @@
              _aovivo["pausado"] = pausado
              if pausado: _aovivo["frente"] = "shell"
              elif _aovivo["frente"] == "shell": _aovivo["frente"] = "jogo"
 -    return _aovivo_estado()
 +    return False
 +# Claude (1.5.1): DEADLOCK _aovivo_lock x _lock. aovivo_acao (aviso
-+# frente/tras da shell, chega bem na hora de trocar jogo<->home)
-+# chamava _aovivo_estado() DENTRO do _aovivo_lock, e ele pega o _lock
++# frente/tras da shell, chega bem na troca jogo<->home) chamava
++# _aovivo_estado() DENTRO do _aovivo_lock quando o aviso era velho
++# (sessao antiga / seq fora de ordem), e ele pega o _lock
 +# (quick_resume); lancar/continuar/registrar jogo seguram o _lock e
 +# pedem o _aovivo_lock (_aovivo_jogo_frente). Agora o estado e
 +# calculado depois de soltar o _aovivo_lock.
