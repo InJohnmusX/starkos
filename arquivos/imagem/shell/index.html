@@ -551,7 +551,7 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.6px}
 #teclado{z-index:95;background:rgba(5,5,9,.38)}
 #teclado.aberto .painel{left:2.6vw;right:2.6vw;bottom:2.4vh;width:auto;
  max-width:none;border-radius:28px;background:rgba(17,17,22,.85);
- backdrop-filter:blur(28px) saturate(1.35);
+ backdrop-filter:blur(14px) saturate(1.2);
  border:1px solid rgba(255,255,255,.16);
  box-shadow:0 24px 70px rgba(0,0,0,.55);padding:2.2vh 2.4vw 2.4vh}
 #tecTopo{display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -590,7 +590,7 @@ h1{font-size:40px;font-weight:700;letter-spacing:-.6px}
 #teclado .tecla.emoji{font-size:30px}
 #teclado .tecla.sel{background:linear-gradient(160deg,var(--cor),var(--cor2));
  color:#fff;border-color:#fff;transform:scale(1.06);z-index:2;
- box-shadow:0 0 0 3px #fff,0 0 34px color-mix(in srgb,var(--cor) 60%,transparent)}
+ box-shadow:0 0 0 3px #fff,0 0 18px color-mix(in srgb,var(--cor) 60%,transparent)}
 .tecBadge{position:absolute;top:5px;right:7px;font-size:11px;font-weight:800;
  letter-spacing:.4px;padding:2px 7px;border-radius:999px;color:#fff;
  border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.35)}
@@ -913,6 +913,14 @@ if(location.hash.includes("menu-rapido")){
 .atuBotao.sel{background:#fff;color:#111}
 .atuAviso{margin-top:30px;font-size:17px;opacity:.8}
 #menuMeio{z-index:96}#toasts{z-index:97}
+/* Claude (varredura geral 1.5.0): aviso por cima do teclado tampava a
+   tecla selecionada (3 avisos empilhados cobrem as 3 linhas do meio) e,
+   na janela da Guide, cobria o menu aberto em cima da dock. Com o
+   teclado aberto ou na Guide os avisos descem do topo. Muse: Guide
+   aberta na home (#menuMeio.aberto, sem janelaMenu) tem a mesma dock
+   embaixo, entao entra na mesma regra. */
+body:has(#teclado.aberto) #toasts,body.janelaMenu #toasts,
+body:has(#menuMeio.aberto) #toasts{top:3vh;bottom:auto}
 /* Mao 4 (1.4.3): tela de descanso — escura, relogio+logo, sem som */
 #descanso{position:fixed;inset:0;z-index:98;background:#000;display:none;
  align-items:center;justify-content:center;color:#fff;text-align:center}
@@ -1560,7 +1568,8 @@ nav span.on.abaChegou{animation:abaChegou .28s cubic-bezier(.22,.9,.28,1)}
 body.janelaMenu #menuMeio.aberto{animation:none}
 #menuMeio.aberto .painel{animation:entraGuide .26s cubic-bezier(.22,.9,.28,1)}
 #lista.aberto .painel{animation:entraPainelDir .26s cubic-bezier(.22,.9,.28,1)}
-#teclado.aberto .painel{animation:entraPainelBaixo .28s cubic-bezier(.22,.9,.28,1)}
+#teclado.aberto .painel{animation:entraPainelBaixo .18s cubic-bezier(.22,.9,.28,1)}
+body.janelaMenu #teclado.aberto{animation:none} /* item 20: janela do teclado nasce sem fade */
 #menuNick.aberto{animation:entraNick .22s cubic-bezier(.22,.9,.28,1);transform-origin:top left}
 #hub.aberto{animation:entraHub .28s cubic-bezier(.22,.9,.28,1)}
 #hub.aberto.snapPicker{animation:entraPainelDir .26s cubic-bezier(.22,.9,.28,1)}
@@ -1754,22 +1763,23 @@ body.comPapel144 #fundoVivo{opacity:0}
    Backend manda arte no formato do bloco (header grande,
    capsule miniatura); cover com ancora no logo/assunto
    (centro-alto), titulo sobre degrade embaixo. */
-.guideNoticias{margin:0 auto 26px 0;width:min(540px,62vw);text-align:left;
- position:relative;overflow:hidden;min-height:230px;display:flex;
+.guideNoticias{margin:0 auto 30px 0;width:min(615px,70vw);text-align:left;
+ position:relative;overflow:hidden;min-height:262px;display:flex;
  flex-direction:column;justify-content:flex-end;
- background:rgba(16,16,22,.78);border:1px solid rgba(255,255,255,.16);
- border-radius:18px;padding:0;box-shadow:0 22px 60px rgba(0,0,0,.5);
+ background:linear-gradient(180deg,rgba(20,20,30,.72),rgba(10,10,16,.80));
+ border:1px solid rgba(255,255,255,.20);
+ border-radius:22px;padding:0;box-shadow:0 22px 60px rgba(0,0,0,.5);
  color:#fff;cursor:pointer}
 .guideNoticias .gnFoto{position:absolute;inset:0;width:100%;height:100%;
  object-fit:cover;object-position:50% 38%}
 .guideNoticias .gnVeu{position:absolute;inset:0;
  background:linear-gradient(180deg,rgba(0,0,0,.42),rgba(0,0,0,0) 38%,
  rgba(0,0,0,.55) 68%,rgba(0,0,0,.88))}
-.guideNoticias .gnCorpo{position:relative;padding:18px 22px}
+.guideNoticias .gnCorpo{position:relative;padding:20px 25px}
 .guideNoticias.semFoto{min-height:0}
 .guideNoticias.semFoto .gnCorpo{padding:20px 22px}
-.guidePopover .gpFotoCaixa{position:relative;flex:0 0 104px;
- width:104px;height:62px;border-radius:10px;overflow:hidden;
+.guidePopover .gpFotoCaixa{position:relative;flex:0 0 118px;
+ width:118px;height:71px;border-radius:10px;overflow:hidden;
  background:#14141a;display:block}
 .guidePopover .gpFoto{position:absolute;inset:0;width:100%;
  height:100%;object-fit:cover;object-position:50% 42%;
@@ -1779,17 +1789,17 @@ body.comPapel144 #fundoVivo{opacity:0}
 .guideNoticias.sel{box-shadow:inset 0 0 0 2px #fff,0 22px 60px rgba(0,0,0,.55);
  transform:translateY(-2px)}
 .guideNoticias .gnTopo{display:flex;align-items:center;gap:10px;
- font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+ font-size:16px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
  opacity:.85}
 .guideNoticias .gnTopo svg{width:20px;height:20px}
 .guideNoticias .gnHora{margin-left:auto;letter-spacing:0;text-transform:none}
-.guideNoticias h3{font-size:27px;line-height:1.2;margin:8px 0 6px;
+.guideNoticias h3{font-size:31px;line-height:1.2;margin:8px 0 6px;
  text-shadow:0 2px 12px rgba(0,0,0,.85)}
-#menuMeio.guide .guideNoticias p{font-size:16px;line-height:1.45;opacity:.85;
+#menuMeio.guide .guideNoticias p{font-size:18px;line-height:1.45;opacity:.85;
  margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
  overflow:hidden}
 #menuMeio.guide .painel .guideNoticias p{display:-webkit-box}
-.guideNoticias .gnPe{margin-top:14px;font-size:14px;opacity:.75}
+.guideNoticias .gnPe{margin-top:14px;font-size:16px;opacity:.75}
 #menuMeio.guideFechando .painel{transform:translateY(34px);opacity:0;
  transition:transform .19s ease-in,opacity .19s ease-in}
 body.guideSemMovimento #menuMeio.guideAbrindo .guideDockItem,
@@ -1798,6 +1808,14 @@ body.guideSemMovimento .guidePopover.entra{animation:none}
 body.guideSemMovimento #menuMeio.guideFechando .painel{transition:none}
 #menuMeio.guide{background:transparent;backdrop-filter:none;
  align-items:flex-end;justify-content:center}
+/* Mao guide 1.5.1 (item 3): destaque SEM faixa/painel preto --
+   veu em gradiente sem borda atras do conjunto (home/jogo segue
+   visivel, so escurece p/ icone/rotulo lerem) + pilula de vidro
+   so atras da dock. Previa p/ Joao aprovar antes de lancar. */
+#menuMeio.guide::before{content:"";position:absolute;inset:0;
+ pointer-events:none;
+ background:linear-gradient(180deg,transparent 52%,
+  rgba(5,5,10,.38) 78%,rgba(5,5,10,.55))}
 body.janelaMenu #menuMeio.guide{background:transparent}
 #menuMeio.guide .painel{width:100vw;max-width:none;margin:0;
  height:auto;max-height:82vh;border-radius:0;
@@ -1812,17 +1830,21 @@ body.janelaMenu #menuMeio.guide .painel{animation:entraGuideBaixo .32s cubic-bez
 #menuMeio.guide .painel p{display:none}
 #menuMeio.guide #menuAbas{display:none}
 .guideDockRow{position:relative;display:flex;justify-content:center;
- align-items:center;min-height:58px;gap:56px;padding:0 28px}
-.guideDock{display:flex;gap:14px;justify-content:center;align-items:center}
-.guideDockItem{flex:0 0 50px;text-align:center;position:relative;
+ align-items:center;min-height:66px;gap:64px;width:fit-content;
+ margin:0 auto;padding:12px 22px;border-radius:999px;
+ background:linear-gradient(180deg,rgba(22,22,32,.46),rgba(10,10,16,.58));
+ border:1px solid rgba(255,255,255,.14);
+ box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.10)}
+.guideDock{display:flex;gap:16px;justify-content:center;align-items:center}
+.guideDockItem{flex:0 0 57px;text-align:center;position:relative;
  padding:0;background:none;border:0}
 .guideDockItem .gdIco{display:flex;justify-content:center;align-items:center;
- width:46px;height:46px;margin:0 auto;border-radius:50%;color:#fff;
+ width:52px;height:52px;margin:0 auto;border-radius:50%;color:#fff;
  filter:drop-shadow(0 2px 8px rgba(0,0,0,.75));
  transition:transform .14s ease,background .14s ease,color .14s ease}
-.guideDockItem .gdIco svg{width:27px;height:27px;display:block}
+.guideDockItem .gdIco svg{width:31px;height:31px;display:block}
 .guideDockItem small{position:absolute;bottom:calc(100% + 9px);left:50%;
- transform:translateX(-50%);font-size:15px;font-weight:650;color:#fff;
+ transform:translateX(-50%);font-size:17px;font-weight:650;color:#fff;
  white-space:nowrap;opacity:0;text-shadow:0 2px 10px rgba(0,0,0,.9);
  pointer-events:none}
 .guideDockItem.sel small,.guideDockItem.aberto small{opacity:1}
@@ -1833,16 +1855,17 @@ body.janelaMenu #menuMeio.guide .painel{animation:entraGuideBaixo .32s cubic-bez
 .guideDockItem.sel .gdIco{background:#fff;color:#141419;filter:none;
  transform:scale(1.22);box-shadow:0 8px 30px rgba(0,0,0,.55)}
 .guideDockItem.aberto .gdIco{box-shadow:inset 0 0 0 2px rgba(255,255,255,.85)}
-.guidePopover{margin:0 auto 26px;width:min(640px,92vw);
- background:rgba(16,16,22,.78);backdrop-filter:none;
- border:1px solid rgba(255,255,255,.16);
- border-radius:18px;padding:16px 18px;box-shadow:0 22px 60px rgba(0,0,0,.5);
+.guidePopover{margin:0 auto 30px;width:min(730px,92vw);
+ background:linear-gradient(180deg,rgba(20,20,30,.72),rgba(10,10,16,.80));
+ backdrop-filter:none;
+ border:1px solid rgba(255,255,255,.20);
+ border-radius:22px;padding:18px 20px;box-shadow:0 22px 60px rgba(0,0,0,.5);
  max-height:54vh;overflow-y:auto;scrollbar-width:none}
-.guidePopover h3{font-size:21px;margin:0 0 4px}
-.guidePopover .gpSub{font-size:14.5px;opacity:.8;margin-bottom:10px;line-height:1.4}
+.guidePopover h3{font-size:24px;margin:0 0 4px}
+.guidePopover .gpSub{font-size:16.5px;opacity:.8;margin-bottom:10px;line-height:1.4}
 #menuMeio.guide .guidePopover .opcao{border-radius:12px;margin-bottom:4px;
- padding:11px 14px;background:rgba(255,255,255,.06);display:flex;
- align-items:center;gap:14px;border:1px solid transparent;font-size:18px;
+ padding:13px 16px;background:rgba(255,255,255,.06);display:flex;
+ align-items:center;gap:14px;border:1px solid transparent;font-size:20.5px;
  color:#fff}
 .guidePopover .gpIco{flex:0 0 28px;display:flex;color:#f4f4f7}
 .guidePopover .gpIco svg{width:26px;height:26px;display:block}
@@ -1944,8 +1967,70 @@ body.comSnapDividida main{width:75vw}
    aparece mais (e capaHtml nem emite mais o no) */
 .capaFundoImg{display:none!important}
 </style>
+<style>
+/* ===== 1.5.1 mao-telas: sala 4 abas, selos, detalhe, ajustes,
+   snap dividida, perfil. Ultimo style de proposito. ===== */
+:root{--salaW:100vw}
+body.comSnapDividida{--salaW:75vw}
+.salaPainel{flex:0 0 var(--salaW)}
+.salaPainelBib,.salaPainelDl{display:flex;flex-direction:column;padding:0 3.2vw;overflow:hidden}
+.salaPainelBib .grade{flex:1 1 auto;min-height:0;max-height:none;padding:20px 20px 34px;scroll-padding:20px;overflow-y:auto;scrollbar-width:none}
+.salaPainelDl .dlLista{overflow-y:auto;scrollbar-width:none;min-height:0;padding:14px}
+.seloEstado{position:absolute;top:10px;right:10px;z-index:5;border-radius:999px;padding:5px 13px;font-size:14px;font-weight:800;box-shadow:0 6px 18px #0009;color:#fff}
+.seloEstado.instalado{background:#0e6b0e}
+.seloEstado.adquirido{background:#7a3ff2}
+.seloEstado.baixando{background:#0f6fbf}
+.tile .seloPin{right:auto;left:10px}
+body.comSnapDividida main{width:75vw}
+body.comSnapDividida #sala{width:75vw}
+body.comSnapDividida #home{grid-template-columns:7.5vw 32.25vw 9vw 16.5vw;margin-left:2.4vw}
+body.comSnapDividida #extras144{max-width:68vw}
+#snap.dividida .snapCard{background:linear-gradient(180deg,#1b1226,#101014 55%);border-left:1px solid rgba(255,255,255,.16)}
+#snap.dividida #snapCorpo{flex:none}
+#snap .snapInfo{display:none;padding:6px 20px 10px}
+#snap.dividida .snapInfo{display:block}
+#snap .snapInfo b{display:block;font-size:21px;line-height:1.3}
+#snap .snapInfo span{display:block;font-size:15.5px;color:rgba(255,255,255,.75);margin-top:4px;line-height:1.45}
+#snap.dividida .snapControles{display:block;margin-top:auto;padding:16px 20px 22px;font-size:15.5px;line-height:1.6;background:rgba(255,255,255,.05)}
+/* Ajustes: altura fechada + rolagem propria (aba de baixo alcancavel) */
+.ajustesNovo{height:calc(100vh - 250px);min-height:0}
+.ajustesCats{overflow-y:auto;scrollbar-width:none;padding:6px;min-height:0}
+.ajustesPainel{overflow-y:auto;scrollbar-width:none;min-height:0;max-height:none;padding:24px 28px}
+.ajustesPainel .gradeEscura{grid-template-columns:repeat(3,1fr)}
+.ajustesPainel .tileEscuro{min-height:104px}
+/* Detalhe da loja refeito */
+.detalheNovo{display:flex;flex-direction:column;gap:20px;padding:4px 4px 40px}
+.detTopo{display:grid;grid-template-columns:19vw 1fr;gap:2.2vw;align-items:start}
+.detCapa{height:52vh;border-radius:var(--raioG);overflow:hidden;position:relative;background:var(--superficie);box-shadow:var(--sombra)}
+.detCapa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+.detCapa img.icone{object-fit:contain;padding:12%}
+.detInfo{display:flex;flex-direction:column;gap:14px;min-width:0}
+.detTitulo{font-size:52px;font-weight:750;letter-spacing:-.8px;line-height:1.05}
+.detChips{display:flex;flex-wrap:wrap;gap:9px}
+.detChip{background:var(--superficie);border:var(--borda);border-radius:999px;padding:8px 16px;font-size:15.5px;font-weight:650}
+.detChip.estado-instalado{background:#0e6b0e;color:#fff}
+.detChip.estado-adquirido{background:#7a3ff2;color:#fff}
+.detPreco{font-size:34px;font-weight:750}
+.detAcoes{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:14px}
+.detAcao{background:var(--superficie);border:var(--borda);border-radius:18px;padding:18px 20px;font-size:20px;font-weight:700;position:relative}
+.detAcao small{display:block;font-size:14.5px;font-weight:400;color:rgba(255,255,255,.78);margin-top:4px;line-height:1.4}
+.detAcao.primaria{background:var(--gradCor);font-size:24px;padding:22px 24px}
+.detAcao.sel{transform:scale(1.02);box-shadow:var(--anel)}
+.detSecao{background:var(--acrilico);border:var(--borda);border-radius:var(--raioG);padding:24px 28px}
+.detSecao h2{margin:0 0 12px;font-size:24px}
+.detMeta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 26px;font-size:16.5px;line-height:1.5}
+.detMeta b{color:rgba(255,255,255,.62);font-weight:650;display:block;font-size:13.5px;letter-spacing:1.4px;text-transform:uppercase}
+.detDesc{font-size:17.5px;line-height:1.65;white-space:pre-wrap;max-height:34vh;overflow-y:auto;scrollbar-width:none}
+.detFotos{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.detFotos .tile{height:auto;aspect-ratio:16/9}
+.detFotos .fotoImg{object-fit:cover;width:100%;height:100%}
+/* Perfil: personagem inteiro, sem corte estranho */
+.gamerpicGigante img.foto,#perfilFoto img.fotoInteira{object-fit:contain!important;object-position:50% 50%!important;height:72%;bottom:auto}
+.gamerpicGigante:has(>img.foto) img.fotoFundo,#perfilFoto:has(>img.fotoInteira) img.fotoFundo{display:block!important}
+#miniPerfil .mini img,.contaFoto img{object-fit:contain!important;background:#14141a}
+</style>
 <div id="menuNick" role="menu" aria-label="Menu do perfil"></div>
-<div id="snap"><div class="snapCard"><div class="snapTopo"><b id="snapTitulo">Fixar Lateral</b><span id="snapDica">Duplo no meio: foco · L3: dividida · LB+RB fecha</span></div><div id="snapCorpo"></div><div class="snapControles" id="snapControles">A play/pause · cruzinha move o canto · LB/RB volume do PiP · Y/L3 flutuante/dividida · X fecha · B volta o foco</div></div></div>
+<div id="snap"><div class="snapCard"><div class="snapTopo"><b id="snapTitulo">Fixar Lateral</b><span id="snapDica">Duplo no meio: foco · L3: dividida · LB+RB fecha</span></div><div id="snapCorpo"></div><div class="snapInfo" id="snapInfo"></div><div class="snapControles" id="snapControles">A play/pause · cruzinha move o canto · LB/RB volume do PiP · Y/L3 flutuante/dividida · X fecha · B volta o foco</div></div></div>
 <div id="hub"></div>
 <div id="toasts"></div>
 <div class="overlay" id="menuMeio"><div class="painel"><h2 id="menuTitulo">Menu StarkOS</h2><p id="menuSub"></p><div id="menuAbas"></div><div id="menuOpcoes"></div></div></div>
@@ -2050,19 +2135,21 @@ let estadoMenu=guideSeed?{ok:true,frente:guideSeed.frente,
  captura_disponivel:guideSeed.captura_disponivel}:null;
 let focNick=false,nickItens=[],nickSel=0,nickSub=false; /* 42: foco no nick (fora de acoes) */
 let menuItens=[],menuSel=0,menuSeq=0,listaItens=[],listaSel=0,listaGrade=false,listaToken=0,midiaRetorno=null,cursorLigado=false,
- cursorOrigem=null,cursorSuspenso=false;
+ cursorOrigem=null,cursorSuspenso=false,cursorSuspensoDono=null;
 let tec={valor:"",sel:0,acao:null,senha:false,aoCancelar:null,maiuscula:0,ultimoL3:0};
 let tecSemVoltarGuide=false; /* mao 10: confirmar sobre jogo/app nao reabre o Guide */
 /* Mao 10 (1.4.8): grade velha (mao 2) removida -- nenhum caminho
    cai nela; o teclado novo monta a grade em tecGradeAtual(). */
 let controleTipo="generico"; /* "xbox" | "playstation" | "nintendo" | "generico" */
-const ABAS=["Fixados","Início"]; /* Mao 4 (43): Loja nao e aba, e bloco/app */
+const ABAS=["Fixados","Início","Biblioteca","Downloads"];
+const TELAS_SALA=["fixados","home","biblioteca","downloads"];
+const naSala=()=>TELAS_SALA.includes(tela);
 let voltaPara="home",itemDetalhe=null,notifDados=null,hubModo="hub",hubPin=null,hubPinNome="";
 let menuTipo="menu",guideSecao=0,assinaturaRenderizada="";
 let descansoAtivo=false,descansoInfo=null,descansoEngolir=false,descansoRelogioTimer=null,ultimaAtividadeShell=0; /* mao 4 descanso */
 let controleBackend=false,controleVisto=false; /* item 16: fontes reais */
 let menuVoltaGuide=false;
-let salaInicioHome=0,salaPrimeira=true; /* indice da 1a acao do Inicio na sala unica */ /* sub-menu aberto a partir do Guide: B volta p/ ele */
+let salaInicioHome=0,salaPrimeira=true,salaInicio=[0,0,0,0]; /* indice da 1a acao do Inicio na sala unica */ /* sub-menu aberto a partir do Guide: B volta p/ ele */
 /* MAO 5 (1.4.5) performance da selecao: cache de focaveis + retangulos
    por render. Antes cada passo fazia querySelectorAll("[data-foc]"),
    getBoundingClientRect de TODOS e getComputedStyle nos ancestrais
@@ -2141,7 +2228,7 @@ let pilhaNav=[];
    instalados entraram na grade de la). Nenhuma rota nova aponta p/
    "biblioteca"; quem ainda chegar com esse nome (estado salvo,
    pilha antiga, chamada esquecida) cai em Meus jogos e apps. */
-function telaReal(t){return t==="biblioteca"?"jogosapps":t}
+function telaReal(t){return t} /* 1.5.1: Biblioteca voltou como aba da sala */
 /* Mao 8 (1.4.3): animacao de tela so na navegacao de verdade.
    Chamada DEPOIS de desenha()/aplicarFoco(): o transform desloca
    foco e container rolavel juntos (geometria relativa intacta p/
@@ -2166,9 +2253,10 @@ const irTela=(t,volta)=>{t=telaReal(t);if(volta)volta=telaReal(volta);
 function voltarTela(){focNick=false;let e=null;
  while(pilhaNav.length){e=pilhaNav.pop();if(e.tela!=tela)break;e=null}
  if(!e){if(tela!="home")irAba(1,-1);return} /* sem pilha: volta deslizando p/ esquerda */
- if(e.tela==="biblioteca"){ /* entrada antiga da pilha: os nos sao
-   da Biblioteca morta -- nao reanexa, desenha Meus jogos e apps */
-  tela="jogosapps";aba=e.aba;focSel=0;voltaPara="home";desenha();return}
+ if(e.tela==="biblioteca"&&!(e.nos||[]).some(n=>n.id==="sala")){
+  /* entrada antiga (pre-1.5.1): nos da Biblioteca morta */
+  aba=2;tela="biblioteca";focSel=0;voltaPara="home";desenha();
+  focSel=salaInicio[2];aplicarFoco();return}
  tela=e.tela;aba=e.aba;focSel=e.focSel;acoes=e.acoes;voltaPara=e.tela;
  if(tela!="home")pararQuadro();
  document.body.classList.toggle("naHome",tela=="home");
@@ -2518,18 +2606,20 @@ async function carregarExtras144(){
  const r=await api("/api/home-extras",null,8000);
  if(!deuCerto(r)||typeof r!="object")return false;
  /* erro/ausencia: mantem o ultimo bom (ou nada, no boot) */
- const sig=JSON.stringify(r);
+ const _semRelogio={...r};delete _semRelogio.quando;
+ delete _semRelogio.relogio;
+ const sig=JSON.stringify(_semRelogio);
  if(sig===extrasSig144)return false;
  extras144=r;extrasSig144=sig;aplicarExtras144();
  desenhaTopo();
  if(sobreApp){atualizarGuide();return true}
  if(overlay){if(overlay=="menu"&&menuTipo=="guide")
    atualizarGuide();return true}
- if(D)desenha(); /* faixa/banner/botao desejo entram com o dado */
+ if(D)desenhaSeMudou(); /* 1.5.1: sem redesenho direto (piscada) */
  return true}
 function sincronizarExtras144(){ /* papel + musica, idempotente */
  const papelEl=$("papelParede"),p=papel144();
- const mostrarPapel=!!(p&&tela=="home"&&!sobreApp&&!descansoAtivo
+ const mostrarPapel=!!(p&&["fixados","home","biblioteca","downloads"].includes(tela)&&!sobreApp&&!descansoAtivo
   &&!protetorAtivo144&&!(D&&abertoPrincipal()));
  if(papelEl){papelEl.hidden=!mostrarPapel;
   document.body.classList.toggle("comPapel144",mostrarPapel);
@@ -2819,6 +2909,16 @@ function itensAtalhos144(){return atalhos144().map(id=>
 function assinaturaVisual(d){
  if(!d)return "";
  const copia={...d};delete copia.conquistas;delete copia.colecoes;
+ /* Mao guide 1.5.1 (item 19): assinatura SO do visivel. home_extras
+    tem "quando" em segundos -> assinatura mudava a cada polling de
+    30s -> innerHTML inteiro -> capas renasciam opacity:0 (piscada
+    parado). Extras ja entram via extrasSig144 (sem relogio). */
+ delete copia.home_extras;
+ if(copia.descanso)copia.descanso={ativo:!!copia.descanso.ativo};
+ if(copia.conta)copia.conta={...copia.conta,
+  segundos_jogados:Math.round((copia.conta.segundos_jogados||0)/60)};
+ copia.downloads=(d.downloads||[]).map(x=>[x.id||x.nome,x.estado,
+  Math.round(x.percento||0)]);
  copia.disco={livre:Math.round((d.disco?.livre||0)/1073741824),
   total:Math.round((d.disco?.total||0)/1073741824)};
  const arm=d.armazenamento||{},comp=arm.compartilhada||{};
@@ -2895,37 +2995,40 @@ function desenhaTopo(){
  /* hora fora do cache: atualizarRelogios mexe so no texto do #hora */
  const bat144=bateria144(); /* Joao 01:16: clima/cidade so na faixa de baixo, nunca no topo */
  if(porHtmlSeMudou("statusTopo",`<span id="rede">${esc(redeTxt)}</span>`+
-  (["home","fixados"].includes(tela)?`<span>${temControle?"🎮 Controle conectado":"🎮 Sem controle"}</span>`:"")+
+  ([ "fixados","home","biblioteca","downloads"].includes(tela)?`<span>${temControle?"🎮 Controle conectado":"🎮 Sem controle"}</span>`:"")+
   (bat144?`<span title="Bateria do controle">${bat144.carregando?"⚡":"🔋"} ${bat144.percento}%</span>`:"")+
   `<b id="hora">${horaAgora()}</b><span class="logoS">S</span>`))
   topoCache.statusTopo=topoCache.statusTopo.replace(/<b id="hora">[^<]*<\/b>/,'<b id="hora">--:--</b>');
- const nasAbas=["fixados","home"].includes(tela);
+ const nasAbas=TELAS_SALA.includes(tela);
  $("nav").classList.toggle("oculto",!nasAbas);
  if(porHtmlSeMudou("nav",`<span class="dicaBotao" aria-hidden="true">LB</span>`+
   ABAS.map((a,i)=>`<span data-aba="${i}" class="${i==aba&&nasAbas?"on":""}">${a}</span>`).join("")+
   `<span class="dicaBotao" aria-hidden="true">RB</span>`))
   [...$("nav").querySelectorAll("[data-aba]")].forEach(el=>ligarClique(el,()=>{const i=+el.dataset.aba;
    if(i!=aba){somNav("aba");irAba(i,i>aba?1:-1)}}));}
-function irAba(i,dx=0){if(i==2)return abrirLoja(); /* compat: Loja virou bloco (43) */
- const mudou=tela!=["fixados","home"][i]||aba!=i;
+function irAba(i,dx=0){i=Math.max(0,Math.min(ABAS.length-1,i));
+ const mudou=tela!=TELAS_SALA[i]||aba!=i;
  sairSobreApp();focNick=false;pilhaNav=[];
- /* Sala unica: ja estando nela, LB/RB/nav/Guide so deslizam a
-    camera ate a outra metade e focam o bloco de entrada -- sem
-    trocar de tela nem re-renderizar (nada pisca, foco visivel). */
- if($("salaTrilha")&&["fixados","home"].includes(tela)){
-  aba=i;tela=["fixados","home"][i];document.body.dataset.tela=tela;
-  focSel=i==1?salaInicioHome+2:0;desenhaTopo();aplicarFoco();return}
- aba=i;tela=["fixados","home"][i];desenha();
- focSel=i==1?salaInicioHome+2:0;aplicarFoco();
- if(mudou||dx){animarView(dx>0?"entraDir":dx<0?"entraEsq":"entraTela",280);
-  const on=$("nav").querySelector("span.on");
+ /* Sala unica (1.5.1: Fixados/Início/Biblioteca/Downloads na mesma
+    pagina continua): ja estando nela, LB/RB/nav so deslizam a
+    camera e focam o bloco de entrada -- sem re-render, nada pisca. */
+ if($("salaTrilha")&&naSala()){
+  aba=i;tela=TELAS_SALA[i];document.body.dataset.tela=tela;
+  document.body.classList.toggle("naHome",true);
+  focSel=salaFocoEntrada(i);desenhaTopo();aplicarFoco();
+  if(i===3)acompanharFilaDownloads();return}
+ aba=i;tela=TELAS_SALA[i];desenha();
+ focSel=salaFocoEntrada(i);aplicarFoco();
+ if(i===3)acompanharFilaDownloads();
+ if(mudou||dx){const on=$("nav").querySelector("span.on");
   if(on){on.classList.remove("abaChegou");void on.offsetWidth;
    on.classList.add("abaChegou")}}}
+function salaFocoEntrada(i){return i===1?salaInicio[1]+2:(salaInicio[i]||0)}
 function salaDeslizar(i){const tr=$("salaTrilha");if(!tr)return;
- tr.style.transform=i==1?"translateX(-100vw)":"translateX(0)";
- if(aba!=i){aba=i;tela=["fixados","home"][i];
-  document.body.dataset.tela=tela;desenhaTopo()}}
-/* Mao 4 (43): loja = bloco/app separado estilo Xbox. Abre com A no
+ tr.style.transform="translateX(calc("+(-i)+" * var(--salaW)))";
+ if(aba!=i){aba=i;tela=TELAS_SALA[i];
+  document.body.dataset.tela=tela;desenhaTopo();
+  if(i===3)acompanharFilaDownloads()}}/* Mao 4 (43): loja = bloco/app separado estilo Xbox. Abre com A no
    bloco (ou Guide/Ajustes/etc.), transicao propria, foco no conteudo;
    B volta pela pilha p/ onde estava. Navegar p/ direita nunca entra. */
 function abrirLoja(){if(tela=="loja")return;
@@ -2975,7 +3078,9 @@ function reg(html,acao){const i=acoes.length;acoes.push(acao);
    cobre o resto sem faixa e sem esticar; ajustarCapa so ancora a
    arte pela proporcao real dela p/ o corte nao comer logo/nome. */
 const inicial=nome=>(String(nome||"S").match(/[\p{L}\p{N}]/u)||["S"])[0].toUpperCase();
+const capasConhecidas=new Set();
 function ajustarCapa(img){img.classList.add("ok");
+ if(img.src)capasConhecidas.add(img.src);
  /* logo.png da Steam e transparente: inteiro com respiro (icone),
     nunca cover cortando o logo */
  if(/logo\.png/.test(img.src||""))img.classList.add("icone");
@@ -3102,7 +3207,7 @@ function capaHtml(t,sombra=true){
  const reservas=artes.slice(1).map(x=>arteUrl(x)).join("|");
  const logo=typeof logoApp==="function"?logoApp(t):"";
  return semCapaHtml(t.nome,t.eyebrow||"STARKOS")
- +(artes.length?`<img class="capa${t.icone?" icone":""}" alt="" decoding="async" loading="${t.prioritaria?"eager":"lazy"}"${t.prioritaria?' fetchpriority="high"':""}${reservas?` data-reservas="${esc(reservas)}"`:""}${logo&&t.icone?` data-reserva-logo="${esc(logo)}"`:""} onload="ajustarCapa(this)" onerror="capaQuebrou(this)" src="${u}">`
+ +(artes.length?`<img class="capa${t.icone?" icone":""}${capasConhecidas.has(artes[0])||capasConhecidas.has(arteUrl(artes[0]))?" ok":""}" alt="" decoding="async" loading="${t.prioritaria?"eager":"lazy"}"${t.prioritaria?' fetchpriority="high"':""}${reservas?` data-reservas="${esc(reservas)}"`:""}${logo&&t.icone?` data-reserva-logo="${esc(logo)}"`:""} onload="ajustarCapa(this)" onerror="capaQuebrou(this)" src="${u}">`
   :logo?`<img class="capa icone logoApp ok" alt="" decoding="async" src="${logo}">`:"")
  +(sombra?`<div class="sombra"></div>`:"")}
 
@@ -3143,6 +3248,32 @@ function logoApp(t){if(!t)return"";
   ||LOGO_POR_ID[t.loja_id]||LOGO_POR_NOME[t.nome]||
   Object.keys(LOGO_POR_NOME).find(n=>String(t.nome||"").startsWith(n+" "));
  return chave?LOGOS_APP[LOGO_POR_NOME[chave]||chave]||"":""}
+/* 1.5.1: marcacao unica em todo lugar. Instalado = esta no PC;
+   Adquirido = e dele (compra/download/biblioteca da loja dona) mas
+   nao esta instalado; baixando/erro continuam estados proprios. */
+function estadoItem(i){if(!i)return null;
+ const dl=typeof downloadAtivoDe==="function"?downloadAtivoDe(i):null;
+ if(dl)return{chave:"baixando",rotulo:rotuloDownload(dl)};
+ if(i.instalando)return{chave:"baixando",
+  rotulo:"Baixando"+(i.progresso?.percento!=null?" "+Math.floor(i.progresso.percento)+"%":"…")};
+ if(i.instalado||i.estado==="instalado")return{chave:"instalado",rotulo:"Instalado ✓"};
+ const dlRec=typeof downloadDe==="function"?downloadDe(i):null;
+ if(dlRec?.estado==="concluido")return{chave:"instalado",rotulo:"Instalado ✓"};
+ if(i.adquirido||i.estado==="adquirido")return{chave:"adquirido",rotulo:"Adquirido"};
+ if(dlRec&&["erro","pausado","cancelado"].includes(dlRec.estado))
+  return{chave:"adquirido",rotulo:"Adquirido"};
+ const compras=contaAtual()?.compras||[];
+ const ids=[i.id,i.steam_id?"steam:"+i.steam_id:null,
+  i.fonte_id&&i.app_id?i.fonte_id+":"+i.app_id:null].filter(Boolean);
+ if(compras.some(c=>ids.includes(c.item_id)
+   &&c.estado!=="aberto-na-steam"))
+  return{chave:"adquirido",rotulo:"Adquirido"};
+ if((D?.adquiridos||[]).some(a=>ids.includes(a.id)
+   ||(a.nome&&a.nome===i.nome)))
+  return{chave:"adquirido",rotulo:"Adquirido"};
+ return null}
+const seloEstadoHtml=i=>{const e=estadoItem(i);
+ return e?`<span class="seloEstado ${e.chave}">${esc(e.rotulo)}</span>`:""};
 function tileHtml(t,extra=""){const logo=logoApp(t);
  /* item 22: logo proprio vivo vence o icone Flathub lavado; capa de
     jogo (nao-icone) continua sendo a arte do bloco */
@@ -3151,7 +3282,7 @@ function tileHtml(t,extra=""){const logo=logoApp(t);
  /* Mao 6: todo bloco tem arte preenchendo (oficial/logo/nome);
     o fallback emoji/ico saiu -- t.ico e ignorado de proposito. */
  return `<div class="FOC tile arte ${t.classe||""}" ${t.cor?`style="background:${t.cor}"`:""} ${extra}>${usaLogo?`<img class="capa icone logoApp ok" alt="" decoding="async" src="${logo}"><div class="sombra"></div>`:capaHtml(t)}
- ${t.selo?`<span class="selo ${t.seloClasse||""}">${esc(t.selo)}</span>`:""}${t.mostrarPin&&t.pin&&(D.pins||[]).includes(t.pin)?`<span class="seloPin" title="Fixado">📌</span>`:""}
+ ${t.estadoDe?seloEstadoHtml(t.estadoDe):""}${t.selo?`<span class="selo ${t.seloClasse||""}">${esc(t.selo)}</span>`:""}${t.mostrarPin&&t.pin&&(D.pins||[]).includes(t.pin)?`<span class="seloPin" title="Fixado">📌</span>`:""}
  <div class="rel"><b>${esc(t.nome)}</b>${desc?`<span class="desc">${esc(desc)}</span>`:""}
  ${t.barra!=null?`<div class="barra"><i style="width:${t.barra}%"></i></div>`:""}</div></div>`}
 function abrirJogo(j){pararMusica144();if(j.tipo=="heroic"){
@@ -3232,23 +3363,45 @@ async function fecharFrente(app,nome){const grupo="fechar:"+nome;
 const APPS_HOME=[["🌐","Navegador","navegador","#0078d4","org.mozilla.firefox"],["▶️","YouTube","youtube","#c80000",null],
  ["🎮","PCSX2","pcsx2","#1d2733","net.pcsx2.PCSX2"],["🕹️","RetroArch","retroarch","#5a1220","org.libretro.RetroArch"],["🐬","Dolphin","dolphin","#0094c8","org.DolphinEmu.dolphin-emu"],
  ["📱","PPSSPP","ppsspp","#0a7a00","org.ppsspp.PPSSPP"],["📂","Arquivos","arquivos","#b8860b",null],["🎮","Steam","steam","#1b3a5c","com.valvesoftware.Steam"]];
+/* Mao lista-arquivos (1.5.1, itens 26/33): APPS_HOME e so o
+   desenho (nome/logo/cor) -- quem diz se o app EXISTE e o backend
+   (apps_biblioteca, binario/AppImage/Flatpak real). Antes a grade
+   desenhava os 8 sempre: Dolphin/PPSSPP apareciam sem estar
+   instalados. Sem apps_biblioteca (backend antigo) mantem o
+   comportamento antigo em vez de esconder tudo. */
+function appInstalado(chave){
+ if(!Array.isArray(D?.apps_biblioteca))return true;
+ return D.apps_biblioteca.some(a=>a.app===chave
+  ||a.caminho==="app:"+chave)}
+/* Segunda defesa do item 33 (backend velho/pin/recente): ferramenta
+   interna da Steam nunca vira bloco, mesmo se vier na lista. */
+const STEAM_TECNICOS_IDS=new Set(["228980","1070560","1391110",
+ "1628350","4183110","4185400","4690330","1493710","2180100",
+ "2230260","1161040","1826330","221410"]);
+function steamTecnico(j){
+ if(!j)return false;
+ const id=String(j.appid||j.steam_id
+  ||String(j.caminho||"").replace(/^steam:/,"")||"");
+ if(STEAM_TECNICOS_IDS.has(id))return true;
+ return /^(proton( \d+(\.\d+)?( beta)?| experimental| hotfix| next| battleye runtime| easyanticheat runtime| \(arm64\)| - .*)|proton-(arm64ec|experimental|next|hotfix).*|steam linux runtime.*|legacy steam runtime.*|steamworks (common redistributables|sdk.*)|source sdk base.*|steam for linux)$/i
+  .test(String(j.nome||"").trim())}
 const appLoja=id=>(D.apps||[]).find(a=>a.id==id)||null;
 const arteApp=a=>{const l=a[4]&&appLoja(a[4]);
  return l&&l.capa?{capa:l.capa,icone:true,arte:true,cor:l.cor||a[3]}
   :{app:a[2],arte:true,cor:a[3]}};
-function itemPorPin(id){const j=[...(D.jogos||[]),...(D.apps_biblioteca||[])].find(x=>"jogo:"+x.caminho==id);
- if(j)return{nome:j.nome,capa:j.capa,capas_reserva:j.capas_reserva,capa_vertical:j.capa_vertical,hero:j.hero,steam_id:j.appid,icone:!!j.icone,app:j.app,cor:j.cor,arte:true,desc:j.plataforma,acao:()=>abrirJogo(j),pin:id};
+function itemPorPin(id){const j=[...(D.jogos||[]),...(D.apps_biblioteca||[])].find(x=>"jogo:"+x.caminho==id&&!steamTecnico(x));
+ if(j)return{nome:j.nome,capa:j.capa,capas_reserva:j.capas_reserva,capa_vertical:j.capa_vertical,hero:j.hero,steam_id:j.appid,icone:!!j.icone,app:j.app,cor:j.cor,arte:true,desc:j.plataforma,estadoDe:{instalado:true,nome:j.nome},acao:()=>abrirJogo(j),pin:id};
  const l=(D.destaques||[]).concat(D.apps||[]).find(x=>"loja:"+x.id==id);
  if(l)return{nome:l.nome,capa:l.capa,capas_reserva:l.capas_reserva,capa_vertical:l.capa_vertical,hero:l.hero,steam_id:l.steam_id,icone:!!l.icone,arte:true,cor:l.cor,
-   desc:l.preco||"Stark Store",acao:()=>detalheLoja(l),pin:id};
+   desc:l.preco||"Stark Store",estadoDe:l,acao:()=>detalheLoja(l),pin:id};
  const pi=(D.pins_info||{})[id];
  if(pi)return{nome:pi.nome,capa:pi.capa,capa_vertical:pi.capa_vertical,hero:pi.hero,icone:!!pi.icone,arte:true,cor:pi.cor,
    desc:pi.preco||"Stark Store",
    acao:()=>detalheLoja({id:id.slice(5),nome:pi.nome,capa:pi.capa,
      icone:pi.icone,tipo:pi.tipo,
      steam_id:id.startsWith("loja:steam:")?id.slice(11):undefined}),pin:id};
- if(id=="app:youtube")return{nome:"YouTube",ico:"▶️",cor:"#c80000",acao:()=>lancar("youtube","YouTube"),pin:id};
- const a=APPS_HOME.find(x=>"app:"+x[2]==id&&x[2]&&x[1]!="YouTube");
+ if(id=="app:youtube"&&appInstalado("youtube"))return{nome:"YouTube",ico:"▶️",cor:"#c80000",acao:()=>lancar("youtube","YouTube"),pin:id};
+ const a=APPS_HOME.find(x=>"app:"+x[2]==id&&x[2]&&x[1]!="YouTube"&&appInstalado(x[2]));
  if(a)return{nome:a[1],ico:a[0],cor:a[3],...arteApp(a),acao:()=>lancar(a[2],a[1]),pin:id};return null}
 let pinEmVoo=new Set(),desfazerPin=null; /* {id,nome,posicao,quando} */
 async function alternarPin(id,nome){if(pinEmVoo.has(id))return;pinEmVoo.add(id);
@@ -3294,10 +3447,10 @@ function desenha(){invalidarFocoCache();
    carregar().then(()=>{if(!overlay)desenha()});return}
  tela=telaReal(tela); /* rota legada nunca desenha tela morta */
  if(window.scrollY||window.scrollX)window.scrollTo(0,0); /* 1: topo sempre no lugar */
- if(!["home","fixados"].includes(tela))pararQuadro();acoes=[];
- document.body.classList.toggle("naHome",["home","fixados"].includes(tela));
+ if(!naSala())pararQuadro();acoes=[];
+ document.body.classList.toggle("naHome",naSala());
  document.body.dataset.tela=tela;desenhaTopo();
- if(tela=="home"||tela=="fixados")desenhaSala();
+ if(naSala())desenhaSala();
  else if(tela=="loja")desenhaLoja();else if(tela=="detalhe")desenhaDetalhe();
  else if(tela=="buscauniversal")desenhaBuscaUniversal();
  else if(tela=="jogosapps")desenhaJogosApps();
@@ -3306,7 +3459,6 @@ function desenha(){invalidarFocoCache();
  else if(tela=="conta")desenhaConta();
   else if(tela=="notificacoes")desenhaNotificacoes();
  else if(tela=="galeria")desenhaGaleria();
- else if(tela=="downloads")desenhaDownloads();
  else if(tela=="arquivos")desenhaArquivos();
  ajustarCapas();aplicarFoco();sincronizarExtras144();
  assinaturaRenderizada=assinaturaVisual(D)}
@@ -3365,10 +3517,10 @@ let quadroAtual={jogo:null,quando:0,url:""};
 /* 6: nome persistido em D.recentes -> bloco real (jogo da biblioteca,
    app do sistema ou app instalado da loja). Sumiu do PC = nao aparece. */
 function tileRecente(nome){
- const j=[...(D.jogos||[]),...(D.apps_biblioteca||[])].find(x=>x.nome===nome);
+ const j=[...(D.jogos||[]),...(D.apps_biblioteca||[])].find(x=>x.nome===nome&&!steamTecnico(x));
  if(j)return{nome:j.nome,capa:j.capa,capas_reserva:j.capas_reserva,capa_vertical:j.capa_vertical,hero:j.hero,steam_id:j.appid,icone:!!j.icone,arte:true,cor:j.cor,
   desc:j.plataforma,acao:()=>abrirJogo(j),pin:"jogo:"+j.caminho,hub:j};
- const a=APPS_HOME.find(x=>x[1]===nome&&x[2]);
+ const a=APPS_HOME.find(x=>x[1]===nome&&x[2]&&appInstalado(x[2]));
  if(a)return{nome:a[1],ico:a[0],classe:"rec-"+a[2],cor:a[3],...arteApp(a),
   acao:()=>lancar(a[2],a[1]),pin:"app:"+a[2]};
  const l=(D.apps||[]).find(x=>x.nome===nome&&x.instalado&&!x.instalando); /* mao5: instalando nao e instalado */
@@ -3417,7 +3569,7 @@ function htmlHome(){const c=contaAtual(),aberto=abertoPrincipal();
        :logoAberto?`<img class="capa icone logoApp ok" alt="" decoding="async" src="${logoAberto}">`:""}
      <img class="quadro" id="quadroVivo" alt="" ${quadroOk?`src="${quadroAtual.url}"`:`style="display:none"`}>
      <div class="sombra"></div>
-     <div class="pausa"><span class="barraP${aberto.pausado?" pausado":""}">${aberto.pausado?"PAUSADO":"● AO VIVO"}</span></div>
+     <div class="pausa"><span class="barraP${aberto.pausado?" pausado":""}">${aberto.pausado?"PAUSADO":quadroOk?"● AO VIVO":"● RODANDO ATRÁS"}</span></div>
      <div class="tituloJogo">${esc(aberto.nome)}</div>`
     :`<div class="vazio"><b>StarkOS</b><span>Nenhum jogo ou app aberto — abra um e ele fica vivo aqui</span></div>`}
     </div>`,{acao:()=>aberto?continuar(aberto):irTela("jogosapps","home"),
@@ -3433,7 +3585,7 @@ function htmlHome(){const c=contaAtual(),aberto=abertoPrincipal();
      {acao:()=>abrirBuscaUniversal(),nome:"Buscar"})}
   </div>
   <div id="destaques"><h3>DESTAQUES</h3>
-   ${dest.length?dest.map((i,n)=>reg(`<div class="FOC tile dest${n}">${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"largo",icone:!!i.icone,prioritaria:true,eyebrow:"STARK STORE"},false)}${promo144(i)?`<span class="seloPromo">🏷️ Em promoção${i.desconto?" -"+i.desconto+"%":""}</span>`:""}
+   ${dest.length?dest.map((i,n)=>reg(`<div class="FOC tile dest${n}">${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"largo",icone:!!i.icone,prioritaria:true,eyebrow:"STARK STORE"},false)}${promo144(i)?`<span class="seloPromo">🏷️ Em promoção${i.desconto?" -"+i.desconto+"%":""}</span>`:""}${seloEstadoHtml(i)}
       <div class="rel"><b>${esc(i.nome)}</b><span class="precoLinha">${precoHtml(i)}</span></div></div>`,
       {acao:()=>detalheLoja(i),pin:"loja:"+i.id,nome:i.nome})).join("")
 :"" /* sem destaques: fica so o bloco Stark Store abaixo (sem duplicar) */}
@@ -3476,14 +3628,14 @@ async function baixarQuadro(aberto,estado,seq){
  }catch(e){return false}finally{clearTimeout(tm)}}
 async function buscarQuadro(){quadroTimer=null;
  const aberto=abertoPrincipal();
- if(!aberto||!["home","fixados"].includes(tela)||overlay)return;
+ if(!aberto||!naSala()||overlay)return;
  const seq=++quadroSeq;quadroBuscando=true;
   /* Mao 4 (1.4.9): tile ao vivo a cada 3 s (era 1 s): foto nova do
      jogo + decode de imagem por segundo pesava na home com o jogo
      vivo atras; 3 s continua "ao vivo" p/ um bloco. */
   let espera=3000;
  try{const e=await api("/api/ao-vivo");
-  if(seq!=quadroSeq||!["home","fixados"].includes(tela)||overlay)return;
+  if(seq!=quadroSeq||!naSala()||overlay)return;
   const atual=abertoPrincipal();
   if(!atual||String(atual.id)!=String(aberto.id))return;
   if(!e||e.ok===false)espera=5000; /* backend fora: nao martela */
@@ -3493,7 +3645,7 @@ async function buscarQuadro(){quadroTimer=null;
    }else mostrarQuadro();
   }else{limparQuadro();if(e.erro)espera=3000} /* sem quadro: capa honesta */
  }finally{quadroBuscando=false;
-  if(["home","fixados"].includes(tela)&&!overlay&&abertoPrincipal()){
+  if(naSala()&&!overlay&&abertoPrincipal()){
    clearTimeout(quadroTimer);quadroTimer=setTimeout(buscarQuadro,espera)}}}
 async function continuar(j){pararMusica144();
  if(j.tipo=="app"){ /* voltar p/ o app que continuou aberto (41) */
@@ -3527,17 +3679,41 @@ function htmlFixados(){
    Ordem das acoes segue a ordem visual: fixados primeiro, depois o
    Inicio (salaInicioHome guarda onde o Inicio comeca). Transform
    inicial ja nasce na metade certa: re-render de polling nao desliza. */
+/* 1.5.1 Biblioteca: so adquiridos NAO instalados (Joao). Fonte:
+   D.adquiridos do backend (compras registradas reais + biblioteca
+   Epic/GOG/Amazon do Heroic + fila), ja sem os instalados. */
+function htmlBiblioteca(){
+ const itens=(D.adquiridos||[]).filter(i=>!estadoItem(i)
+   ||estadoItem(i).chave!=="instalado");
+ const tiles=itens.map(i=>reg(tileHtml({nome:i.nome,id:i.id,
+   capa:i.capa,capas_reserva:i.capas_reserva,
+   capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,
+   icone:!!i.icone,arte:true,cor:i.cor,estadoDe:i,
+   desc:(i.origem||"Stark Store")+" · A baixa escondido",
+   pin:"loja:"+i.id,mostrarPin:true}),
+  {acao:()=>detalheLoja(i),pin:"loja:"+i.id,nome:i.nome})).join("");
+ return `<div class="rotulo">Seus jogos e apps adquiridos, ainda não instalados · A abre e baixa · Meus jogos e apps mostra só os instalados</div>
+ <div class="grade gradePins">${tiles||reg(tileHtml({nome:"Nada adquirido esperando instalação",
+   ico:"📚",desc:"Jogo comprado/baixado que você desinstalar fica guardado aqui, pronto para baixar de novo."}),
+   {acao:()=>abrirLoja()})}</div>`}
 function desenhaSala(){
- const fix=htmlFixados();salaInicioHome=acoes.length;
- const ini=htmlHome();
+ const fix=htmlFixados();salaInicio[0]=0;salaInicio[1]=acoes.length;
+ salaInicioHome=salaInicio[1];
+ const ini=htmlHome();salaInicio[2]=acoes.length;
+ const bib=htmlBiblioteca();salaInicio[3]=acoes.length;
+ const dl=htmlDownloads();
  if(salaPrimeira){salaPrimeira=false;
-  if(aba==1)focSel=salaInicioHome+2} /* boot: foco no bloco ao vivo */
+  if(aba==1)focSel=salaInicio[1]+2} /* boot: foco no bloco ao vivo */
  $("view").innerHTML=`<div id="sala"><div id="salaTrilha"
-  style="transform:${aba==1?"translateX(-100vw)":"translateX(0)"}">
+  style="transform:translateX(calc(${-aba} * var(--salaW)))">
   <section class="salaPainel salaPainelFixados" data-sala="0"
    aria-label="Fixados">${fix}</section>
   <section class="salaPainel salaPainelInicio" data-sala="1"
    aria-label="Início">${ini}</section>
+  <section class="salaPainel salaPainelBib" data-sala="2"
+   aria-label="Biblioteca">${bib}</section>
+  <section class="salaPainel salaPainelDl" data-sala="3"
+   aria-label="Downloads">${dl}</section>
  </div></div>`;
  if(abertoPrincipal())atualizarQuadro();else pararQuadro()}
 /* --- Stark Store UNICA (2026-12-19): uma loja so por cima das lojas
@@ -3557,7 +3733,8 @@ const precoHtml=i=>{const dl=typeof downloadAtivoDe==="function"
  const dlErro=!dl&&typeof downloadErroDe==="function"
   ?downloadErroDe(i):null;
  return dl?`<span class="precoNovo">${esc(rotuloDownload(dl))}</span>`
- :i.instalado?`<span class="precoOk">✓ Instalado${i.tamanho_texto?" · "+esc(i.tamanho_texto):""}</span>`
+ :i.instalado?`<span class="precoOk">Instalado ✓${i.tamanho_texto?" · "+esc(i.tamanho_texto):""}</span>`
+ :estadoItem(i)?.chave==="adquirido"?`<span class="precoOk">Adquirido · baixar${i.tamanho_texto?" · "+esc(i.tamanho_texto):""}</span>`
  :dlErro?`<span class="precoNovo">${esc(rotuloErroDownload(dlErro)
    .replace(" — tentar de novo",""))}</span>`
  :i.instalando?`<span class="precoNovo">Baixando${i.progresso?.percento!=null?" "+Math.floor(i.progresso.percento)+"%":"…"}</span>`
@@ -3577,8 +3754,8 @@ function tileLoja(i,classe=""){const dl=downloadAtivoDe(i);
    :i.pausado?"Pausado"+(i.progresso?.percento!=null?" "+Math.floor(i.progresso.percento)+"%":"")
    :seloControle(i.controle);
  return reg(`<div class="FOC tile arte lojaTile ${classe}${(i.origens||i.origem)?" comOrigem":""}"${i.cor?` style="background:${esc(i.cor)}"`:""}>${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capa_reserva:i.capa_reserva,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"medio",icone:!!i.icone,eyebrow:"STARK STORE"})}
-  ${selosOrigemHtml(i)}
-  ${selo?`<span class="selo ${i.controle=="completo"?"verde":"amarelo"}">${esc(selo)}</span>`:""}
+  ${selosOrigemHtml(i)}${seloEstadoHtml(i)}
+  ${selo&&!estadoItem(i)?`<span class="selo ${i.controle=="completo"?"verde":"amarelo"}">${esc(selo)}</span>`:""}
   ${(D.pins||[]).includes("loja:"+i.id)?`<span class="seloPin" title="Fixado">📌</span>`:""}
   <div class="rel"><b>${esc(i.nome)}</b><span class="precoLinha">${precoHtml(i)}</span>
   ${dl||i.instalando||i.pausado?`<div class="barra"><i style="width:${dl?Math.min(100,Math.round(dl.percento||0)):(i.progresso?.percento??0)}%"></i></div>`:""}</div></div>`,
@@ -4098,9 +4275,8 @@ function abrirDownloadConcluido(d){if(!d)return;
   id:d.fonte+":"+d.app_id,nome:d.nome,capa:d.capa,
   origem:DL_ROTULOS[d.fonte]||d.fonte},"jogar")}
 function abrirDownloads(){menuRetorno=null;limparOverlay();
- if(tela!=="downloads")irTela("downloads",tela);
- acompanharFilaDownloads()}
-function desenhaDownloads(){
+ irAba(3,aba<3?1:-1);acompanharFilaDownloads()}
+function htmlDownloads(){
  const itens=filaDownloads;
  const ativos=itens.filter(d=>DL_ATIVOS.includes(d.estado));
  const baixando=itens.find(d=>d.estado==="baixando");
@@ -4178,7 +4354,7 @@ function desenhaDownloads(){
   <div class="dlAcoes">${botoesItem(d).map(b=>reg(
    `<div class="FOC dlBotao">${esc(b.rotulo)}<small>${esc(b.desc)}</small></div>`,
    {acao:b.acao,nome:b.rotulo+" — "+d.nome})).join("")}</div></div>`;
- $("view").innerHTML=`<h1>Downloads</h1>
+ return `<h1>Downloads</h1>
  <p class="sub">${baixando?"Baixando "+esc(baixando.nome)+" escondido, sem abrir aplicativo."
    :ativos.length?ativos.length+" na fila — um download por vez."
    :"Nada baixando agora. Clicar Baixar na Stark Store baixa escondido, sem abrir aplicativo."}
@@ -4196,7 +4372,8 @@ function desenhaDownloads(){
   `<div class="FOC dlItem"><div class="dlInfo"><b>⬇️ ${esc(d.nome)}</b>
    <span class="dlDesc">${(d.tamanho/1048576).toFixed(1).replace(".",",")} MB${d.origem==="Compartilhada"?" · da pasta compartilhada":""} · A descompacta e organiza sozinho</span></div></div>`,
   {acao:()=>descompactar(d),nome:d.nome})).join("")}</div>`:""}
- ${reg(`<div class="FOC fecharTexto">Voltar</div>`,{acao:voltarTela})}`}
+ `}
+function desenhaDownloads(){$("view").innerHTML=htmlDownloads()}
 function detalheLoja(i){itemDetalhe=i;detalheJogo=null;detalheBuscando="";
  irTela("detalhe",tela=="detalhe"?"loja":tela)}
 async function carregarDetalheJogo(i){if(detalheBuscando==i.id)return;
@@ -4340,9 +4517,7 @@ function acoesVarianteLoja(v){const origem=v.origem||"loja";
      desc:dlErro?descErroDownload(dlErro,
        "Aperte A para tentar de novo — baixa escondido, sem abrir a Steam. Acompanhe em Downloads.")
       :"Baixa escondido, sem abrir a Steam. Acompanhe em Downloads.",
-     acao:()=>baixarNaFila(v)},
-    {rotulo:"Abrir a Steam",desc:"Abre a Steam em tela cheia, no controle.",
-     acao:()=>lancar("steam","Steam")}];
+     acao:()=>baixarNaFila(v)}];
  if(["epic","gog","amazon"].includes(fidVar))return v.instalado||baixou
   ?[{rotulo:"▶ Jogar · "+origem,desc:"Já instalado neste PC, pelo Heroic.",
      acao:()=>abrirFonteLoja(v,"jogar")}]
@@ -4406,13 +4581,14 @@ function desenhaDetalhe(){const base=itemDetalhe;
   else if(i.gratis)acoesDet.push({rotulo:"Baixar grátis na Steam",
     desc:"Grátis para jogar. Baixa escondido na sua conta da Steam, sem abrir nada.",
     acao:()=>baixarNaFila(i)});
-  else{acoesDet.push({rotulo:"Comprar na Steam"+(i.preco?" · "+i.preco:""),
+  else if(estadoItem(i)?.chave==="adquirido")
+   /* Joao 17:10: comprou = Baixar jogo direto, sem "Ja comprei" */
+   acoesDet.push({rotulo:"Baixar jogo",
+     desc:"Você já tem esse jogo. Baixa escondido, sem abrir a Steam. Acompanhe em Downloads.",
+     acao:()=>baixarNaFila(i)});
+  else acoesDet.push({rotulo:"Comprar na Steam"+(i.preco?" · "+i.preco:""),
      desc:"A compra é na sua conta da Steam, com seu pagamento de lá.",
      acao:()=>abrirSteamLoja(i,"comprar")});
-   acoesDet.push({rotulo:"Já comprei: baixar",desc:"Baixa escondido, sem abrir a Steam. Acompanhe em Downloads.",
-     acao:()=>baixarNaFila(i)})}
-  acoesDet.push({rotulo:"Abrir a Steam",desc:"Abre a Steam em tela cheia, no controle. Comprar e entrar na conta é lá.",
-   acao:()=>lancar("steam","Steam")});
   const trailerSteam=(i.trailers||[])[0];
   acoesDet.push({rotulo:"▶ Trailer",
    /* HLS nao toca no Firefox: nem promete Steam, vai de YouTube */
@@ -4462,62 +4638,75 @@ function desenhaDetalhe(){const base=itemDetalhe;
    desc:promo144(i)?"Está em promoção agora."
     :"Aviso nos Destaques se entrar em promoção.",
    acao:()=>alternarDesejo144(i)});
- acoesDet.push({rotulo:"Voltar",acao:voltarTela});
  acoesDet.forEach(a=>{a.pin="loja:"+i.id;a.nome=i.nome});
- const meta=[];
- if(i.origens?.length)meta.push("Loja: "+esc(i.origens.join(" + "))
-  +(i.instalado?" · instalado neste PC":"")
-  +(i.tamanho_texto?" · "+esc(i.tamanho_texto):""));
- if(ehJogo){
-  if(i.generos)meta.push(esc(i.generos));
-  if(i.desenvolvedora)meta.push(esc(i.desenvolvedora));
-  if(i.lancamento)meta.push((i.embreve?"Lançamento: ":"")+esc(i.lancamento));
-  if(i.nota)meta.push("★ "+i.nota.pct+"% positivas ("+Number(i.nota.total).toLocaleString("pt-BR")+" avaliações)");
-  if(i.metacritic)meta.push("Metacritic "+i.metacritic);
-  if(i.portugues)meta.push("Em português");
-  if(i.idade)meta.push(i.idade+" anos");
- }else{
-  meta.push(avisoAntesBaixar(i)
-   ?"⚠️ Não é oficial do Roblox · via Sober, versão de celular · pode parar de funcionar"
-   :esc(i.categoria=="emulador"?"Emulador":"Aplicativo")+" · Flathub oficial · Grátis");
-  if(i.resumo)meta.push(esc(i.resumo));
- }
- const selo=i.controle=="completo"?"🎮 Controle completo — dá pra jogar só no controle"
-  :i.controle=="parcial"?"🎮 Controle parcial — algumas partes pedem teclado/cursor"
-  :i.controle=="sem"?(ehSteam?"🎮 Só teclado e mouse — a Steam não lista suporte a controle"
-                             :"🎮 Precisa de teclado/cursor")
+ /* 1.5.1 pagina do jogo refeita (foto do Joao: botoes empilhados
+    e descricao poluida). Ordem: capa + titulo/chips/preco, UMA acao
+    principal grande, secundarias compactas, detalhes em grade,
+    sobre, imagens. B volta (sem botao Voltar empilhado). */
+ const estado=estadoItem(i);
+ const chips=[];
+ if(estado)chips.push(`<span class="detChip estado-${estado.chave}">${esc(estado.rotulo)}</span>`);
+ if(i.origens?.length)chips.push(`<span class="detChip">${esc(i.origens.join(" + "))}</span>`);
+ else if(i.fonte)chips.push(`<span class="detChip">${esc(i.fonte)}</span>`);
+ if(i.tamanho_texto)chips.push(`<span class="detChip">${esc(i.tamanho_texto)}</span>`);
+ if(i.generos)chips.push(`<span class="detChip">${esc(i.generos)}</span>`);
+ if(i.portugues)chips.push(`<span class="detChip">Em português</span>`);
+ if(i.idade)chips.push(`<span class="detChip">${esc(String(i.idade))} anos</span>`);
+ const selo=i.controle=="completo"?"🎮 Controle completo"
+  :i.controle=="parcial"?"🎮 Controle parcial"
+  :i.controle=="sem"?"🎮 Só teclado e mouse"
   :ehJogo?"🎮 Controle: sem informação confirmada":"";
- const roda=ehJogo?(i.roda?`<div class="rodaInfo ${i.roda.nivel=="pesado"?"pesado":"bem"}">${i.roda.nivel=="pesado"?"⚠️":"✓"} ${esc(i.roda.texto)}</div>`:"")
-  :(i.roda_bem===true?`<div class="rodaInfo bem">✓ Roda bem no seu PC</div>`
-   :i.roda_bem===false?`<div class="rodaInfo pesado">⚠️ Pode pesar no seu PC</div>`:"");
+ if(selo)chips.push(`<span class="detChip">${esc(selo)}</span>`);
+ const roda=ehJogo?(i.roda?i.roda.texto:"")
+  :(i.roda_bem===true?"✓ Roda bem no seu PC"
+   :i.roda_bem===false?"⚠️ Pode pesar no seu PC":"");
+ if(roda)chips.push(`<span class="detChip">${esc(roda)}</span>`);
+ const metaLinhas=[];
+ const meta=(rot,val)=>{if(val)metaLinhas.push(
+  `<div><b>${esc(rot)}</b>${esc(String(val))}</div>`)};
+ meta("Loja",(i.origens||[]).join(" + ")||i.fonte);
+ meta("Gêneros",i.generos);meta("Desenvolvedora",i.desenvolvedora);
+ meta(i.embreve?"Lançamento":"Lançado",i.lancamento);
+ meta("Avaliações",i.nota?("★ "+i.nota.pct+"% positivas ("
+  +Number(i.nota.total).toLocaleString("pt-BR")+")"):"");
+ meta("Metacritic",i.metacritic);
+ meta("Tamanho",i.tamanho_texto);
+ meta("Categoria",ehJogo?"Jogo":(i.categoria=="emulador"
+  ?"Emulador":"Aplicativo"));
+ if(!ehJogo&&i.resumo)meta("Resumo",i.resumo);
+ const avisos=[];
+ if(avisoAntesBaixar(i))avisos.push("⚠️ Não é oficial do Roblox · via Sober, versão de celular · pode parar de funcionar. Entrar na conta é só dentro dele.");
+ if(ehSteam||varSteamInst)avisos.push("Jogo de PC pela Steam (Proton). Anti-cheat de alguns jogos pode não funcionar no Proton.");
+ if(["epic","gog","amazon"].includes(i.fonte_id)
+   ||(variantes||[]).some(v=>["epic","gog","amazon"].includes(v.fonte_id)))
+  avisos.push("Epic/GOG/Amazon baixam aqui, sem abrir aplicativo, na sua conta de lá. Entrar na conta é uma vez dentro do Heroic; a senha é só lá, nunca aqui.");
+ if(i.id==="com.google.Chrome")avisos.push("O Chrome é o motor do YouTube do StarkOS — por isso ele não desinstala como aplicativo comum.");
+ if(i.erroDetalhe)avisos.push(i.erroDetalhe);
+ if(ehSteam&&!detalheJogo)avisos.push("Carregando detalhes da Steam…");
  const fotos=ehSteam?(i.fotos||[]).map(f=>({thumb:f.thumb,full:f.full}))
    :(i.fotos||[]).map(u=>typeof u=="string"?{thumb:u,full:u}:u);
- const capaDetalhe=i.capa; /* formato vertical escolhe a arte */
  const descricao=[i.descricao,i.sobre].filter(Boolean).join("\n\n");
- /* Mao 4 (11/14): capa inteira | preco/meta | acoes; descricao em
-    bloco proprio rolavel (focavel, cima/baixo rola); fotos em grade
-    propria 16:9, foto limpa sem letra/sombra/fundo borrado. Antes
-    22+25+17vw+1fr estourava a largura e cortava a coluna de fotos. */
- $("view").innerHTML=`<p class="sub" style="margin-bottom:2px">${ehJogo?"Jogo":"Stark Store"} · ${esc((i.origens||[]).join(" + ")||i.fonte||"")}</p>
- <h1 style="margin-bottom:2.4vh">${esc(i.nome)}</h1>
- <div class="detalheScroll"><div class="detalheGrid">
-  <div class="detalheCapa">${capaHtml({nome:i.nome,id:i.id,capa:capaDetalhe,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
-  <div class="detalheTexto detalheMeio">
-   <div class="precoGrande">${precoHtml(i)}</div>
-   ${meta.length?`<div class="meta">${meta.join("<br>")}</div>`:""}
-   ${selo?`<div class="seloCtrl ${i.controle}">${esc(selo)}</div>`:""}${roda}
-   ${i.erroDetalhe?`<p>${esc(i.erroDetalhe)}</p>`:""}
-   ${ehSteam&&!detalheJogo?`<p>Carregando detalhes da Steam…</p>`:""}
-   ${ehSteam||varSteamInst?`<div class="meta">Jogo de PC pela Steam (Proton). Anti-cheat de alguns jogos pode não funcionar no Proton.</div>`:""}
-   ${["epic","gog","amazon"].includes(i.fonte_id)||(variantes||[]).some(v=>["epic","gog","amazon"].includes(v.fonte_id))?`<div class="meta">Epic/GOG/Amazon baixam aqui, sem abrir aplicativo, na sua conta de lá. Entrar na conta é uma vez dentro do Heroic; a senha é só lá, nunca aqui.</div>`:""}
-  </div>
-  <div>${acoesDet.map(a=>reg(`<div class="FOC acaoTexto">${esc(a.rotulo)}${a.desc?`<small>${esc(a.desc)}</small>`:""}</div>`,a)).join("")}</div>
-  ${descricao||i.requisitos?reg(`<div class="FOC descricaoBloco"><h2>Sobre o jogo</h2><div class="descricaoTexto">${esc(descricao)}${i.requisitos?`\n\nRequisitos mínimos (Steam):\n${esc(i.requisitos)}`:""}</div><div class="dicaRola">Selecione e use ▲ ▼ para ler tudo, sem corte</div></div>`,
-    {rolavel:true,nome:"Sobre o jogo",pin:"loja:"+i.id,acao:()=>{}}):""}
-  ${fotos.length?`<div class="fotosBloco"><div class="rotulo">Imagens</div>
-   <div class="fotosGrade">${fotos.slice(0,6).map(f=>reg(
+ const [principal,...secundarias]=acoesDet;
+ const acaoHtml=(a,cls)=>reg(
+  `<div class="FOC detAcao ${cls}">${esc(a.rotulo)}${a.desc?`<small>${esc(a.desc)}</small>`:""}</div>`,a);
+ $("view").innerHTML=`<div class="detalheScroll"><div class="detalheNovo">
+  <div class="detTopo">
+   <div class="detCapa">${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
+   <div class="detInfo">
+    <div class="sub">${ehJogo?"Jogo":"Stark Store"} · B volta</div>
+    <div class="detTitulo">${esc(i.nome)}</div>
+    <div class="detChips">${chips.join("")}</div>
+    <div class="detPreco">${precoHtml(i)}</div>
+    ${avisos.map(a=>`<div class="rodaInfo pesado">${esc(a)}</div>`).join("")}
+    <div class="detAcoes">${principal?acaoHtml(principal,"primaria"):""}${secundarias.map(a=>acaoHtml(a,"")).join("")}</div>
+    ${fotos.length?`<div class="detFotos">${fotos.slice(0,6).map(f=>reg(
      `<div class="FOC tile fotoTile">${semCapaHtml(i.nome,"STARK STORE")}<img class="fotoImg" alt="" decoding="async" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()" src="${esc(arteUrl(f.thumb))}"></div>`,
-     {acao:()=>abrirMidia("img",arteUrl(f.full),i.nome),pin:"loja:"+i.id,nome:i.nome})).join("")}</div></div>`:""}
+     {acao:()=>abrirMidia("img",arteUrl(f.full),i.nome),pin:"loja:"+i.id,nome:i.nome})).join("")}</div>`:""}
+   </div>
+  </div>
+  ${metaLinhas.length?`<div class="detSecao"><h2>Detalhes</h2><div class="detMeta">${metaLinhas.join("")}</div></div>`:""}
+  ${descricao||i.requisitos?reg(`<div class="FOC detSecao"><h2>Sobre o jogo</h2><div class="detDesc">${esc(descricao)}${i.requisitos?`\n\nRequisitos mínimos (Steam):\n${esc(i.requisitos)}`:""}</div><div class="dicaRola">Selecione e use ▲ ▼ para ler tudo</div></div>`,
+    {rolavel:true,nome:"Sobre o jogo",pin:"loja:"+i.id,acao:()=>{}}):""}
  </div></div>`}
 /* Mao 4 (1.4.6, trailer rapido). Causa do lento: trailer so-HLS da
    Steam (.m3u8) era tentado no <video> do Firefox ESR (sem HLS
@@ -4644,45 +4833,83 @@ async function instalarLoja(i,confirmado=false){
   flatpak_id:i.flatpak_id||i.id,id:i.id,nome:i.nome,capa:i.capa,
   confirmar_nao_oficial:!!confirmado})}
 function desenhaJogosApps(){const gb=v=>v?(v/1073741824).toFixed(0)+" GB":"?";
- const totalBib=D.biblioteca_total??((D.jogos||[]).length+(D.apps_biblioteca||[]).length);
  /* Mao 8 (1.4.8): sem bloco Biblioteca aqui dentro -- os jogos e
     apps instalados (locais/ROMs, Steam, Epic/GOG/Amazon, emuladores
     e apps) sao blocos desta grade, com o mesmo abrir/pin/hub de
     antes. Quem ja aparece como APPS_HOME ou app instalado da Stark
-    Store nao duplica; o resto entra sem excecao. */
- const jaNaGrade=new Set([...APPS_HOME.map(a=>"app:"+a[2]),
-  ...(D.apps||[]).filter(a=>a.instalado&&!a.instalando
-   &&!APPS_HOME.some(h=>h[4]==a.id)).map(a=>"loja:"+a.id)]);
+    Store nao duplica; o resto entra sem excecao.
+    1.5.1 (controle+telas): APPS_HOME so entra com instalacao real
+    provada (Dolphin/PPSSPP fantasmas fora); sistema (Navegador/
+    YouTube/Arquivos) sempre. Tecnico (Proton/runtime/Chrome-motor)
+    nao e bloco. */
+ const appsSistema=new Set(["navegador","youtube","arquivos"]);
+ const instaladoReal=a=>appsSistema.has(a[2])||appInstalado(a[2]);
+ const appsHome=APPS_HOME.filter(instaladoReal);
+ const tecnico=/proton|steam linux runtime|pressure vessel|compatibility tool|org\.freedesktop\.platform|org\.kde\.platform/i;
+ const lojaInstalados=(D.apps||[]).filter(a=>a.instalado&&!a.instalando
+  &&a.id!=="com.google.Chrome"&&!tecnico.test(a.nome||"")
+  &&!APPS_HOME.some(h=>h[4]==a.id&&instaladoReal(h)));
+ const jaNaGrade=new Set([...appsHome.map(a=>"app:"+a[2]),
+  ...lojaInstalados.map(a=>"loja:"+a.id)]);
  const vistosInstalados=new Set();
  const instalados=[...(D.jogos||[]),...(D.apps_biblioteca||[])]
+  .filter(j=>!tecnico.test(j.nome||"")&&j.id!=="com.google.Chrome"
+   &&j.loja_id!=="com.google.Chrome")
   .filter(j=>{const k=j.caminho||j.nome;
-   if(jaNaGrade.has(k)||vistosInstalados.has(k))return false;
+   if(steamTecnico(j)||jaNaGrade.has(k)
+    ||vistosInstalados.has(k))return false;
    vistosInstalados.add(k);return true});
+ const totalBib=instalados.length+appsHome.length
+  +lojaInstalados.length;
  $("view").innerHTML=`<h1>Meus jogos e apps</h1>
- <p class="sub">Espaço livre: ${gb(D.disco?.livre)} de ${gb(D.disco?.total)} · ${plural(totalBib,"jogo ou app instalado","jogos e apps instalados")} · ☰ Menu sobre um bloco: abrir, fechar, fixar, desinstalar · X fixa rápido; 📌 = já fixado</p>
+ <p class="sub">Espaço livre: ${gb(D.disco?.livre)} de ${gb(D.disco?.total)} · ${plural(totalBib,"jogo ou app instalado","jogos e apps instalados")} · só instalados aqui · adquiridos não instalados ficam na aba Biblioteca · Downloads é aba ao lado dela · ☰ Menu: abrir, fechar, fixar, desinstalar</p>
  <div class="grade gradeApps">
  ${instalados.map(j=>reg(tileHtml({nome:j.nome,capa:j.capa,capas_reserva:j.capas_reserva,capa_vertical:j.capa_vertical,hero:j.hero,steam_id:j.appid,icone:!!j.icone,app:j.app,cor:j.cor,arte:true,desc:(j.plataforma&&j.plataforma!="Apps"?j.plataforma:"")+(j.favorito?" · ★":""),
+   estadoDe:{instalado:true,nome:j.nome},
    selo:(D.abertos||[]).some(a=>a.nome==j.nome)?"● Aberto":null,seloClasse:"verde",
    pin:"jogo:"+j.caminho,mostrarPin:true}),
    {acao:()=>abrirJogo(j),pin:"jogo:"+j.caminho,nome:j.nome,hub:j})).join("")}
  ${totalBib?"":reg(tileHtml({nome:"Nenhum jogo ainda",ico:"🎮",cor:"#262626",desc:"Baixe na Stark Store — o jogo aparece aqui sozinho, com capa."}),{acao:()=>abrirLoja()})}
  ${reg(tileHtml({nome:"Galeria",logo:"galeria",cor:"#262626",desc:"Capturas e replays"}),{acao:abrirGaleria})}
- ${APPS_HOME.map(a=>reg(tileHtml({nome:a[1],ico:a[0],cor:a[3],...arteApp(a),
+ ${appsHome.map(a=>reg(tileHtml({nome:a[1],ico:a[0],cor:a[3],...arteApp(a),
+   estadoDe:{instalado:true,nome:a[1]},
    desc:a[1]=="Steam"?"Sua biblioteca Steam":"",
    pin:a[2]?"app:"+(a[1]=="YouTube"?"youtube":a[2]):null,mostrarPin:true}),
    {acao:()=>a[2]?lancar(a[2],a[1]):irTela("ajustes","jogosapps"),pin:a[2]?"app:"+(a[1]=="YouTube"?"youtube":a[2]):null,nome:a[1]})).join("")}
- ${(D.apps||[]).filter(a=>a.instalado&&!a.instalando&&!APPS_HOME.some(h=>h[4]==a.id))
-   .map(a=>reg(tileHtml({nome:a.nome,id:a.id,capa:a.capa,capas_reserva:a.capas_reserva,capa_vertical:a.capa_vertical,hero:a.hero,steam_id:a.steam_id,icone:!!a.icone,arte:true,cor:a.cor,
+ ${lojaInstalados
+   .map(a=>reg(tileHtml({nome:a.nome,id:a.id,capa:a.capa,capas_reserva:a.capas_reserva,capa_vertical:a.capa_vertical,hero:a.hero,steam_id:a.steam_id,icone:!!a.icone,arte:true,cor:a.cor,estadoDe:a,
      desc:"Stark Store",pin:"loja:"+a.id,mostrarPin:true}),
      {acao:()=>abrirAppLoja(a),pin:"loja:"+a.id,nome:a.nome})).join("")}
- ${reg(tileHtml({nome:"Downloads",logo:"downloads",cor:"#262626",
-   desc:(()=>{const at=filaDownloads.filter(d=>DL_ATIVOS.includes(d.estado));
-    const b=at.find(d=>d.estado==="baixando");
-    return b?rotuloDownload(b)+" — "+b.nome
-     :at.length?at.length+" na fila"
-     :(D.downloads||[]).length?(D.downloads.length+" para instalar")
-     :"Nada baixado ainda"})()}),{acao:abrirDownloads})}
  </div>`}
+/* 1.5.1 Plano de fundo da tela inicial: foto/video/GIF da Galeria
+   (baixado no Navegador com Start ou captura). Backend valida o
+   caminho; a home mostra cheio/nitido (object-fit cover). */
+function descPlanoFundo(){const p=papel144();
+ return p?("Atual: "+decodeURIComponent(String(p.url).split("/").pop()||""))
+  :"Foto, vídeo ou GIF da Galeria atrás da tela inicial"}
+async function aplicarPlanoFundo(tipo,caminho){
+ const r=await api("/api/home-config",
+  {papel_parede:{tipo,caminho}},8000);
+ if(!deuCerto(r))return toast("Plano de fundo",
+  r.erro||"Não aplicou agora.","erro");
+ toast("Plano de fundo",tipo==="nenhum"
+  ?"Plano de fundo tirado.":"Plano de fundo aplicado na tela inicial.");
+ await carregarExtras144();fecharOverlay();desenha()}
+async function abrirPlanoFundo(){
+ const r=await api("/api/galeria");
+ const itens=deuCerto(r)?(r.itens||[]):[];
+ const opcoes=itens.slice(0,60).map(f=>({
+  rotulo:(f.tipo==="video"?"🎬 ":"🖼️ ")+f.nome,
+  desc:"Colocar como plano de fundo da tela inicial",
+  acao:()=>aplicarPlanoFundo(f.tipo==="video"?"video":"foto",f.caminho)}));
+ abrirLista("Plano de fundo",
+  itens.length?"Escolha uma foto, vídeo ou GIF da Galeria. No Navegador, aperte Start sobre uma foto/vídeo para baixar para a Galeria."
+   :"A Galeria está vazia. No Navegador, aperte Start sobre uma foto ou vídeo para baixar — ela aparece aqui.",
+  [...opcoes,
+   ...(papel144()?[{rotulo:"Tirar o plano de fundo",
+     desc:"Volta ao fundo normal do StarkOS",
+     acao:()=>aplicarPlanoFundo("nenhum","")}]:[]),
+   {rotulo:"Voltar",glyph:"↩",fechar:true}],true)}
 function desenhaAjustes(){const gb=v=>v?(v/1073741824).toFixed(0)+" GB":"?";
  if(!climaPrefsLidas145)carregarClimaPrefs145()
   .then(()=>{if(tela==="ajustes"&&!overlay)refletirAgora()});
@@ -4697,10 +4924,8 @@ function desenhaAjustes(){const gb=v=>v?(v/1073741824).toFixed(0)+" GB":"?";
    explica:c?("Você está na conta StarkOS @"+c.gamertag+". Nome, foto, jogos jogados, compras registradas e mensagens são dela — separados da Steam. Conta local neste PC por enquanto.")
      :"Sua conta StarkOS guarda nome de jogador, foto, jogos jogados, compras registradas e mensagens neste PC — igual Xbox/PlayStation. Sem conta, dá para usar como convidado.",
    itens:[
-    {nome:c?"Ver meu perfil":"Criar / entrar na conta",ico:"👤",
-     desc:c?(c.nome_exibicao||c.gamertag):"Nome de jogador + foto + PIN",
-     acao:()=>c?irTela("perfil","ajustes"):abrirContas()},
-    {nome:"Trocar foto do perfil",ico:"🖼️",desc:"Personagens, artes e capas",acao:trocarGamerpic},
+    ...(c?[]:[{nome:"Criar / entrar na conta",ico:"👤",
+     desc:"Nome de jogador + foto + PIN",acao:abrirContas}]),
     {nome:"Compras registradas",ico:"🧾",desc:c?plural(c.total_compras,"registro","registros"):"Entre na conta para ver",acao:abrirCompras},
     {nome:"Trocar de conta",ico:"👥",desc:"Outra pessoa neste PC, com o PIN dela",acao:abrirContas},
     ...(c?[{nome:"Sair da conta",ico:"↩",desc:"Volta para quem vai jogar",acao:sairConta}]:[])]},
@@ -4725,24 +4950,25 @@ function desenhaAjustes(){const gb=v=>v?(v/1073741824).toFixed(0)+" GB":"?";
       toast("Steam",deuCerto(r)
        ?(eraVinculada?"Desvinculada da conta StarkOS.":"Conectada à sua conta StarkOS.")
        :(r.erro||"erro"));desenha();carregar()}}]:[]),
-    {nome:"Stark Store",ico:"🛒",desc:"Jogos da Steam + aplicativos",acao:()=>abrirLoja()}]},
+    ]},
   {nome:"Sistema",ico:"🖥️",desc:"StarkOS "+(D.versao||"—"),
-   explica:"Atualização, cor do sistema, internet, Bluetooth, volume e acesso remoto.",
+   explica:"Atualização, cor, plano de fundo, internet, Bluetooth, volume, clima, acesso remoto, descanso e desligar.",
    itens:[
     {nome:"Atualização",ico:"🔄",desc:D.atualizacao?.disponivel?("Nova versão "+D.atualizacao.disponivel+" disponível"):("Versão atual: "+(D.versao||"—")),acao:abrirAtualizacao},
     {nome:"Cor do sistema",ico:"🎨",desc:"Atual: "+(D.cor||"rosa"),acao:trocarCor},
+    {nome:"Plano de fundo",ico:"🖼️",desc:descPlanoFundo(),acao:abrirPlanoFundo},
     {nome:"Internet",ico:"📶",desc:"Wi-Fi e cabo de rede",acao:abrirInternet},
     {nome:"Bluetooth",ico:"🔵",desc:"Controle e fones",acao:abrirBluetooth},
     {nome:"Volume por app",ico:"🔊",desc:"Esquerda/direita ajusta",acao:abrirVolume},
     {nome:"Clima",ico:"🌤️",desc:descClima145(),acao:abrirClima145},
-    {nome:"YouTube",ico:"▶️",desc:descYt145(),acao:abrirYt145},
     {nome:"Acesso remoto",ico:"🔐",desc:"Muse alcança o StarkOS sem Windows",acao:abrirAcessoRemoto},
     {nome:"Descanso automático",ico:"🌙",
      desc:(D.descanso?.auto_min?("Após "+(DESCANSO_AUTO_ROTULOS[D.descanso.auto_min]||D.descanso.auto_min+" minutos")+" sem uso"):"Desligado"),
      acao:abrirDescansoAuto},
     {nome:"Tela de descanso",ico:"🕐",
      desc:D.descanso?.tela_config=="apagada"?"Tela apagada":"Relógio e logo (escura)",
-     acao:abrirDescansoTela}]},
+     acao:abrirDescansoTela},
+    {nome:"Descanso / Desligar",ico:"⏻",desc:"Descansar, reiniciar, desligar",acao:menuEnergia}]},
   {nome:"Armazenamento",ico:"💾",
    desc:(()=>{const a=D.armazenamento||{},c=a.compartilhada||{};
     return "StarkOS "+gb(a.starkos?.livre)+" livres · Compartilhada "
@@ -4772,16 +4998,10 @@ function desenhaAjustes(){const gb=v=>v?(v/1073741824).toFixed(0)+" GB":"?";
      desc:a.destino==="compartilhada"
        ?"Pasta compartilhada (C:\\StarkOS)":"StarkOS (neste sistema)",
      acao:alternarDestinoArmazenamento},
-    {nome:"Tentar abrir de novo",ico:"🔄",
-     desc:"Monta a pasta do Windows de novo",acao:tentarCompartilhada},
     {nome:"Backup de saves",ico:"💾",
      desc:a.destino==="compartilhada"?"Cópia com data, na compartilhada"
        :"Cópia com data",acao:backupSaves}]})()},
-  {nome:"StarkOS",ico:"⚙️",desc:"Backup, instalação, energia",
-   explica:"Backup copia seus saves com data. Quick Resume mantém até 2 jogos vivos. Atualização fica em Sistema > Atualização.",
-   itens:[
-    {nome:"Backup de saves",ico:"💾",desc:"Cópia com data",acao:backupSaves},
-    {nome:"Descanso / Desligar",ico:"⏻",desc:"Descansar, reiniciar, desligar",acao:menuEnergia}]}];
+];
  /* Mao 6: "Instalar StarkOS" saiu dos Ajustes (ja instalado em dual
     boot; oferecer de novo so confunde/arrisca). Backend fica dormente. */
  ajustesCat=Math.max(0,Math.min(ajustesCat,cats.length-1));
@@ -5020,8 +5240,11 @@ function pinNovaConta(gt,foto){abrirTeclado("Crie seu PIN",
    toast("Conta criada","Bem-vindo ao StarkOS, "+gt+"!");irAba(1);carregar()},
   true,()=>desenha())},true,()=>desenha())}
 async function abrirContas(){const r=await api("/api/conta");
- if(deuCerto(r)&&D)D.conta=r;pilhaNav=[];tela="conta";focSel=0;desenha();
- animarView("entraTela",300)}
+ if(deuCerto(r)&&D)D.conta=r;
+ /* 1.5.1: B volta p/ onde estava (Ajustes/Perfil), nao p/ home:
+    antes pilhaNav=[] apagava o caminho e o B caia no Inicio. */
+ if(tela!=="conta")empilharAtual();
+ tela="conta";focSel=0;desenha();animarView("entraTela",300)}
 const abrirPerfis=abrirContas; /* nome antigo, mesmo destino */
 function editarNomeConta(){const c=contaAtual();if(!c)return abrirContas();
  abrirTeclado("Nome que aparece","Nome de exibição da sua conta StarkOS.",
@@ -5159,12 +5382,24 @@ function desenhaPerfil(){const c=contaAtual();
   </div>
   <div class="recenteCol">${reg(`<div class="FOC resumoSemana">${resumoSemanaHtml(c)}</div>`,{acao:abrirGaleria})}
    <div class="rotulo">Jogos recentes · todos os já jogados (${jogados.length})</div>
-   ${jogados.length?jogados.map(j=>reg(
-     tileHtml({nome:j.nome,capa:j.capa,icone:!!j.icone,app:j.app,arte:true,
+   ${jogados.length?jogados.map(j=>{
+     /* 1.5.1: recente sem capa gravada busca a arte real na
+        biblioteca/loja/adquiridos (antes: fundo colorido sem foto) */
+     const bib=[...(D.jogos||[]),...(D.apps_biblioteca||[]),
+       ...(D.destaques||[]),...(D.apps||[]),...(D.adquiridos||[])]
+       .find(x=>x.nome===j.nome
+         ||(j.steam_id&&String(x.steam_id||x.appid||"")===String(j.steam_id))
+         ||(j.chave&&x.caminho===j.chave));
+     return reg(
+     tileHtml({nome:j.nome,capa:j.capa||bib?.capa,
+      capas_reserva:bib?.capas_reserva,capa_vertical:bib?.capa_vertical,
+      hero:bib?.hero,steam_id:j.steam_id||bib?.steam_id||bib?.appid,
+      icone:!!(j.icone||bib?.icone),app:j.app||bib?.app,arte:true,
+      estadoDe:bib||{instalado:!!bib,nome:j.nome},
       desc:(j.plataforma&&j.plataforma!="Apps"&&j.plataforma!="App"?j.plataforma+" · ":"")
        +(j.segundos?tempoJogado(j.segundos)+" jogado":"aberto "+(j.vezes||1)+"x")}),
      {acao:()=>{const bib=(D.jogos||[]).find(x=>x.caminho==j.chave||x.nome==j.nome);
-       if(bib)abrirJogo(bib);else toast(j.nome,"Abra em Meus jogos e apps ou na Stark Store.")}})).join("")
+       if(bib)abrirJogo(bib);else toast(j.nome,"Abra em Meus jogos e apps ou na Stark Store.")}})}).join("")
     :`<div class="conqRecente"><b>Nenhum jogo ainda</b><span>Abra um jogo e ele fica registrado aqui, com o tempo jogado.</span></div>`}
   </div></div>`}
 function desenhaAmigos(){ /* tela antiga reaproveitada: caixa de entrada */
@@ -5446,31 +5681,61 @@ async function escolherSnap(v){const seq=++snapSeq;
    de tocar = manda tocar de novo (ate 3x); erro do player ou 15s sem
    comecar = recarrega o embed 1x; persistindo, avisa p/ escolher
    outro em vez de ficar parado em silencio. */
-let snapPlayer={tocou:false,retomadas:0,recarregou:false,timer:null,embed:""};
+let snapPlayer={tocou:false,retomadas:0,recarregou:false,timer:null,embed:"",tempo:0,estado:-1,videoId:"",tentados:new Set()};
 function snapComando(func,args=[]){try{$("snapFrame")?.contentWindow?.postMessage(
  JSON.stringify({event:"command",func,args}),
  "https://www.youtube-nocookie.com")}catch(e){}}
+function snapEmbedComInicio(embed,seg){try{const u=new URL(embed);
+  if(seg>3)u.searchParams.set("start",String(Math.floor(seg)));
+  return u.toString()}catch(e){return embed}}
+function snapProximoIndisponivel(){
+ /* video indisponivel p/ embed (100/101/150): tenta o proximo da
+    lista que ele ja viu, sem deixar a tela de erro do YouTube */
+ const prox=(snapVideos||[]).find(v=>v.video_id!==snapPlayer.videoId
+   &&!snapPlayer.tentados.has(v.video_id)&&snapEmbedConfirmado(v));
+ if(prox){snapPlayer.tentados.add(snapPlayer.videoId);
+  toast("Encaixar","Esse vídeo não pode ser encaixado. Tocando o próximo da lista.");
+  mostrarSnapVideo({...prox,embed:snapEmbedConfirmado(prox)},
+   snapPlayer.tentados);return true}
+ toast("Encaixar","Esse vídeo não está disponível para encaixar. Escolha outro no Snap.","erro");
+ return false}
 function snapVigia(){clearTimeout(snapPlayer.timer);
  snapPlayer.timer=setTimeout(()=>{if(!$("snap").classList.contains("aberto"))return;
+  if(snapPlayer.estado===3){snapVigia();return} /* carregando: espera */
   if(!snapPlayer.tocou&&!snapPlayer.recarregou&&snapPlayer.embed){
    snapPlayer.recarregou=true;
-   const f=$("snapFrame");if(f)f.src=snapPlayer.embed;snapVigia()}
+   const f=$("snapFrame");
+   if(f)f.src=snapEmbedComInicio(snapPlayer.embed,snapPlayer.tempo);
+   snapVigia()}
   else if(!snapPlayer.tocou)
-   toast("Encaixar","O vídeo não começou. Escolha outro no Snap.")},15000)}
+   toast("Encaixar","O vídeo não começou. Escolha outro no Snap.")},25000)}
 addEventListener("message",e=>{if(e.origin!=="https://www.youtube-nocookie.com"
   &&e.origin!=="https://www.youtube.com")return;
  let d=e.data;try{if(typeof d=="string")d=JSON.parse(d)}catch(err){return}
  if(!$("snap").classList.contains("aberto"))return;
+ if(d.event=="infoDelivery"&&d.info
+   &&typeof d.info.currentTime==="number")
+  snapPlayer.tempo=d.info.currentTime;
  if(d.event=="onStateChange"){const estado=d.info;
+  snapPlayer.estado=estado;
   if(estado==1){snapPlayer.tocou=true;clearTimeout(snapPlayer.timer)}
   else if(estado==2&&snapPlayer.tocou&&!snapPlayer.pausadoManual
    &&snapPlayer.retomadas<3){
    snapPlayer.retomadas++;setTimeout(()=>snapComando("playVideo"),600)}}
- if(d.event=="onError"&&!snapPlayer.recarregou&&snapPlayer.embed){
-  snapPlayer.recarregou=true;snapPlayer.tocou=false;
-  const f=$("snapFrame");if(f)f.src=snapPlayer.embed;snapVigia()}});
+ if(d.event=="onError"){
+  const cod=Number(d.info);
+  if([100,101,150].includes(cod)){snapProximoIndisponivel();return}
+  if(snapPlayer.tocou){ /* ja tocava: retoma do ponto, sem piscar
+     preto nem voltar ao comeco (reload era a causa) */
+   snapComando("seekTo",[Math.max(0,snapPlayer.tempo-1),true]);
+   setTimeout(()=>snapComando("playVideo"),400);return}
+  if(!snapPlayer.recarregou&&snapPlayer.embed){
+   snapPlayer.recarregou=true;
+   const f=$("snapFrame");
+   if(f)f.src=snapEmbedComInicio(snapPlayer.embed,snapPlayer.tempo);
+   snapVigia()}}});
 let snapSaidaTimer=null;
-async function mostrarSnapVideo(v){limparOverlay();
+async function mostrarSnapVideo(v,tentados){limparOverlay();
  snapExpandido=snapPrefs.modo==="dividida";
  pipFonte=v.fonte||"youtube";pipTitulo=v.titulo||"Fixar Lateral";
  await carregarSnapPrefs();aplicarSnapPrefs();
@@ -5484,8 +5749,11 @@ async function mostrarSnapVideo(v){limparOverlay();
   requestAnimationFrame(()=>requestAnimationFrame(()=>
    $("snap").classList.remove("entrando")))}
  $("snapTitulo").textContent=v.titulo||"Encaixar vídeo";
+ const info=$("snapInfo");if(info)info.innerHTML=
+  `<b>${esc(v.titulo||"Vídeo encaixado")}</b><span>${esc([v.canal,v.duracao].filter(Boolean).join(" · "))}</span><span>Duplo toque no botão do meio: foco no vídeo · L3: flutuante/dividida · LB+RB fecha</span>`;
  snapPlayer={tocou:false,retomadas:0,recarregou:false,timer:null,
-  embed:v.embed||"",pausadoManual:false};
+  embed:v.embed||"",pausadoManual:false,tempo:0,estado:-1,
+  videoId:v.video_id||"",tentados:tentados||new Set()};
  /* cartao = so titulo + video + dica de botoes (snapTopo/snapDica) */
  $("snapCorpo").innerHTML=`<iframe id="snapFrame" title="${esc(v.titulo||"Vídeo encaixado")}" src="${esc(v.embed)}" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
  const f=$("snapFrame");
@@ -5503,7 +5771,8 @@ function fecharSnap(){const el=$("snap");
  snapExpandido=false;pipFoco=false;iso(false);
  aplicarSnapPrefs();snapSeq++;clearTimeout(snapPlayer.timer);
  snapPlayer={tocou:false,retomadas:0,recarregou:false,timer:null,
-  embed:"",pausadoManual:false};
+  embed:"",pausadoManual:false,tempo:0,estado:-1,videoId:"",
+  tentados:new Set()};
  pipFonte="";pipTitulo="";
  el.classList.add("saindo"); /* sai deslizando p/ o canto (01:08) */
  const reduz=matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -5749,7 +6018,7 @@ function apertarStart(fonte,botao="menu"){if(guideFechando)return;if(inputTravad
    acao:()=>{const it=itemPorPin(hubPin);it?.acao?.()}});
  if(overlay)return;
  if(focNick)return abrirMenuNick();
- if(tela==="arquivos"&&acoes[focSel]?.menu)return acoes[focSel].menu();
+ if((tela==="arquivos"||tela==="galeria")&&acoes[focSel]?.menu)return acoes[focSel].menu();
  abrirMenuContexto()}
 
 /* overlays genericos */
@@ -6099,8 +6368,9 @@ function guideBadge(id){
   const b=filaDownloads.find(d=>d.estado==="baixando");
   const at=filaDownloads.filter(d=>DL_ATIVOS.includes(d.estado)).length;
   return b?Math.round(b.percento||0)+"%":at?String(at):""}
- if(id==="cursor")return cursorLigado?"ligado"
-  :cursorSuspenso?"auto":""; /* estado visivel sem focar */
+ if(id==="cursor")return cursorLigado
+  ?(cursorOrigem==="manual"?"ligado":"auto")
+  :cursorSuspenso?"pausado":""; /* auto so com dispositivo vivo */
  if(id==="amigos")return""; /* sem nuvem: nenhum numero fingido */
  return""}
 function guideFecharParaAcao(acao){
@@ -6328,14 +6598,14 @@ function itensGuidePopoverItens(id){
     desc:"Analógico move, A clica · também no ícone Cursor da dock",
     fica:true,acao:alternarCursor}]}}
  if(id==="cursor"){
-  const noNavegador=cursorSuspenso&&!cursorLigado;
+  const noNavegador=cursorSuspenso&&!cursorLigado&&cursorSuspensoDono==="navegador";
   return{titulo:"Cursor",
    sub:cursorLigado
     ?(cursorOrigem==="navegador"
       ?"Ligado no Navegador agora"
       :"Ligado agora — analógico esquerdo move, A clica")
     :noNavegador
-     ?"Cursor do Navegador pausado na Guide — volta ao fechar"
+     ?"Cursor pausado na Guide — volta ao fechar"
      :"Desligado — liga na mão, em qualquer jogo/app",
    itens:[
     ...(noNavegador?[
@@ -6744,7 +7014,7 @@ function menuGuide(){somGuide("guideAbrir");
  api("/api/menu-estado").then(e=>{
   if(deuCerto(e)){estadoMenu=e;cursorLigado=!!e.cursor?.ativo;
    cursorOrigem=e.cursor?.origem||null;
-   cursorSuspenso=!!e.cursor?.suspenso;
+   cursorSuspenso=!!e.cursor?.suspenso;cursorSuspensoDono=e.cursor?.suspenso_dono||null;
    document.body.classList.toggle("semcursor",!cursorLigado)}
   if(overlay==="menu"&&seqMenu==menuSeq)atualizarGuide()});
  if(!sobreApp||D)carregar().then(()=>{
@@ -6768,7 +7038,7 @@ async function alternarCursor(){
      inverte o pedido (ligar virando desligar) */
   const seqMenu=menuSeq;
   const r=await api("/api/cursor",
-   {acao:cursorLigado?"desligar":"ligar"});
+   {acao:cursorLigado?"desligar":"ligar",manual:true});
   if(!r.ok){/* erro nunca volta pra home: fica no menu, onde estava */
    toast("Cursor",r.erro||"indisponível");
    if(overlay=="menu"&&menuTipo=="guide")atualizarGuide();return}
@@ -6839,7 +7109,7 @@ let ultimoGuia=0;
    evdev e Gamepad API que dizia "desligado" com a seta na tela. */
 async function sincronizarCursor(){const r=await api("/api/cursor");
  if(r&&typeof r.ativo==="boolean"){cursorLigado=r.ativo;
-  cursorOrigem=r.origem||null;cursorSuspenso=!!r.suspenso;
+  cursorOrigem=r.origem||null;cursorSuspenso=!!r.suspenso;cursorSuspensoDono=r.suspenso_dono||null;
   document.body.classList.toggle("semcursor",!cursorLigado)}
  return cursorLigado}
 /* Mao 14: gesto do botao do meio na shell (Gamepad API/tecla),
@@ -6884,11 +7154,11 @@ function apertarGuia(){if(guideFechando)return;if(inputTravado146())return;/* Gu
  if(janelaTecladoWeb&&overlay==="teclado"){tecCancelar();return}
  if(overlay==="teclado"&&sobreApp&&janelaMenu){
   tecSemVoltarGuide=true;tecCancelar();fecharJanelaMenu();return}
- if(cursorLigado){/* backend desliga/suspende e avisa; reserva
-    atrasada so se o backend nao responder (monitor morto) */
-  setTimeout(async()=>{if(await sincronizarCursor()&&cursorLigado){
-   await api("/api/cursor",{acao:"desligar"});sincronizarCursor()}},900);
-  return}
+ if(cursorLigado&&sobreApp&&!janelaMenu)return;
+ /* Mao guide 1.5.1: sem reserva de 900ms (matava o auto recem-
+    religado ao abrir/fechar a Guide rapido) e sem engolir a 1a
+    apertada: backend desliga/suspende E abre a Guide; aqui na
+    home a Guide abre ja. */
  if(overlay=="atualizando"){
   /* meio nao interrompe update em andamento; preso >90s/falho/
      concluido libera e sai p/ a home (mao 1, 1.4.5) */
@@ -7092,7 +7362,7 @@ function desenhaGaleria(){const fs=galeriaDados;
  const quando=f=>f.quando?new Date(f.quando*1000).toLocaleString("pt-BR",
   {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
  $("view").innerHTML=`<h1>Galeria</h1>
- <p class="sub">${galeriaErro?"Não consegui ler suas capturas agora.":fs.length?fs.length+" captura(s) e replay(s) · A abre em tela cheia · B volta"
+ <p class="sub">${galeriaErro?"Não consegui ler suas capturas agora.":fs.length?fs.length+" item(ns) · A abre · ☰ Menu coloca como plano de fundo · B volta"
    :"Nenhuma captura ainda. Botão do meio → Capturar tela, e ela aparece aqui na hora."}</p>
  <div class="galeriaGrade">${galeriaErro?reg(
   `<div class="FOC galeriaItem"><div class="semThumb">⚠️</div><b>Tentar de novo</b><small>${esc(galeriaErro)}</small></div>`,
@@ -7102,7 +7372,16 @@ function desenhaGaleria(){const fs=galeriaDados;
     :`<div class="semThumb">🎬</div>`}
    <b>${esc(f.nome)}</b><small>${f.tipo=="video"?"Replay":"Captura"} · ${quando(f)}</small></div>`,
   {acao:()=>abrirMidia(f.tipo=="video"?"video":"imagem",urlMidia(f.caminho),f.nome,
-   ()=>toast("Não abriu",f.nome+" não carregou. O arquivo pode estar incompleto.","erro","galeria"))})).join("")}
+   ()=>toast("Não abriu",f.nome+" não carregou. O arquivo pode estar incompleto.","erro","galeria")),
+   nome:f.nome,menu:()=>abrirMenu([
+    {rotulo:"Colocar como plano de fundo",
+     desc:"Foto, vídeo ou GIF atrás da tela inicial, cheio e nítido",
+     acao:()=>aplicarPlanoFundo(f.tipo=="video"?"video":"foto",f.caminho)},
+    {rotulo:"Abrir em tela cheia",desc:f.nome,
+     acao:()=>abrirMidia(f.tipo=="video"?"video":"imagem",
+      urlMidia(f.caminho),f.nome)},
+    {rotulo:"Voltar",acao:()=>{}}],
+    "☰ Menu · B volta",f.nome)})).join("")}
  ${reg(`<div class="FOC galeriaItem"><div class="semThumb">↩</div><b>Voltar</b><small>B também volta</small></div>`,
    {acao:voltarTela})}
  </div>`}
@@ -7140,6 +7419,13 @@ function arqVoltar(){const pai=arqDados&&arqDados.pai;
   return abrirArquivos(pai||"");
  return voltarTela()}
 async function arqAbrirItem(it){
+ /* Item 27: Compartilhada sem montar nao entra em pasta local
+    vazia fingindo ser o C:\\StarkOS -- diz onde resolver. */
+ if(it.estado==="nao-montada")return toast("Compartilhada",
+  "Não abriu agora. Ajustes > Armazenamento > Tentar abrir de novo.",
+  "aviso","arquivos");
+ if(it.existe===false)return toast(it.nome,
+  "Essa pasta ainda não existe neste PC.","aviso","arquivos");
  if(it.tipo==="pasta")return abrirArquivos(it.caminho);
  const r=await api("/api/arquivos",{acao:"abrir",caminho:it.caminho},
   1800000);
@@ -7152,9 +7438,13 @@ async function arqAbrirItem(it){
   toast("Pronto",r.nome+" organizado. Aperte Abrir jogo em Meus jogos e apps.");
  carregar()}
 function arqOpcoesItem(it){
+ /* Raiz da tela e Compartilhada sem montar nao vao p/ lixeira
+    (backend tambem barra); save de emulador idem (pasta oculta). */
+ const protegida=it.estado==="nao-montada"||it.existe===false
+  ||!arqDados?.caminho;
  abrirMenu([
-  {rotulo:"Abrir",desc:ARQ_TIPOS[it.tipo]||"",acao:()=>arqAbrirItem(it)},
-  {rotulo:"Mover para a lixeira",perigo:true,
+  {rotulo:"Abrir",desc:arqDetalhe(it),acao:()=>arqAbrirItem(it)},
+  ...(protegida?[]:[{rotulo:"Mover para a lixeira",perigo:true,
    desc:"Não apaga de vez; dá para recuperar da lixeira",
    acao:()=>abrirMenu([
     {rotulo:"Não, voltar",desc:"Nada é apagado.",acao:()=>{}},
@@ -7165,26 +7455,40 @@ function arqOpcoesItem(it){
        r.erro||"Tente de novo.","erro");
       toast("Lixeira",it.nome+" foi para a lixeira.");
       abrirArquivos(arqDados&&arqDados.caminho||"")}}],
-    "Mover "+it.nome+" para a lixeira?","Arquivos")},
+    "Mover "+it.nome+" para a lixeira?","Arquivos")}]),
   {rotulo:"Voltar",acao:()=>{}}],
   it.nome+(it.tamanho!=null?" · "+arqTamanho(it.tamanho):""),
   "Arquivos")}
+function arqDetalhe(it){
+ /* Item 27: cada pasta diz o que guarda e quantos itens reais
+    tem ANTES de entrar (0 = vazia de verdade, sem surpresa). */
+ const partes=[];
+ if(it.descricao)partes.push(it.descricao);
+ else if(ARQ_TIPOS[it.tipo])partes.push(ARQ_TIPOS[it.tipo]);
+ if(it.tipo==="pasta"&&it.contagem!=null)
+  partes.push(it.contagem===0?"vazia"
+   :plural(it.contagem,"item","itens"));
+ if(it.tamanho!=null)partes.push(arqTamanho(it.tamanho));
+ if(it.estado==="nao-montada")partes.push("não abriu agora");
+ else if(it.existe===false)partes.push("ainda não existe");
+ return partes.join(" · ")}
 function desenhaArquivos(){const d=arqDados;
  if(d===null){$("view").innerHTML=`<h1>Arquivos</h1><p class="sub">Carregando suas pastas…</p>`;return}
  const itens=d.itens||[];
  $("view").innerHTML=`<h1>Arquivos${d.nome&&d.nome!=="Arquivos"?" · "+esc(d.nome):""}</h1>
  <p class="sub">${arqErro?esc(arqErro)
-  :"Cruzinha ▲▼ anda · A entra/abre · B volta · ☰ Menu tem opções (lixeira)"}${d.cortado?" · mostrando os primeiros 500":""}</p>
+  :esc(d.descricao?d.descricao+" · ":"")
+   +"Cruzinha ▲▼ anda · A entra/abre · B volta · ☰ Menu tem opções (lixeira)"}${d.cortado?" · mostrando os primeiros 500 de "+(d.total||500):""}</p>
  <div class="arqLista">${arqErro?reg(
   `<div class="FOC arqItem"><div class="arqIco">⚠️</div><div class="arqInfo"><b>Tentar de novo</b><small>${esc(arqErro)}</small></div></div>`,
   {acao:()=>abrirArquivos(d.caminho||"")}):""}${itens.map(it=>reg(
   `<div class="FOC arqItem"><div class="arqIco">${ARQ_ICONES[it.tipo]||"📄"}</div>
    <div class="arqInfo"><b>${esc(it.nome)}</b>
-   <small>${esc(ARQ_TIPOS[it.tipo]||"Arquivo")}${it.tamanho!=null?" · "+arqTamanho(it.tamanho):""}${it.existe===false?" · ainda não existe":""}</small></div></div>`,
+   <small>${esc(arqDetalhe(it))}</small></div></div>`,
   {acao:()=>arqAbrirItem(it),nome:it.nome,
    menu:()=>arqOpcoesItem(it)})).join("")}
  ${itens.length?"":reg(
-  `<div class="FOC arqItem"><div class="arqIco">📂</div><div class="arqInfo"><b>Pasta vazia</b><small>B volta</small></div></div>`,
+  `<div class="FOC arqItem"><div class="arqIco">📂</div><div class="arqInfo"><b>Pasta vazia</b><small>${esc(d.descricao_vazia||"Nada aqui ainda.")} B volta.</small></div></div>`,
   {acao:arqVoltar})}
  ${reg(`<div class="FOC arqItem"><div class="arqIco">↩</div><div class="arqInfo"><b>Voltar</b><small>B também volta</small></div></div>`,
    {acao:arqVoltar})}
@@ -8694,14 +8998,14 @@ setTimeout(fechaAbertura,9000);
    360ms + 132->60ms parecia delay). */
 function criarRepetidor(){let timer=null,dir=null,conta=0;
  const agendar=()=>{const espera=overlay=="teclado"
-   ?(conta==0?350:80) /* mao 10: segurar direcao no teclado */
+   ?(conta==0?240:Math.max(45,90-conta*10)) /* 1.5.1 item 20: era 350+80 fixo (delay); agora acelera igual a home */
    :(conta==0?260:Math.max(45,105-conta*15));
   timer=setTimeout(()=>{if(!dir)return;conta++;mover(dir[0],dir[1]);agendar()},espera)};
  return{segurar(dx,dy){if(dir&&dir[0]==dx&&dir[1]==dy)return;
    this.soltar();dir=[dx,dy];conta=0;mover(dx,dy);agendar()},
   soltar(dx,dy){if(dx!==undefined&&dir&&(dir[0]!=dx||dir[1]!=dy))return;
    dir=null;conta=0;clearTimeout(timer)}}}
-const repPad=criarRepetidor(),repTecla=criarRepetidor(),repEv=criarRepetidor();
+const repPad=criarRepetidor(),repTecla=criarRepetidor(),repEv=criarRepetidor(),repEvAnalogico=criarRepetidor();
 addEventListener("keydown",e=>{
  if(protetorAtivo144){e.preventDefault();sairProtetor144();return}
  if(Date.now()<protetorEngolirAte144&&e.repeat){
@@ -8742,7 +9046,7 @@ addEventListener("keydown",e=>{
  else if(e.key=="Tab"){e.preventDefault();
   if(overlay=="menu"&&menuTipo=="guide"){somGuide("guideMover");trocarSecaoGuide(1)}
   else if(!overlay&&tela=="loja")trocarSecaoLoja(1);
-  else if(!overlay){somNav("aba");irAba((aba+1)%2,1)}}
+  else if(!overlay){somNav("aba");irAba((aba+1)%ABAS.length,1)}}
  else if(e.key=="ContextMenu"){e.preventDefault();apertarStart("tecla")}
  else if(e.key.toLowerCase()=="x")apertarX("tecla");
  else if(e.key.toLowerCase()=="y")apertarY("tecla");
@@ -8752,7 +9056,7 @@ addEventListener("keyup",e=>{const d={ArrowRight:[1,0],ArrowLeft:[-1,0],
  ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];if(d)repTecla.soltar(d[0],d[1]);
  if(e.key=="Home"||e.key=="Meta")guide14BotaoSubiu("tecla");
  if(e.key.toLowerCase()=="x")tecSoltarBotao("X","tecla")});
-addEventListener("blur",()=>{repTecla.soltar();repPad.soltar();repEv.soltar();
+addEventListener("blur",()=>{repTecla.soltar();repPad.soltar();repEv.soltar();repEvAnalogico.soltar();
  if(typeof tecPararSegurar=="function")tecPararSegurar()});
 let padPrev=null,ignorarGuideAte=0,padPrevRT=false,padPrevLT=false,padComboSnap=false,padComboTec=false;
 const evComboSnap=new Set();
@@ -8820,11 +9124,11 @@ setInterval(()=>{const g=[...(navigator.getGamepads?.()||[])].find(Boolean);
  if(!comboSnap&&press(5)){if(overlay=="teclado")apertarRB("pad");
   else if(overlay=="menu"&&menuTipo=="guide"){somGuide("guideMover");trocarSecaoGuide(1)}
   else if(!overlay&&tela=="loja")trocarSecaoLoja(1);
-  else if(!overlay){somNav("aba");irAba((aba+1)%2,1)}}
+  else if(!overlay){somNav("aba");irAba((aba+1)%ABAS.length,1)}}
  if(!comboSnap&&press(4)){if(overlay=="teclado")apertarLB("pad");
   else if(overlay=="menu"&&menuTipo=="guide"){somGuide("guideMover");trocarSecaoGuide(-1)}
   else if(!overlay&&tela=="loja")trocarSecaoLoja(-1);
-  else if(!overlay){somNav("aba");irAba((aba+1)%2,-1)}}
+  else if(!overlay){somNav("aba");irAba((aba+ABAS.length-1)%ABAS.length,-1)}}
  if(press(0))apertarA("pad");if(press(1))apertarB("pad");if(press(2))apertarX("pad");if(press(3))apertarY("pad");
  if(press(9))apertarStart("pad","menu");
  if(press(8))apertarStart("pad","view");
@@ -8876,8 +9180,10 @@ async function pollEvdev(){if(abertura||janelaObsoleta||evPollEmVoo)return;
     const era=cursorLigado;
     cursorLigado=e.tipo=="cursor"?!!e.ativo:false;
     if(e.tipo==="cursor"){cursorOrigem=e.origem||null;
-     cursorSuspenso=!!e.suspenso}
-    else{cursorOrigem=null}
+     cursorSuspenso=!!e.suspenso;
+     cursorSuspensoDono=e.suspenso_dono||null}
+    else{cursorOrigem=null;cursorSuspenso=false;
+     cursorSuspensoDono=null}
     document.body.classList.toggle("semcursor",!cursorLigado);
     if(era&&!cursorLigado&&!janelaMenu)toast("Cursor","Desligado.");
     if(overlay=="menu"&&menuTipo=="guide")atualizarGuide();
@@ -8954,10 +9260,16 @@ async function pollEvdev(){if(abertura||janelaObsoleta||evPollEmVoo)return;
    else if(passosEv<6){passosEv++;
     if(e.codigo==16)repEv.segurar(e.valor>0?1:-1,0);
     else repEv.segurar(0,e.valor>0?1:-1)}}
-  if(e.ev_tipo==3&&!eixoUsado&&(e.codigo==0||e.codigo==1)
-   &&Math.abs(e.valor)>tecLimiarEixoEvdev()){
-   eixoUsado=true;
-   if(e.codigo==0)mover(e.valor>0?1:-1,0);else mover(0,e.valor>0?1:-1)}}
+  if(e.ev_tipo==3&&(e.codigo==0||e.codigo==1)){
+   /* 1.5.1 item 20: analogico evdev era UM mover por evento; com o
+      grab do teclado o Gamepad API morre e segurar o analogico
+      parado nao gera evento novo = selecao andava 1 passo e parava
+      (delay/lentidao). Agora repete pelo repetidor e solta no centro. */
+   if(Math.abs(e.valor)>tecLimiarEixoEvdev()){
+    if(!eixoUsado){eixoUsado=true;
+     if(e.codigo==0)repEvAnalogico.segurar(e.valor>0?1:-1,0);
+     else repEvAnalogico.segurar(0,e.valor>0?1:-1)}}
+   else repEvAnalogico.soltar()}}
  }finally{evPollEmVoo=false}}
 /* Mao 4 (1.4.9): polling leve atras do app/jogo. A janela principal
    atras fazia fetch a cada 33 ms (30/s) + gamepad 16 ms competindo com
@@ -8970,7 +9282,7 @@ setInterval(()=>{if(shellAtras146()){
   const agora=Date.now();
   if(agora-pollAtrasUltimo149<500)return;
   pollAtrasUltimo149=agora}
- pollEvdev()},33);
+ pollEvdev()},16);
 /* polling evdev 33ms (era 100ms): com overlay aberto o grab tira o
    Gamepad API e este era o unico caminho -- ate 100ms de delay em
    cada passo da selecao do teclado/lista (Joao 2026-12-19). */
@@ -9025,7 +9337,7 @@ if(janelaTecladoWeb){(async()=>{
     setTimeout(()=>window.close(),60)};
   abrirTeclado(e.rotulo||"Digite",
    e.sem_envio
-    ?"Menu coloca o texto no comentário · NÃO envia sozinho · depois aperte Comentar · B volta"
+    ?"Menu coloca o texto no campo · NÃO envia sozinho · B volta sem digitar"
     :e.destino=="app"
     ?"Menu digita e envia no "+(e.frente||"app")+" atrás · B volta sem digitar"
     :"Menu confirma e envia · B volta sem digitar",

@@ -1,107 +1,207 @@
-# Integração base StarkOS 1.4.9 — relatório
+# StarkOS Sistema 1.5.1 — integração (preparo, NÃO publicada)
 
-Não publicado (sem versão/manifest/release), PC não tocado.
-Produção 1.4.8 (`~/workspace/projects/starkos-os`) não editada:
-md5 de backend/shell conferidos iguais antes e depois.
+Publicar só com o "Pode lançar a 1.5.1" do João (não dado). PC dele
+não tocado, nada reiniciado. Base integrada em `integrada/` (cópia da
+fonte 1.5.0 + 4 mãos reconciliadas, versão 1.5.1 em
+`imagem/scripts/versao`). Prévias finais em `previa/` (shell real
+headless 1920×1080, dados simulados declarados). Guide maior com
+destaque e página do jogo nova precisam do ok dele nas prévias
+`09-guide-comparacao.png` e `04-pagina-do-jogo.png`.
 
-## O que foi feito
+## O que entrou, por item da lista do João (35 itens)
 
-Cópia de produção 1.4.8 (`imagem/` + `atualizacao/`) em
-`integrada/`, patches aplicados na ordem 1..8:
+1. Notícias pt-BR: RSS oficial localizado (cc=BR&l=brazilian) +
+   fallback só anúncios oficiais; cache com idioma na chave. Loja
+   também corrigida de `l=portuguese` (pt-PT) para `l=brazilian`.
+   Limite honesto: jogo sem anúncio em pt-BR continua em inglês.
+2/3. Guide +14% com pílula de vidro/véu de destaque, sem faixa
+   preta. **Prévia para aprovar.**
+4. Sober pré-configurado (config mesclada + override exato) ao
+   instalar e antes de abrir; sem telas de configuração/permissão.
+5. Cursor do Sober fica no login; clique no campo abre teclado
+   StarkOS modo e-mail, sem Enter automático.
+6. Carência de nascimento da Guide (aperto <1,2 s não fecha),
+   estado morto reabre no mesmo aperto, fila de eventos velhos
+   limpa, 1ª apertada com Cursor manual abre a Guide. Pisca preto
+   pode diminuir, não some sem trocar o nascimento da janela.
+7. Cursor: um evento só com dono, estaciona a seta no canto ao
+   desligar, suspenso com dono morre com o dono, motion inicial.
+8. Cursor esquecido não segura mais o grab do jogo (jogo na frente
+   desliga, log CURSOR-JOGO) + log do tempo de confirmação.
+   **Não provado:** segunda camada (Steam Input/hidraw/XWayland)
+   pode ainda deixar o Stumble sem controle — diagnóstico no
+   relatório da mão controle, a conferir no PC pelo log.
+9. Parcial honesto: home não pausa mais o jogo principal (só o 2º
+   do Quick Resume), foto/quadro em 1080p, selo honesto
+   (PAUSADO/AO VIVO/RODANDO ATRÁS). **Ao vivo 1080p atrás da
+   Guide/home não é possível** com cage + janela separada +
+   captura da saída; opções reais (gamescope+PipeWire piloto ou
+   compositor com camadas) são decisão do João com prévia.
+   Confirmar com ele: jogo segue rodando atrás da home (som/
+   partida online).
+10/25/34/35 (Steam revelada). Janela-home por cima ao fechar com
+    outro app vivo atrás (HOME-SOBRE-RESTANTE); espera de app da
+    loja 1,5→4,0 s.
+11. Graça anti-vazamento TRAVA-APP-04: launch da janela-home nos
+    400 ms após fechar é recusado; fechar limpa fila de apertos.
+12. Página do jogo refeita + **correção do João 17:10** (ele não
+    aprovou a primeira prévia): sem espaço vazio enorme — botões
+    logo embaixo do preço/aviso, fotos do jogo retangulares
+    16/9 preenchendo (cover, sem faixa preta) logo abaixo dos
+    botões; removidos "Já comprei: baixar" e "Abrir a Steam"
+    (também na variante Steam). Quem já comprou (prova local:
+    compras/adquiridos) vê "Baixar jogo" direto; sem prova, vê
+    "Comprar na Steam". Limite: jogo só da conta Steam sem
+    registro local aparece como comprar — a testar.
+13/14/15. Raiz do backend travando: flatpak list com cache
+    stale+refresh (timeout 3 s, vazio nunca serve stale),
+    conta/dashboard fora dos locks, Reiniciar interface grava a
+    flag primeiro (fechamento com teto de 6 s), fechar jogo
+    pausado acorda (SIGCONT) antes do +app_stop e finalizar fora
+    do pedido, instalação Flatpak com heartbeat e teto de
+    inatividade (INST-TRAVADO, fim do wait de 1 h), fila órfã
+    reconcilia, sem processos zumbi.
+16. Selo único estadoItem(): Instalado ✓ / Adquirido / Baixando %
+    em Destaques, loja, Fixados, Biblioteca, Meus jogos.
+17/32. Sala com 4 painéis deslizando: Fixados · Início ·
+    Biblioteca (adquiridos não instalados) · Downloads.
+18. Snap: filtra estreia/somente-membros, erro tenta o próximo
+    vídeo, vigia não recarrega do zero (seek+play, recarga com
+    start=), dividida 75/25 de verdade com coluna preenchida.
+19. Assinatura da home sem relógios/quando; capa conhecida nasce
+    sem fade. Raiz: polling de 30 s redesenhava tudo.
+20. Teclado: repetidor 240 ms+90→45 ms, analógico com repetidor,
+    poll 16 ms na frente, blur/animações menores, digitar mais
+    rápido.
+21. **Não entrou:** adaptar tudo às peças de qualquer PC. Nenhuma
+    mão atacou; é projeto próprio (perfil de hardware), decisão
+    do João — não fingir que entrou.
+22. Perfil: recentes resolvem capa por nome/Steam ID; foto de
+    perfil inteira (contain + fundo desfocado), sem corte.
+23. Tema YouTube: diagnóstico sem preflight CORS, observador com
+    subtree + reaplicação 1 s, marca "STARKOS" discreta como
+    prova visual. Se a marca aparecer e o resto não mudar, é
+    seletor do Leanback — próximo passo capturar o DOM real.
+24/28. Ajustes enxutos conforme o áudio dele (fora ver perfil/
+    trocar foto/Stark Store na Conta Steam/item YouTube; painel
+    rola, aba de baixo alcançável; Elden Ring fantasma fora das
+    compras; B em Trocar de conta volta aos Ajustes; Plano de
+    fundo novo em Sistema).
+26/33. Meus jogos só instalados de verdade (Dolphin/PPSSPP
+    fantasmas fora, pin/recente não ressuscitam); Proton/Runtime
+    escondidos no backend e na shell.
+27. Arquivos com estrutura garantida, raiz com contagens reais,
+    vazios honestos, Compartilhada honesta montada ou não.
+29. Navegador: barra reserva espaço (não cobre a pesquisa),
+    Start sobre foto/vídeo baixa para a Galeria, Galeria/Ajustes
+    colocam plano de fundo foto/vídeo/GIF nítido.
+30. Parcial: Navegador ganhou baixar mídia/plano de fundo, mas
+    "navegador próprio de verdade" completo não entrou.
+31. Chrome fora da grade de Meus jogos; aviso na página dele
+    (motor do YouTube).
+34/35. Discord com Cursor auto origem própria + teclado no
+    e-mail; Lutris e demais loja sem/parcial com Cursor auto
+    (origem auto + dono), Guide suspende, voltar religa, fechar
+    mata.
 
-1. mao1-steam-timeout — limpo.
-2. mao2-capas — limpo.
-3. mao3-launch — limpo.
-4. mao4-jogo — limpo.
-5. mao5-guide — 1 hunk rejeitado (conflito com mão 4 no mesmo
-   trecho): resolvido mantendo os dois — Guide não fecha sozinha
-   (mão 5) + polling leve atrás do jogo (mão 4).
-6. mao6-busca — limpo.
-7. mao7-roblox — 1 hunk rejeitado em `_capturar_fundo_guide`
-   (mão 4 cache 15 s × mão 7 foto segura): resolvido — cache de
-   15 s e foto recente só valem se `segura=True`; sem dono limpa
-   `segura/bloco`; shell na frente recusa grim (TRAVA-FOTO-01);
-   quadro ao vivo grava `segura/bloco=True`.
-8. mao8-guide-cursor — 4 hunks rejeitados, resolvidos:
-   shell fundo por `gf` da abertura + remove `gfInline` ao sair;
-   backend `_quadro_suspeito` + recaptura 1× + endpoint
-   `/api/guide-fundo.png` exige `gf` igual ao `quando` (somado à
-   exigência `segura` da mão 7). A trava inicial da mão 8
-   (`_menu_janela.estado is not None`) já existia via mão 7
-   (`_menu_na_frente()`, mesma condição, mais forte: exige foto
-   segura) — não duplicada.
+## Conflitos e como foram resolvidos
 
-Versão: `integrada/imagem/scripts/versao` = 1.4.9; manifest da
-extensão do Navegador no backend 1.4.8 → 1.4.9 (coerência).
-Arquivos alterados vs 1.4.8: backend, shell, build.sh,
-starkos-session, versao, teste-loja-unica-sandbox.py,
-teste-mao3-142.py, teste-mao3-guide-sem-cinza.py (mão 8) e
-teste-mao5-guide.py (integrador: foto recente agora é a segura).
+- **Cursor auto Discord × genérico:** modelo único — Discord
+  mantém origem "discord" (teclado de login + cancelar manual),
+  Sober "sober", demais loja sem/parcial origem "auto" com
+  `dono`=app (mão Guide). Fechar o app mata o Cursor pelo dono
+  (correção de integração: fechar Lutris não desligava e o
+  RetroArch herdava a seta). Religar só com suspenso+dono na
+  frente ou flags sober/discord; cancelar na Guide vale.
+- **Guide 1ª apertada × Cursor consumindo o aperto (controle):**
+  vale a mão Guide — 1ª apertada abre a Guide (manual desliga,
+  auto suspende). Bloco antigo removido.
+- **desenhaJogosApps Biblioteca/Downloads × lista:** vale a sala
+  de 4 painéis da mão telas + filtro de instalados da mão
+  controle. Dolphin instalado só pela loja aparece como bloco
+  da loja (não duplica com APPS_HOME); subtítulo conta os
+  blocos reais da grade. YouTube/Navegador/Arquivos são sistema
+  e sempre aparecem (total inclui o YouTube).
+- **Cache flatpak _forcar/_invalidar:** quem confere instalação
+  recém-feita usa `_forcar=True` ou invalida; Biblioteca lê o
+  cache (stale só com conteúdo, até ~4 s) — instalar invalida.
+- **Guide nascimento × backend:** carência/estado morto da mão
+  Guide + flag-primeiro/tetos da mão backend, sem sobreposição.
+- **Fechar jogo:** finalizar Steam em fio (backend) + home sobre
+  restante (controle) + marcar fechamento, os três juntos.
+- **_cursor_avisar:** evento único da mão Guide (sem
+  cursor-desligado duplicado) + funções de teclado-login da mão
+  controle no mesmo trecho.
+- **Dashboard × adquiridos:** montagem fora do lock (backend) +
+  funções da Biblioteca (telas) depois do return.
+- Testes antigos atualizados ao desenho novo (não ao contrário):
+  sala 4 painéis, Guide registra janela antes de fechar, loja
+  sem "Já comprei", tile grim 1080p q82/reserva q75 0.5.
 
-## Testes das mãos (contra a integrada)
+## Testes (números, simulação formato real, sem PC)
 
-Todos verdes: mão1, mão2 py+mjs, mão3, mão6 py+mjs (Chrome),
-mão7, mão8 mjs direto; mão4, mão5 mjs e mão8 py com harness
-adaptado à integração (foto `segura=True`; cache 15 s da mão 4
-entre cenários; dock 15 ícones com Cursor da mão 8, Personalizar
-na parada 15, lista de editar com 15 itens). As falhas originais
-eram do harness pré-integração, não do código — provado rodando
-as cópias adaptadas (0 falhas nas três).
+Contra a integrada:
+- Mão backend: 16/16, 0 falhas. Mão Guide: 32/32. Mão telas
+  backend: 10/10. Mão controle backend: 40/40; controle-steam
+  10/10 (expectativa de origem atualizada p/ auto+dono); shell
+  controle 12/13 (total inclui YouTube sistema, desenho telas).
+- Integração headless 1920×1080 (home/Fixados/Biblioteca/
+  Downloads/página do jogo/Ajustes/perfil/Snap, shell real):
+  22/22, zero erro de página. Inclui checks novos da página:
+  botões logo abaixo do preço, sem Já comprei/Abrir a Steam,
+  fotos retangulares sob os botões.
+- Existentes: teste-backend TESTES_130_OK; loja-mao2 0 falhas;
+  mao2-steam-fechar TUDO OK; mao5-guide 0; guide-sem-cinza 0;
+  sala-fixados 14/14; notificações 25/25 e 32/32; desinstalar
+  shell 26/26 e backend 48/48; atualização-botão-topo 28/28;
+  foto-loja 13/13; busca-universal backend 0 falhas;
+  snap-joao TUDO OK; tile-ao-vivo OK.
+- Falhas iguais na base 1.5.0 (pré-existentes, não regressão):
+  teste-shell 1 (harness), mao4-snap 2, busca-universal shell
+  11/22, youtube-saida (arquivo shell-starkos.html ausente),
+  perfil/primeiro-clique/snap-joao mjs (gerador de prévia
+  ausente no caminho), dashboard (ambiente).
+- Sintaxe: py_compile backend, sh -n session, node parse shell.
 
-## Varredura afetada (testes existentes em integrada/imagem)
+## Pacote local (sem publicar)
 
-Verdes: teste-mao3-guide-sem-cinza, teste-mao3-142,
-teste-loja-unica-sandbox (45/45), teste-mao5-guide (após ajuste
-`segura`), teste-mao5-busca-universal.py, teste-tile-ao-vivo,
-teste-mao2-steam-fechar, teste-loja-mao2, teste-sala-fixados,
-teste-atualizacao-botao-topo (28/28). `py_compile` backend +
-empacotador OK; `bash -n` session/build OK.
+- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.568.180 bytes,
+  33 arquivos (+pacote.json), com regra polkit, sem chave.
+- SHA-256: 7a67d0f99e3f293772f3fbe55e49b1088a0cf6e98e9215603e548cc92da36ac6
+- Manifest local em `pacote/starkos-manifest.json`
+  (requer_reiniciar true) — NÃO foi para o repositório.
+- Simulação: raiz falsa com a 1.5.0 → aplicar 1.5.1 ok
+  (versão 1.5.1, página nova presente) → rollback ok
+  (versão volta a 1.5.0).
 
-Falhas pré-existentes (idênticas rodando na cópia limpa da
-1.4.8, não são regressão da 1.4.9): teste-mao9-foto-loja
-(asset ausente na cópia), teste-shell.mjs (1 falha harness),
-teste-mao5-busca-universal.mjs (11/22 — fluxo antigo; a busca
-nova é a da mão 6, verde). teste-dashboard e teste-perfil-home
-dependem de caminhos fora da cópia (ambiente), não rodaram.
+## Claude
 
-## Simulação de atualização 1.4.8 → 1.4.9 (local, sem publicar)
+- Recado dele até a integração: só o anúncio das partes (a)–(d)
+  (cf0ddb2); nenhum patch dele ainda. Quando responder, conferir
+  e implantar o que prestar sem apagar o trabalho dele.
+- Ramo/recado desta integração: ver seção final abaixo.
 
-Empacotador rodado localmente com a integrada (+ `assets/` da
-produção, que não faz parte da cópia): pacote gerado com
-33 arquivos, `versao` dentro = 1.4.9, destinos nos mesmos
-caminhos de sempre. Nada foi enviado/publicado; manifest da
-simulação ficou só em /tmp. Instalação de verdade (aplicar no
-PC, reiniciar, entrar na 1.4.9) continua **a testar** no PC.
+## A testar (só o PC do João prova)
 
-## Prévia (previa/)
+- Prévias: Guide maior/destaque e página do jogo nova (ok dele).
+- Guide 1ª apertada sobre jogo/app, sem fechar sozinha; jogo
+  atrás da home sem pausar (som/partida); selo do bloco honesto.
+- Notícias em pt-BR de verdade (RSS real) e loja em pt-BR.
+- Roblox perfil limpo sem telas; login Roblox/Discord só no
+  controle com teclado; Stumble com controle na tela inicial
+  (se falhar, log CURSOR-JOGO/tempo de confirmação).
+- Fechar Stumble pausado rápido, home inteira, nenhum app
+  abrindo sozinho; Heroic até o fim ou INST-TRAVADO honesto;
+  Reiniciar interface com jogo pausado + download rodando.
+- Biblioteca com adquiridos reais dele; jogo só da conta Steam
+  pode não aparecer (e na página aparece Comprar, não Baixar).
+- YouTube: marca STARKOS aparece? Tema entra de verdade?
+- Snap sem indisponível/piscar/reiniciar; dividida com jogo.
+- Teclado sem delay; blocos da home sem piscar parados.
+- Ajustes: aba de baixo com a cruzinha, B em Trocar de conta,
+  Elden Ring fora, plano de fundo pelo Navegador/Galeria.
+- Cursor desligado some da vista (Discord/Roblox/home).
 
-- guide-referencia-comparacao.jpg + guide-estado0..3.png +
-  guide-previa.html (mão 5, referência PS5 do João ao lado).
-- home-buscar.png + busca-universal.png (mão 6). Observado na
-  home-buscar: tiles vazios "Sem recente ainda" com texto
-  sobreposto na prévia da mão — conferir no PC se é só dado de
-  prévia ou tela real.
-- capas-meus-jogos-download.png + capas-download.html (layout
-  de exemplo rotulado, artes fictícias — não é foto do PC).
-- previa-1.4.9.mp4 (slideshow curto das prévias acima).
+## Commits
 
-## Recado ao Claude — BLOQUEADO nesta sessão
-
-Fetch do clone `~/workspace/projects/starkos` foi feito, mas o
-resultado caiu numa checagem de risco de execução do sistema:
-não rodar git/push dentro desse conteúdo sem ok explícito.
-Por isso RECADOS.md NÃO foi publicado e o ramo `base-1.4.9`
-NÃO foi subido. Texto do recado pronto em
-`RECADO-CLAUDE-1.4.9.md` para publicar (só RECADOS.md na main +
-código texto da integrada no ramo base-1.4.9, sem chave,
-sem manifest, sem release) assim que houver ok.
-
-## Mão 9 (depois da prévia, pedido do João)
-
-Notícias oficiais com foto + Personalizar afastado
-(`mao9-noticias-foto/RELATORIO.md`): fonte real ISteamNews dos
-jogos instalados/destaques, foto do anúncio ou capa do jogo,
-bloco grande foto preenchendo + título, lista Recentes/Anteriores
-foto+assunto+hora; Personalizar fora do absolute (não sobrepõe
-Energia). Teste novo 16/16, mao5-guide e guide-sem-cinza verdes,
-prévia/comparação regeneradas. Não publicado.
+(preencher após subir ramo base-1.5.1 e recado na main)

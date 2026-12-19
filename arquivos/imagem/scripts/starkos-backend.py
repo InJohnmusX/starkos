@@ -1062,9 +1062,67 @@ def biblioteca():
     if apps: colecoes["Apps"] = len(apps)
     return {"jogos": jogos, "apps": apps, "colecoes": colecoes,
             "total": len(jogos) + len(apps)}
+# Mao lista-arquivos (1.5.1, item 33 do teste do Joao): Proton
+# Experimental (1493710) e Steam Linux Runtime 4.0 (4183110)
+# apareciam em Meus jogos porque o filtro era uma lista de 4 appids
+# (228980/1070560/1391110/1628350) e toda ferramenta nova da Valve
+# escapava. Agora: lista conhecida + padrao de nome/installdir do
+# proprio appmanifest (formato real), p/ a proxima versao do
+# Proton/Runtime nascer escondida sem precisar de nova versao nossa.
+# Jogo de verdade com "Proton" no nome (ex.: "Proton Pulse") NAO
+# some: o padrao exige sufixo de ferramenta (versao/Experimental/
+# Hotfix/Next/runtime anti-cheat) ou installdir de ferramenta.
+_STEAM_TECNICOS_IDS = frozenset({
+    "228980",    # Steamworks Common Redistributables
+    "1070560",   # Steam Linux Runtime 1.0 (scout)
+    "1391110",   # Steam Linux Runtime 2.0 (soldier)
+    "1628350",   # Steam Linux Runtime 3.0 (sniper)
+    "4183110",   # Steam Linux Runtime 4.0 (steamrt4)
+    "4185400",   # Steam Linux Runtime 4.0 (arm64)
+    "4690330",   # Legacy Steam Runtime (scout)
+    "1493710",   # Proton Experimental
+    "2180100",   # Proton Hotfix
+    "2230260",   # Proton Next
+    "1161040",   # Proton BattlEye Runtime
+    "1826330",   # Proton EasyAntiCheat Runtime
+    "858280", "930400", "961940", "996510", "1054830", "1113280",
+    "1245040", "1420170", "1580130", "1887720", "2348590",
+    "2805730",   # Proton 3.7 .. 9.0
+    "3063110", "3080690", "3145030", "3187220",  # proton-arm64ec-*
+    "221410",    # Steam for Linux (o cliente, nao jogo)
+})
+_STEAM_TECNICO_NOME = re.compile(
+    r"^(?:proton(?: \d+(?:\.\d+)?(?: beta)?| experimental| hotfix"
+    r"| next| battleye runtime| easyanticheat runtime"
+    r"| \(arm64\)| - .*)"
+    r"|proton-(?:arm64ec|experimental|next|hotfix).*"
+    r"|steam linux runtime.*|legacy steam runtime.*"
+    r"|steamworks (?:common redistributables|sdk.*)"
+    r"|source sdk base.*|steam for linux)$", re.I)
+_STEAM_TECNICO_INSTALLDIR = re.compile(
+    r"^(?:proton(?: -| \d| experimental| hotfix| next|$)"
+    r"|steamlinuxruntime.*|steamrt\d.*|legacysteamruntime.*"
+    r"|steamworks shared)$", re.I)
+def _steam_tecnico(appid, nome="", installdir=""):
+    """Ferramenta interna da Steam (Proton/Runtime/redistribuivel):
+    continua instalada e funcionando p/ os jogos, so nao vira bloco
+    em Meus jogos/Biblioteca/loja. Nunca apaga nem desinstala nada."""
+    if str(appid or "") in _STEAM_TECNICOS_IDS:
+        return True
+    nome = str(nome or "").strip()
+    installdir = str(installdir or "").strip()
+    if nome and _STEAM_TECNICO_NOME.match(nome):
+        return True
+    # installdir de ferramenta + nome da mesma familia: cobre nome
+    # novo ("Proton 11.0", "Steam Linux Runtime 5.0") sem esconder
+    # jogo que por acaso mora numa pasta parecida.
+    return bool(installdir
+                and _STEAM_TECNICO_INSTALLDIR.match(installdir)
+                and re.match(r"(?:proton|steam|legacy)", nome, re.I))
 def _jogos_steam():
     """Jogos INSTALADOS na Steam local (appmanifest_*.acf). So leitura:
-    nome/appid/pasta; capa da librarycache local quando existe."""
+    nome/appid/pasta; capa da librarycache local quando existe.
+    Ferramenta tecnica (Proton/Runtime) nunca entra (item 33)."""
     achados, vistos = [], set()
     for base in _steam_bases():
         pastas = [os.path.join(base, "steamapps")]
@@ -1090,8 +1148,8 @@ def _jogos_steam():
                                    or [None, ""])[1]
                 appid, nome = campo("appid"), campo("name")
                 if not appid or not nome or appid in vistos: continue
-                if appid in ("228980", "1070560", "1391110", "1628350"):
-                    continue  # runtimes/Proton nao sao jogos
+                if _steam_tecnico(appid, nome, campo("installdir")):
+                    continue  # Proton/Runtime nao sao jogos (item 33)
                 vistos.add(appid)
                 # Mao 2 (1.4.9): arte no formato do bloco. Meus
                 # jogos/Fixados/Recentes sao blocos LARGOS: a capa
@@ -1183,14 +1241,35 @@ _EXT_EMULADOR = {".iso": "pcsx2", ".cso": "ppsspp", ".pbp": "ppsspp",
 # ganha flag nenhuma. RetroArch/PPSSPP/PCSX2 ja levam fullscreen no
 # comando do tile e o arquivo posicional e o mesmo nos dois caminhos.
 _EMULADOR_ROM_FLAGS = {"dolphin": ["-b", "-e"]}
+def _executavel_real(caminho):
+    """Binario/AppImage de verdade: arquivo comum, executavel e com
+    conteudo. os.path.exists sozinho aceitava pasta vazia/arquivo
+    zerado de build que nao veio -- o tile aparecia em Meus jogos e
+    morria ao abrir (item 26). Nome solto resolve no PATH."""
+    if not caminho:
+        return False
+    if not caminho.startswith("/"):
+        return bool(shutil.which(caminho))
+    try:
+        return (os.path.isfile(caminho)
+                and os.access(caminho, os.X_OK)
+                and os.path.getsize(caminho) > 0)
+    except OSError:
+        return False
+def _flatpak_tecnico(cid):
+    """Runtime/SDK Flatpak nao e aplicativo: flatpak list --app ja
+    nao lista, mas a queda p/ leitura de disco e um id futuro nao
+    podem virar bloco em Meus jogos (mesma familia do item 33)."""
+    cid = str(cid or "")
+    return (cid.endswith((".Platform", ".Sdk"))
+            or ".Platform." in cid or ".Sdk." in cid)
 def _comando_emulador(app, arquivo=""):
     """Comando real do emulador: nativo se existe, senao o Flatpak
     instalado (usuario/sistema), senao None (erro honesto de quem
     chama). ROM no Flatpak ganha leitura so da pasta do jogo."""
     rom = list(_EMULADOR_ROM_FLAGS.get(app, [])) if arquivo else []
     cmd = APPS.get(app) or []
-    if cmd and (os.path.exists(cmd[0]) if cmd[0].startswith("/")
-                else shutil.which(cmd[0])):
+    if cmd and _executavel_real(cmd[0]):
         return list(cmd) + rom + ([arquivo] if arquivo else [])
     fid, flags = _EMULADORES_FLATPAK.get(app, (None, []))
     if not fid or not shutil.which("flatpak"):
@@ -1212,8 +1291,11 @@ def _apps_instalados():
     for chave, nome in _APPS_BIBLIOTECA:
         cmd = APPS.get(chave, [])
         if not cmd: continue
-        existe = (os.path.exists(cmd[0]) if cmd[0].startswith("/")
-                  else bool(shutil.which(cmd[0])))
+        # item 26: Meus jogos = so instalado de verdade. Emulador
+        # sem binario/AppImage executavel e sem Flatpak instalado
+        # nao entra aqui -- e a shell nao pode desenhar o bloco por
+        # conta propria (APPS_HOME filtrado por apps_biblioteca).
+        existe = _executavel_real(cmd[0])
         if not existe and chave in _EMULADORES_FLATPAK:
             # mao 9 (1.4.8): emulador instalado so pela Stark Store
             # (Flatpak) sem o nativo da imagem (build opcional/AppImage
@@ -1225,6 +1307,11 @@ def _apps_instalados():
                 _flatpaks_instalados() | _flatpaks_sistema())
         if chave == "arquivos":
             existe = True  # mao 12: tela interna, nao depende do foot
+        if chave == "youtube" and not existe:
+            # YouTube roda no Chrome Flatpak; o Firefox e a reserva.
+            # Qualquer um dos dois instalado = app de verdade.
+            existe = "com.google.Chrome" in (
+                _flatpaks_instalados() | _flatpaks_sistema())
         if chave == "steam":  # flatpak instalado conta mesmo sem binario
             existe = existe and "com.valvesoftware.Steam" in (
                 _flatpaks_instalados() | _flatpaks_sistema())
@@ -1262,8 +1349,9 @@ def _apps_instalados():
     # sumia da busca local/home. Nome real do .desktop quando existe.
     ja_ids = ja | {i["id"] for i in LOJA}
     for cid in sorted(instalados):
-        if cid in ja_ids or not _id_flathub_valido(cid):
-            continue
+        if (cid in ja_ids or not _id_flathub_valido(cid)
+                or _flatpak_tecnico(cid)):
+            continue  # runtime/SDK nunca vira app (item 33)
         if artes is None:
             artes = _icones_loja()
         capa = _icone_app(cid, artes.get(cid) or {})
@@ -1659,8 +1747,17 @@ def fechar_jogo(jid):
         # volta p/ home sem Steam pendurada: fecha a escondida
         # so se foi o StarkOS que subiu e sem download ativo
         # (finalizar decide; Steam do Joao nunca fecha).
-        try: steam_download_finalizar()
-        except Exception: pass
+        # Mao backend (1.5.1): FORA do pedido -- dentro dele o
+        # finalizar somava ate ~30 s (enviar + espera + fechar) e
+        # a shell desistia com "demorou/erro" com o jogo ja morto.
+        threading.Thread(target=steam_download_finalizar,
+                         daemon=True,
+                         name="starkos-steam-finalizar").start()
+    _marcar_fechamento("jogo fechar")
+    try:
+        _abrir_home_sobre_restante("fechou jogo " + j["nome"])
+    except Exception:
+        pass
     return {"ok": True, "fechou": True, "nome": j["nome"],
             "abertos": quick_resume()}
 
@@ -2562,7 +2659,7 @@ def fechar_app_externo_detalhe(_espera=1.2, avisar_home=True, app=None):
                 del _iso["eventos"][:-200]
             _iso["eventos_menu"] = [e for e in _iso["eventos_menu"]
                                     if e.get("tipo") != "guide"]
-        _limpar_fila_apertos("app externo fechar")  # fora do _lock
+        _marcar_fechamento("app externo fechar")  # fora do _lock
         try:
             _aovivo_invalida(None, frente="shell")
         except Exception:
@@ -2581,6 +2678,19 @@ def fechar_app_externo_detalhe(_espera=1.2, avisar_home=True, app=None):
                 pass
         # Cursor automatico do Navegador morre com ele (mao 3, item
         # 5); teclado web idem, sem digitar no vazio.
+        # Mao controle (1.5.1): Cursor automatico do app da loja
+        # (Discord/Lutris) morre com ele -- esquecido ligado, ele
+        # segurava o grab e o proximo jogo abria sem controle.
+        _orig_cur = str(_cursor.get("origem") or "")
+        if _orig_cur == "discord" and \
+                "loja:com.discordapp.Discord" in fechados:
+            globals().get("_discord_cursor", {})["ativo"] = False
+            _orig_cur = "loja:com.discordapp.Discord"
+        if _cursor.get("ativo") and (_orig_cur in fechados
+                or (_orig_cur == "auto"
+                    and _cursor.get("dono") in fechados)):
+            cursor_acao({"acao": "desligar",
+                         "cancelar_suspenso": True})
         if "navegador" in fechados:
             try:
                 if _cursor.get("origem") == "navegador" or _cursor["ativo"]:
@@ -2593,6 +2703,11 @@ def fechar_app_externo_detalhe(_espera=1.2, avisar_home=True, app=None):
                 _teclado_web["suspenso_cursor"] = False
             except Exception:
                 pass
+    if fechados and not falhos:
+        try:
+            _abrir_home_sobre_restante("fechou " + ",".join(fechados))
+        except Exception:
+            pass
     nome = _nome_app_externo(falhos[0]) if falhos else ""
     return {"ok": not falhos, "fechados": fechados, "falhos": falhos,
             "erro": ("Não consegui fechar " + nome + ". Tente de novo.")
@@ -2704,8 +2819,11 @@ def _grim_uma(grim, args, destino, runner, timeout):
         return False, "GRIM-VAZIO", "quadro invalido/truncado", saida
     return True, "", "", saida
 
-_GRIM_FORMATOS_LEVE = [["-t", "jpeg", "-q", "80", "-s", "0.5"],
-                       ["-t", "png", "-s", "0.5"], ["-t", "png"]]
+# Mao guide 1.5.1 (item 9): foto do fundo da Guide em 1080p de
+# verdade (era escala 0,5 = 960x540 esticada). JPEG q85.
+_GRIM_FORMATOS_LEVE = [["-t", "jpeg", "-q", "85"],
+                       ["-t", "jpeg", "-q", "80", "-s", "0.5"],
+                       ["-t", "png"]]
 
 def _grim_capturar(destino, _runner=None, _which=None,
                    _timeout_total=4.5, _formatos=None,
@@ -2987,28 +3105,13 @@ def _reciclar_interface(motivo="manual", _fechar_abertos=False,
                 return {"ok": True, "reciclando": True, "ja": True,
                         "motivo": motivo}
             _cor["reciclando_ate"] = time.monotonic() + 20
-        fechados = []
-        if _fechar_abertos:
-            with _cor_lock:
-                _cor["suprimir"] += 1
-            try:
-                with _lock:
-                    jogos = list(_jogos_abertos.items())
-                for jid, j in jogos:
-                    _checkpoint_uso(j, j["nome"],
-                                    caminho=j.get("caminho", ""),
-                                    forcar=True)
-                    if _encerrar_processo(j["proc"], espera=1.2):
-                        fechados.append(j["nome"])
-                        with _lock:
-                            if _jogos_abertos.get(jid) is j:
-                                del _jogos_abertos[jid]
-                r = fechar_app_externo_detalhe(avisar_home=False)
-                fechados += [APPS_NOMES.get(a, a)
-                             for a in r.get("fechados", [])]
-            finally:
-                with _cor_lock:
-                    _cor["suprimir"] = max(0, _cor["suprimir"] - 1)
+        # Mao backend (1.5.1): a FLAG nasce ANTES de fechar
+        # abertos e o fechamento gracioso tem teto total. Antes o
+        # checkpoint/fechar (contas_lock atras de flatpak list,
+        # flatpak ps lento) rodava antes da flag: Reiniciar
+        # interface pendurou 35 s+ sem flag nenhuma e o botao
+        # parecia morto (evidencia 2026-12-19). Saida de
+        # emergencia nunca espera o que esta travado.
         flag = _flag or _RECICLAR_FLAG
         try:
             tmp = flag + ".tmp"
@@ -3020,6 +3123,41 @@ def _reciclar_interface(motivo="manual", _fechar_abertos=False,
                     "erro": "Não consegui preparar o reinício da "
                             "interface (IFACE-FLAG). Tente de novo.",
                     "detalhe": type(e).__name__}
+        fechados = []
+        if _fechar_abertos:
+            def _fechar_gracioso():
+                with _cor_lock:
+                    _cor["suprimir"] += 1
+                try:
+                    with _lock:
+                        jogos = list(_jogos_abertos.items())
+                    for jid, j in jogos:
+                        _checkpoint_uso(j, j["nome"],
+                                        caminho=j.get("caminho", ""),
+                                        forcar=True)
+                        if _encerrar_processo(j["proc"], espera=1.2):
+                            fechados.append(j["nome"])
+                            with _lock:
+                                if _jogos_abertos.get(jid) is j:
+                                    del _jogos_abertos[jid]
+                    r = fechar_app_externo_detalhe(avisar_home=False)
+                    fechados.extend(
+                        APPS_NOMES.get(a, a)
+                        for a in r.get("fechados", []))
+                except Exception:
+                    pass
+                finally:
+                    with _cor_lock:
+                        _cor["suprimir"] = max(
+                            0, _cor["suprimir"] - 1)
+            fio = threading.Thread(target=_fechar_gracioso,
+                                   daemon=True,
+                                   name="starkos-reciclo-fechar")
+            fio.start()
+            fio.join(6.0)
+            if fio.is_alive():
+                print("starkos: reciclo segue sem esperar o "
+                      "fechamento gracioso (teto de 6s)", flush=True)
         (_evento or (lambda ev: (_evento_real(ev, "main"),
                                  _evento_real(ev, "menu"))))(
             {"tipo": "interface-reiniciar", "motivo": motivo})
@@ -3292,6 +3430,36 @@ def _menu_app_subiu():
     # jogo e o EVIOCGRAB comia o controle inteiro (Stumble Guys
     # 2026-12-19: ativo=true com estado=home/sem frente). Cursor manual,
     # descanso e foco PiP sao motivos legitimos e ficam.
+    # Mao controle (1.5.1, itens 8/34/35): Cursor ligado (manual
+    # esquecido do Discord/Lutris ou automatico de outro app) mantinha
+    # o EVIOCGRAB como "motivo legitimo" para sempre -- o jogo Proton
+    # abria sem controle, so a seta mexia. Jogo na frente = controle
+    # do jogo (Cursor religa pela Guide se ele quiser); Cursor
+    # automatico so vive no app dono dele.
+    _cur = globals().get("_cursor") or {}
+    if _cur.get("ativo"):
+        try:
+            _fr = _frente_externa()
+        except Exception:
+            _fr = None
+        _orig = str(_cur.get("origem") or "")
+        _auto_dono = {"navegador": "navegador",
+                      "sober": "loja:org.vinegarhq.Sober",
+                      "discord": "loja:com.discordapp.Discord"}.get(_orig)
+        if _orig.startswith("loja:"):
+            _auto_dono = _orig  # origem automatica = chave do app
+        if _fr and _fr[0] == "jogo":
+            print("starkos: CURSOR-JOGO cursor desligado ao entrar "
+                  "no jogo %s (origem=%s): controle volta p/ o jogo"
+                  % (_fr[2], _orig or "manual"), flush=True)
+            cursor_acao({"acao": "desligar",
+                         "cancelar_suspenso": True})
+        elif _auto_dono and not (_fr and _fr[0] == "app"
+                                 and _fr[1] == _auto_dono):
+            print("starkos: CURSOR-AUTO cursor de %s desligado: "
+                  "frente agora e %s" % (_orig, _fr), flush=True)
+            cursor_acao({"acao": "desligar",
+                         "cancelar_suspenso": True})
     if not _iso_motivo_legitimo():
         _iso["overlay"] = False
     _iso_aplicar()
@@ -3592,6 +3760,16 @@ def _frente_app():
 # Notificacao nunca abre app (so toast; sem acao de clique).
 # Trocar de app limpa a fila de apertos velhos (TRAVA-APP-02).
 _trava_log_ultimo = {}
+# Mao backend (1.5.1): instante do ultimo fechamento de jogo/app.
+# O aperto que fechou (ou repeticao enfileirada do Gamepad API da
+# shell) vazava p/ a home recem-exposta e abria bloco sozinho
+# (Roblox/Stumble/Steam abrindo sozinhos; logs origem=janela-home
+# logo apos fechar). Launch vindo da home/janela-home nos 400 ms
+# apos fechar e recusado; Guide (deliberado) nao entra na graca.
+_ultimo_fechamento = [0.0]
+def _marcar_fechamento(motivo="fechar"):
+    _ultimo_fechamento[0] = time.monotonic()
+    _limpar_fila_apertos(motivo)
 def _log_trava(codigo, detalhe):
     """Log com codigo quando a trava segura algo (diagnostico se
     repetir), com freio p/ segurar botao nao inundar o journal."""
@@ -3619,6 +3797,22 @@ def _frente_externa():
     if principal:
         return ("jogo", str(principal), vivos[principal]["nome"])
     return None
+# Claude (varredura geral 1.5.0): o polling de eventos (30/s na
+# frente) recalculava _frente_externa() a cada pedido. Cache de
+# 100 ms SO neste caminho: a frente muda raramente e o atraso
+# maximo da trava vira ~130 ms. Launch/trava de abertura continuam
+# chamando _frente_externa() direto, sem cache (decisao na hora).
+_frente_polling_cache = {"quando": 0.0, "valor": None}
+_frente_polling_lock = threading.Lock()
+def _frente_externa_polling(_agora=None):
+    agora = time.monotonic() if _agora is None else _agora
+    with _frente_polling_lock:
+        if agora - _frente_polling_cache["quando"] < 0.1:
+            return _frente_polling_cache["valor"]
+    valor = _frente_externa()
+    with _frente_polling_lock:
+        _frente_polling_cache.update(quando=agora, valor=valor)
+    return valor
 def _shell_na_frente():
     """Janela do Guide (menu) ou janela-home na frente do app:
     input/launch explicito dela vale. Sem janela e com app externo
@@ -3639,6 +3833,17 @@ def _trava_abertura(alvo, _origem=""):
     origem de TODO launch, permitido ou nao."""
     frente = _frente_externa()
     origem = _origem_launch(_origem)
+    # so janela-home: e dela que veio o vazamento nos logs
+    # (origem=janela-home); home principal o Joao usa na hora
+    if (origem == "janela-home"
+            and time.monotonic() - _ultimo_fechamento[0] < 0.4):
+        _log_trava("TRAVA-APP-04",
+                   "launch recusado na graca pos-fechamento "
+                   "origem=%s alvo=%s" % (origem, alvo))
+        return {"ok": False, "trava": True,
+                "codigo_erro": "TRAVA-APP-04",
+                "erro": "Espera um instante: acabei de fechar o "
+                        "anterior."}
     if not frente or _shell_na_frente():
         print("starkos: launch origem=%s alvo=%s frente=%s estado=%s"
               " resultado=permitido" % (
@@ -3722,15 +3927,24 @@ def _abrir_menu_janela(aviso=None, descanso=False):
         # aberto (apertar_guide ja fecha o teclado antes; aviso vira
         # toast na janela do teclado, ver _aviso_sobre_app).
         return False
-    if not descanso:
+    if not descanso and not _menu_janela.get("quer_home"):
         _capturar_fundo_guide()  # foto do app/jogo ANTES da janela cobrir (21)
     janela_id = secrets.token_hex(6)
     _limpar_fila_apertos("Guide abrir")
+    # Mao guide 1.5.1 (item 6): evento guide/guide-home VELHO na fila
+    # (fechamento anterior perdido) fechava a janela nova no 1o tick:
+    # pisca preto e volta p/ o jogo sem o Joao apertar de novo.
+    with _lock:
+        _iso["eventos_menu"] = [
+            e for e in _iso["eventos_menu"]
+            if e.get("tipo") not in ("guide", "guide-home", "pip-foco")]
     _menu_definir("menu", janela_id)
+    _menu_janela["registrada"] = False
+    _menu_janela["nascendo_em"] = time.monotonic()
     _menu_janela["desde"] = int(time.time())
     _iso["overlay"] = True; _iso_aplicar()  # controle vai p/ o menu, nao p/ o app
     try:
-        subprocess.Popen(["firefox-esr", "--profile",
+        _colher_depois(subprocess.Popen(["firefox-esr", "--profile",
                           os.path.join(CFG_DIR, "firefox-shell"),
                           "--new-window",
                           "http://127.0.0.1:8765/"
@@ -3738,7 +3952,7 @@ def _abrir_menu_janela(aviso=None, descanso=False):
                           + _hash_menu_janela(janela_id, aviso,
                                               descanso=descanso)],
                          stdout=subprocess.DEVNULL,
-                         stderr=open("/tmp/starkos-app.log", "ab"))
+                         stderr=open("/tmp/starkos-app.log", "ab")))
         return True
     except OSError as e:
         print("starkos: menu-janela nao abriu:", e, flush=True)
@@ -3746,6 +3960,24 @@ def _abrir_menu_janela(aviso=None, descanso=False):
         _iso["overlay"] = False; _iso_aplicar()
         _evento({"tipo": "guide"})  # reserva: overlay da shell principal
         return False
+def _abrir_home_sobre_restante(motivo=""):
+    """Fechou o app da frente mas outro continua vivo atras (Steam
+    visivel atras do YouTube/jogo): sem janela da shell por cima, o
+    cage revela a janela seguinte da pilha e a Steam "abre do nada"
+    (itens 10/25). Abre a janela-home por cima (casa=1); o app de
+    tras continua aberto no bloco ao vivo, nao e fechado nem vira
+    frente. Guide/home/teclado ja na frente = nada a fazer."""
+    if _menu_janela.get("estado") is not None:
+        return False
+    restantes = [a for a in _externos_vivos()
+                 if a != "instalar" and not a.endswith("-sinal")]
+    if not restantes:
+        return False
+    print("starkos: HOME-SOBRE-RESTANTE %s restantes=%s: janela-home "
+          "por cima p/ o cage nao revelar o app de tras"
+          % (motivo or "fechar", restantes), flush=True)
+    _menu_janela["quer_home"] = True
+    return _abrir_menu_janela()
 def _aviso_sobre_app(titulo, texto):
     """Aviso visivel sobre o app/jogo (captura salva, item 23): a janela
     do Guide reabre com o toast e a shell fecha sozinha em segundos.
@@ -3787,6 +4019,7 @@ def menu_janela_acao(data):
                     "frente": _frente_nome()}
         if _menu_janela.get("estado") != "home":
             _menu_definir("menu", janela_id or atual)
+        _menu_janela["registrada"] = True
         _menu_janela["desde"] = _menu_janela["desde"] or int(time.time())
         if _menu_janela.get("estado") == "menu":
             _iso["overlay"] = True; _iso_aplicar()
@@ -3820,10 +4053,19 @@ def menu_janela_acao(data):
                 "app": alvo, "nome": _nome_app_externo(alvo),
                 "frente": _frente_nome(), "abertos": quick_resume()}
     if acao == "home":  # "Tela inicial": app/jogo CONTINUA aberto (41)
-        with _lock:  # jogo pausa no Quick Resume, nao morre; app fica
-            for j in _vivos().values(): _pausar(j, pausar=True)
-        try: _aovivo_invalida(_aovivo.get("jogo_id"), frente="shell")
-        except Exception: pass
+        # Mao guide 1.5.1 (item 9): NAO pausar o jogo principal ao ir
+        # p/ home -- era SIGSTOP em todos + quadro apagado, por isso
+        # o bloco mostrava foto e depois "PAUSADO" (online pausado
+        # atras e errado, igual console nao pausa). So o 2o jogo do
+        # Quick Resume continua pausado. O bloco mostra o ultimo
+        # quadro fresco (foto, nao video -- ver RELATORIO) sem selo
+        # de pausado mentindo. Som do jogo na home: regra existente
+        # de volume por app continua valendo.
+        with _lock:
+            _principal = _principal_id(_vivos())
+            for _jid, j in _vivos().items():
+                if str(_jid) != str(_principal):
+                    _pausar(j, pausar=True)
         # a janela agora E a home: Guide/B nela sao da home (item 12),
         # nao "fecha a janela e volta pro app"
         _limpar_fila_apertos("janela virar home")
@@ -3853,23 +4095,54 @@ def apertar_guide():
     # teclado vencido (watchdog fechou): o mesmo aperto segue o
     # caminho normal do Guide -- um aperto sempre escapa.
     if _menu_janela.get("estado") == "menu":
+        # Mao guide 1.5.1 (item 6): carencia de nascimento. O estado
+        # vira menu ANTES da janela existir; aperto impaciente/bounce
+        # nesse intervalo virava "fechar" e a janela recem-nascida se
+        # fechava (pisca preto, precisa apertar de novo). Enquanto nao
+        # registrou e tem <1,2 s, o aperto e ignorado com log.
+        _idade = time.monotonic() - float(
+            _menu_janela.get("nascendo_em") or 0)
+        if not _menu_janela.get("registrada") and _idade < 1.2:
+            print("starkos: GUIDE-NASCENDO aperto ignorado idade=%.2fs"
+                  % _idade, flush=True)
+            return "guide-nascendo"
+        if not _menu_janela.get("registrada") and _idade >= 6:
+            # Estado menu sem janela viva (morreu/backend travou):
+            # nao consome o aperto -- limpa e abre no MESMO aperto.
+            print("starkos: GUIDE-ESTADO-MORTO idade=%.1fs reabrindo"
+                  % _idade, flush=True)
+            _menu_definir(None, None)
+            _iso["overlay"] = False; _iso_aplicar()
+            if _frente_nome():
+                _abrir_menu_janela()
+                return "menu-janela-reaberta"
+            _evento({"tipo": "guide"})
+            return "guide"
         _evento({"tipo": "guide"}, "menu")  # a janela fecha a si mesma
         return "menu-fechar"
     if _menu_janela.get("estado") == "home":
         _evento({"tipo": "guide"}, "menu")  # overlay na home, sem janela nova
         return "guide-home"
-    if _cursor["ativo"] and _cursor.get("origem") not in \
-            ("navegador", "sober"):
-        cursor_acao({"acao": "desligar"})
-        _evento({"tipo": "cursor-desligado"})
-        _evento({"tipo": "cursor-desligado"}, "menu")
-        return "cursor-desligado"
     if _frente_nome():
-        if _cursor["ativo"]:  # seta automatica: suspende p/ o menu
-            _cursor["suspenso"] = True
-            cursor_acao({"acao": "desligar"})
+        if _cursor["ativo"]:
+            # Mao guide 1.5.1 (itens 6+7): 1a apertada ABRE a Guide
+            # tambem com Cursor manual (antes so desligava o Cursor e
+            # a Guide so vinha na 2a). Auto (navegador/sober/app sem
+            # controle) suspende e religa ao fechar; manual desliga
+            # de verdade (selo honesto, sem voltar sozinho).
+            if _cursor.get("origem") == "manual":
+                cursor_acao({"acao": "desligar",
+                             "cancelar_suspenso": True})
+            else:
+                _cursor["suspenso"] = True
+                _cursor["suspenso_dono"] = _frente_app()
+                cursor_acao({"acao": "desligar"})
         _abrir_menu_janela()
         return "menu-janela"
+    if _cursor["ativo"] and _cursor.get("origem") not in \
+            ("navegador", "sober"):
+        cursor_acao({"acao": "desligar", "cancelar_suspenso": True})
+        return "cursor-desligado"
     _evento({"tipo": "guide"})
     return "guide"
 # --- Modo descanso estilo console (mao 4, 1.4.3 item 4) ---
@@ -4451,7 +4724,7 @@ def _ler_eventos(fd, caminho, monitor=False, nome=""):
     try:
         while True:
             try: dados = os.read(fd, tam*32)
-            except BlockingIOError: time.sleep(0.02); continue
+            except BlockingIOError: time.sleep(0.008); continue
             except OSError: return
             if not dados: return
             for i in range(0, len(dados)-tam+1, tam):
@@ -4511,6 +4784,17 @@ def _ler_eventos(fd, caminho, monitor=False, nome=""):
                         abrir_teclado_web(origem="atalho", destino="app")
                     else:
                         abrir_teclado_web(origem="atalho")
+                elif (tipo == 1 and codigo == BTN_NORTH and valor == 1
+                      and not _menu_janela["aberto"]
+                      and _frente_app() in _LOGIN_TECLADO
+                      and (_cursor.get("origem") in ("sober", "discord")
+                           or _login_teclado_confirmacoes(
+                               _frente_app()) < 2)):
+                    # Y/Triangulo no login do Roblox/Discord = teclado
+                    # (item 5/34), mesmo sem clicar no campo. Depois
+                    # do login + Cursor manual desligado, Y volta a
+                    # ser do jogo/app (nao rouba).
+                    _abrir_teclado_login(_frente_app(), origem="atalho")
                 elif (tipo == 1 and codigo == BTN_EAST and valor == 1
                       and not _cursor["ativo"] and not _iso["ativo"]):
                     voltar_app_web()  # sem app web: nao faz nada
@@ -5034,6 +5318,18 @@ def _iso_reconciliar(origem="", _frente=None, _agora=None, _forcar=False):
         return False
     if _menu_janela.get("estado") is not None:
         return False
+    # Mao controle (1.5.1): rede de seguranca tambem p/ o Cursor --
+    # jogo na frente + Cursor ligado sem janela StarkOS = grab
+    # comendo o controle do jogo (item 8). Desliga e segue p/ soltar.
+    _cur = globals().get("_cursor") or {}
+    if _cur.get("ativo"):
+        _fr = _frente_externa() if _frente is None else _frente
+        if _fr and _fr[0] == "jogo":
+            print("starkos: CURSOR-JOGO reconcilia desligou o "
+                  "cursor sobre %s (origem=%s)"
+                  % (_fr[2], _cur.get("origem")), flush=True)
+            cursor_acao({"acao": "desligar",
+                         "cancelar_suspenso": True})
     if _iso_motivo_legitimo():
         return False
     agora = time.monotonic() if _agora is None else _agora
@@ -5214,7 +5510,27 @@ def _deployment_flatpak_ok(base, cid):
     respondia 'not installed' (teste real 2026-12-18, Minecraft)."""
     return os.path.isfile(os.path.join(base, cid, "current", "active",
                                        "metadata"))
-def _flatpaks_escopo(escopo, _runner=None):
+# Mao backend (1.5.1): durante um `flatpak install` (Heroic 99% no
+# teste do Joao) o `flatpak list` de outros caminhos espera a trava
+# do repositorio ate o timeout (10 s CADA escopo). Como conta_estado
+# chamava list user+sistema DENTRO do _contas_lock e o dashboard
+# montava tudo dentro do _dashboard_lock, o checkpoint de uso
+# (fechar jogo/reciclar interface) e a home ficavam na fila por
+# dezenas de segundos: home "Entrar/Sem recente" e Reiniciar
+# interface pendurado antes da flag. Correcao em camadas: cache
+# com stale servido na hora + refresh em fundo (single-flight),
+# timeout curto na chamada sincrona e invalidacao ao instalar/
+# desinstalar. Quem precisa da verdade agora (conferir instalacao)
+# usa _forcar=True.
+_flatpaks_cache = {}   # escopo -> (quando_monotonic, set)
+_flatpaks_cache_lock = threading.Lock()
+_flatpaks_refresh = set()
+_flatpaks_cru_lock = threading.Lock()
+_FLATPAKS_CACHE_S = 4.0
+def _flatpaks_invalidar():
+    with _flatpaks_cache_lock:
+        _flatpaks_cache.clear()
+def _flatpaks_escopo_cru(escopo, _runner=None):
     base = (os.path.join(HOME, ".local", "share", "flatpak", "app")
             if escopo == "--user" else "/var/lib/flatpak/app")
     if _runner is not None or shutil.which("flatpak"):
@@ -5226,7 +5542,7 @@ def _flatpaks_escopo(escopo, _runner=None):
         # completo no disco (_deployment_flatpak_ok) decide.
         try:
             r = (_runner or (lambda c: subprocess.run(
-                c, capture_output=True, text=True, timeout=10,
+                c, capture_output=True, text=True, timeout=3,
                 **_kwargs_sem_ambient(c))))(
                 ["flatpak", "list", escopo, "--app",
                  "--columns=application"])
@@ -5244,6 +5560,54 @@ def _flatpaks_escopo(escopo, _runner=None):
                 if _deployment_flatpak_ok(base, cid)}
     except Exception:
         return set()
+def _flatpaks_escopo(escopo, _runner=None, _forcar=False):
+    if _runner is not None or _forcar:
+        resultado = _flatpaks_escopo_cru(escopo, _runner=_runner)
+        if _runner is None:
+            with _flatpaks_cache_lock:
+                _flatpaks_cache[escopo] = (time.monotonic(),
+                                           set(resultado))
+        return resultado
+    agora = time.monotonic()
+    with _flatpaks_cache_lock:
+        quando, valor = _flatpaks_cache.get(escopo, (0.0, None))
+        if valor and agora - quando < _FLATPAKS_CACHE_S:
+            return set(valor)
+        if valor:
+            # stale so com conteudo: cache VAZIO escondia app
+            # recem-instalado (teste mao2: Steam sumia); vazio
+            # reconfere na hora, single-flight abaixo.
+            # stale na hora (home nunca espera o flatpak); um fio
+            # so refresca por escopo
+            if escopo not in _flatpaks_refresh:
+                _flatpaks_refresh.add(escopo)
+                def _refresh():
+                    try:
+                        novo = _flatpaks_escopo_cru(escopo)
+                        with _flatpaks_cache_lock:
+                            _flatpaks_cache[escopo] = (
+                                time.monotonic(), set(novo))
+                    except Exception:
+                        pass
+                    finally:
+                        with _flatpaks_cache_lock:
+                            _flatpaks_refresh.discard(escopo)
+                threading.Thread(target=_refresh, daemon=True,
+                                 name="starkos-flatpak-list").start()
+            return set(valor)
+    # sem cache util: um list so p/ todos os pedidos juntos
+    # (single-flight), nunca uma fila de timeouts de 3 s
+    with _flatpaks_cru_lock:
+        with _flatpaks_cache_lock:
+            quando, valor = _flatpaks_cache.get(escopo, (0.0, None))
+            if valor and time.monotonic() - quando \
+                    < _FLATPAKS_CACHE_S:
+                return set(valor)
+        resultado = _flatpaks_escopo_cru(escopo)
+        with _flatpaks_cache_lock:
+            _flatpaks_cache[escopo] = (time.monotonic(),
+                                       set(resultado))
+        return resultado
 _flatpak_list_log_em = {}
 def _log_flatpak_list_falhou(escopo, codigo_saida, detalhe):
     """flatpak list falhando nao e silencio: loga o stderr real com
@@ -5258,8 +5622,8 @@ def _log_flatpak_list_falhou(escopo, codigo_saida, detalhe):
           "usando deployment completo no disco" % (
               escopo, codigo_saida, codigo or "-", bruto[-400:]),
           flush=True)
-def _flatpaks_instalados():
-    return _flatpaks_escopo("--user")
+def _flatpaks_instalados(_forcar=False):
+    return _flatpaks_escopo("--user", _forcar=_forcar)
 # Cor do bloco de cada app da loja (fundo atras do logo grande).
 # App fora da lista: cor estavel derivada do id, nunca bloco vazio.
 _COR_APP = {
@@ -5475,6 +5839,8 @@ def loja():
                            else "nao-instalado"),
                 "download": _dl_por_fonte_app("flathub", i["id"]),
                 "instalado": i["id"] in instalados,
+                "adquirido": (i["id"] not in instalados
+                              and i["id"] in _ids_compras_reais()),
                 "instalando": i["id"] in _loja_instalando
                 or ((_dl_por_fonte_app("flathub", i["id"]) or {})
                     .get("estado") in ("na-fila", "baixando", "pausado")),
@@ -5526,6 +5892,38 @@ def _erro_instalacao_loja(saida, codigo=None):
         return "sem permissão para instalar neste sistema"
     return "a instalação não terminou"
 _flatpak_install_lock = threading.Lock()
+def _colher_depois(proc):
+    """Fio que espera o filho sair e o colhe: Popen descartado
+    (janela do Guide, matar de download) virava zumbi do backend."""
+    def _esperar():
+        try: proc.wait()
+        except Exception: pass
+    threading.Thread(target=_esperar, daemon=True,
+                     name="starkos-colher").start()
+def _matar_e_colher(proc, espera=3.0):
+    """Mata (grupo proprio, se houver) E colhe o filho: kill sem
+    wait deixava zumbi filho do backend (flatpak Zs na evidencia
+    de 2026-12-19) e o objeto perdido nunca era colhido."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is not None:
+            return
+    except Exception:
+        pass
+    try:
+        pgid = os.getpgid(proc.pid)
+        if pgid != os.getpgrp():
+            os.killpg(pgid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except Exception:
+        try: proc.kill()
+        except Exception: pass
+    try:
+        proc.wait(timeout=espera)
+    except Exception:
+        pass
 def _rodar_instalacao(item, _controle=None, _progresso=None):
     """Serializa flatpak install (fila Flathub x Chrome do YouTube
     fora da fila): o segundo espera, sem fingir progresso; pausar/
@@ -5540,6 +5938,7 @@ def _rodar_instalacao(item, _controle=None, _progresso=None):
                                         _progresso=_progresso)
     finally:
         _flatpak_install_lock.release()
+        _flatpaks_invalidar()
 def _rodar_instalacao_interno(item, _controle=None, _progresso=None):
     # Flathub oficial, instalacao por usuario, em background com notificacao
     # Mao 1 (1.4.6): _controle registra o processo p/ pausar/cancelar
@@ -5568,7 +5967,7 @@ def _rodar_instalacao_interno(item, _controle=None, _progresso=None):
     try:
         saida_r, erro_r = proc_r.communicate(timeout=120)
     except subprocess.TimeoutExpired:
-        proc_r.kill()
+        _matar_e_colher(proc_r)
         return False, "a instalação demorou demais e foi cancelada"
     if _parado():
         return False, ("download pausado" if _controle.motivo == "pausar"
@@ -5607,21 +6006,61 @@ def _rodar_instalacao_interno(item, _controle=None, _progresso=None):
         _controle.registrar_proc(proc)
     os.close(slave)
     saida = []
+    # Mao backend (1.5.1): heartbeat + teto de inatividade. Antes,
+    # se o PTY fechasse com o flatpak ainda vivo (ou ele travasse
+    # sem imprimir), o codigo caia em proc.wait(timeout=3600): a
+    # fila ficava "baixando 99%" orfa, atualizado_em congelado, o
+    # worker unico preso e nenhum download andava (Heroic no teste
+    # do Joao). Agora: sinal de vida a cada 5 s p/ a fila e, sem
+    # NENHUMA saida pelo teto, mata+colhe e devolve erro honesto
+    # (retomar reaproveita o parcial do OSTree).
     try:
-        while True:
+        _inativo_s = max(5.0, float(os.environ.get(
+            "STARKOS_INSTALL_INATIVO_S", "240")))
+    except Exception:
+        _inativo_s = 240.0
+    _ultima_saida = time.monotonic()
+    _ultimo_sinal = 0.0
+    _pty_fechou = False
+    try:
+        while proc.poll() is None:
+            agora_m = time.monotonic()
+            if agora_m - _ultimo_sinal >= 5.0:
+                _ultimo_sinal = agora_m
+                _prog((_loja_progresso.get(item["id"]) or {})
+                      .get("percento", 0), "baixando")
+            if agora_m - _ultima_saida > _inativo_s:
+                _matar_e_colher(proc)
+                _loja_progresso.setdefault(item["id"], {})[
+                    "codigo_erro"] = "INST-TRAVADO"
+                print("starkos: flatpak install %s travou sem "
+                      "saida por %.0fs; cancelado p/ retomar"
+                      % (item["id"], _inativo_s), flush=True)
+                return False, ("a instalação travou sem dar sinal "
+                               "e foi cancelada; tente de novo "
+                               "(continua do pedaço já baixado)")
+            if _parado():
+                break
+            if _pty_fechou:
+                time.sleep(0.2)
+                continue
             # select c/ timeout: processo morto/pausado nao trava a
             # leitura se um filho segurar o PTY aberto.
             try:
                 prontos, _, _ = select.select([master], [], [], 0.5)
             except (OSError, ValueError):
-                break
+                _pty_fechou = True
+                continue
             if not prontos:
-                if _parado() or proc.poll() is not None:
-                    break
                 continue
             try: dados = os.read(master, 4096)
-            except OSError: break
-            if not dados: break
+            except OSError:
+                _pty_fechou = True
+                continue
+            if not dados:
+                _pty_fechou = True
+                continue
+            _ultima_saida = time.monotonic()
             texto = dados.decode("utf-8", "ignore")
             saida.append(texto)
             limpo = _limpar_saida_terminal(texto)
@@ -5635,12 +6074,15 @@ def _rodar_instalacao_interno(item, _controle=None, _progresso=None):
                     _prog(_loja_progresso[item["id"]]["percento"],
                           parte.strip()[:60])
     finally:
-        os.close(master)
-    try:
-        proc.wait(timeout=3600)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        return False, "a instalação demorou demais e foi cancelada"
+        try: os.close(master)
+        except OSError: pass
+    if proc.poll() is None:
+        # pausar/cancelar: o controle ja mandou SIGTERM/SIGKILL;
+        # espera curta e colhe (nunca wait de 1 h, nunca zumbi)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            _matar_e_colher(proc)
     if _parado():
         # pausar/cancelar matou o flatpak: parcial do OSTree fica p/
         # retomar reaproveitar; quem chama le o motivo no controle.
@@ -5648,6 +6090,8 @@ def _rodar_instalacao_interno(item, _controle=None, _progresso=None):
                        else "download cancelado")
     if proc.returncode == 0:
         _prog(99, "conferindo")
+        if item.get("id") == SOBER_ID:
+            _preconfigurar_sober()  # item 4: pronto antes da 1a abertura
         return True, ""
     # tecnico bruto so no log (journal); p/ tela vai o motivo curto
     # + codigo curto (SBX-CAP/INST-REDE/...). Sandbox/extra ganha
@@ -5692,7 +6136,7 @@ def _instalar_com_correcao_sandbox(item, runner, garantir=None,
 def _conferir_instalado_loja(cid, _verificar=None, tentativas=3):
     """Instalado = o flatpak lista o app (deployment ativo). Returncode 0
     sozinho NAO basta: foi assim que 'instalou' sem estar instalado."""
-    verificar = _verificar or _flatpaks_instalados
+    verificar = _verificar or (lambda: _flatpaks_instalados(_forcar=True))
     for n in range(max(1, tentativas)):
         if cid in verificar():
             return True
@@ -6023,6 +6467,7 @@ class DownloadControle:
         t = threading.Timer(4.0, _kill_depois)
         t.daemon = True
         t.start()
+        _colher_depois(proc)
     def pedir(self, motivo):
         with self._lock:
             if not self._motivo:
@@ -6154,7 +6599,51 @@ def _dl_lista_publica():
             saida.append(_dl_publico(item, p))
         return saida
 
+def _dl_reconciliar():
+    """Mao backend (1.5.1): item "baixando" orfao nao fica orfao.
+    Se o worker morreu (excecao fora do motor, backend reciclado
+    sem passar pelo carregar) ou nao ha controle vivo e o item nao
+    anda ha >90 s, ele volta p/ "na-fila" e o worker acorda --
+    antes enfileirar de novo respondia ja_na_fila p/ sempre e o
+    Joao nao tinha como tentar de novo (Heroic 99%). Worker vivo
+    com controle = motor trabalhando (heartbeat segura o
+    atualizado_em); nao mexe."""
+    agora = int(time.time())
+    acordar = False
+    with _dl_lock:
+        if _dl_itens is None:
+            return False
+        worker = _dl_worker.get("thread")
+        worker_vivo = worker is not None and worker.is_alive()
+        for item in _dl_itens:
+            if item["estado"] != "baixando":
+                continue
+            controle = _dl_controles.get(item["id"])
+            velho = agora - int(item.get("atualizado_em") or 0) > 90
+            if worker_vivo and controle is not None:
+                continue
+            if not velho and worker_vivo:
+                continue
+            if not velho and controle is not None:
+                continue
+            print("starkos: download orfao reconciliado id=%s "
+                  "worker_vivo=%s controle=%s idade=%ss -> na-fila"
+                  % (item["id"], worker_vivo, controle is not None,
+                     agora - int(item.get("atualizado_em") or 0)),
+                  flush=True)
+            item["estado"] = "na-fila"
+            item["etapa"] = "na fila"
+            item["atualizado_em"] = agora
+            _dl_controles.pop(item["id"], None)
+            _dl_sync_loja(item)
+            acordar = True
+        if acordar:
+            _dl_salvar(forcar=True)
+    if acordar:
+        _dl_acordar_worker()
+    return acordar
 def downloads_fila_estado():
+    _dl_reconciliar()
     itens = _dl_lista_publica()
     baixando = next((i["id"] for i in itens
                      if i["estado"] == "baixando"), None)
@@ -7309,8 +7798,8 @@ def desinstalar_acao(data, _runner=None, _fechar=None,
 # XWayland), o processo morria em silencio atras da dashboard.
 STEAM_ID = "com.valvesoftware.Steam"
 _launch_lock = threading.Lock()  # clique duplo nao lanca 2x
-def _flatpaks_sistema():
-    return _flatpaks_escopo("--system")
+def _flatpaks_sistema(_forcar=False):
+    return _flatpaks_escopo("--system", _forcar=_forcar)
 def comando_steam(bigpicture=True, _user=None, _sistema=None):
     """Steam instalada de verdade (usuario OU sistema). Big Picture e o
     padrao (tela cheia, controle; login na tela da propria Steam, senha
@@ -7599,6 +8088,8 @@ def _codigo_erro_instalacao(texto):
     if "permission denied" in baixo or "operation not permitted" in baixo \
             or "permissão" in baixo:
         return "INST-PERM"
+    if "travou sem dar sinal" in baixo:
+        return "INST-TRAVADO"
     return "INST-GERAL"
 def _com_codigo(texto, codigo):
     texto = str(texto or "").strip()
@@ -7739,6 +8230,81 @@ def _comandos_app_loja(cid, escopo, _gamescope=None, _resolucao=None):
              "-w", str(larg), "-h", str(alt), "-f",
              "--force-windows-fullscreen", "--"] + dentro,
             direto]
+# --- Sub-mao sober/teclado (1.5.1, itens 4/5/34): Roblox pronto ---
+# Causa: nada pre-configurava o Sober; defaults oficiais sao
+# allow_gamepad_permission/use_console_experience/discord_rpc_enabled
+# = false (vinegarhq.org/Sober/Configuration) e a sandbox nasce sem
+# --device=input nem Discord IPC -> telas Optional Configuration /
+# Permission Update Required e controle invisivel no login.
+# Correcao idempotente ANTES de abrir (e apos instalar): mescla as 3
+# opcoes no config.json oficial preservando o resto (fflags etc.) e
+# aplica o override exato que a tela pedia. "Download Roblox" nao tem
+# chave documentada: nao inventamos estado do assistente; com config
+# semeada + permissoes prontas as telas nao devem aparecer (a testar
+# com perfil limpo; o download do cliente em si e do Sober).
+_SOBER_OPCOES = {"allow_gamepad_permission": True,
+                 "use_console_experience": True,
+                 "discord_rpc_enabled": True}
+_SOBER_OVERRIDE = ["flatpak", "override", "--user",
+                   "--filesystem=xdg-run/app/com.discordapp.Discord:create",
+                   "--filesystem=xdg-run/discord-ipc-0",
+                   "--device=input", SOBER_ID]
+def _sober_config_caminho(_home=None):
+    return os.path.join(_home or HOME, ".var", "app", SOBER_ID,
+                        "config", "sober", "config.json")
+def _preconfigurar_sober(_runner=None, _home=None, _rodando=None):
+    """Nunca levanta: falha vira log + retorno honesto, abrir segue.
+    Sober rodando: nao mexe no config (ele sobrescreve ao sair) nem
+    no override (so vale na proxima abertura); proxima abertura
+    reaplica. JSON invalido (impede o Sober de abrir, doc oficial):
+    guarda copia .starkos-invalido e semeia config limpa."""
+    rodando = _rodando
+    if rodando is None:
+        inst = _flatpak_instancias(SOBER_ID)
+        rodando = bool(inst)
+    if rodando:
+        return {"ok": True, "adiado": "sober-rodando"}
+    resultado = {"ok": True, "config": False, "override": False}
+    caminho = _sober_config_caminho(_home)
+    try:
+        cfg = {}
+        if os.path.isfile(caminho):
+            try:
+                with open(caminho, encoding="utf-8") as f:
+                    cfg = json.load(f)
+                if not isinstance(cfg, dict):
+                    raise ValueError("config nao e objeto")
+            except Exception:
+                os.replace(caminho, caminho + ".starkos-invalido")
+                cfg = {}
+        if any(cfg.get(k) is not v for k, v in _SOBER_OPCOES.items()):
+            cfg.update(_SOBER_OPCOES)
+            os.makedirs(os.path.dirname(caminho), exist_ok=True)
+            tmp = caminho + ".starkos-tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=4, ensure_ascii=False)
+                f.write("\n")
+            os.replace(tmp, caminho)
+        resultado["config"] = True
+    except Exception as e:
+        resultado.update(ok=False, erro_config=str(e)[:200])
+        print("starkos: sober preconfig config falhou:", e, flush=True)
+    try:
+        r = (_runner or (lambda c: subprocess.run(
+            c, capture_output=True, text=True, timeout=20,
+            **_kwargs_sem_ambient(c))))(list(_SOBER_OVERRIDE))
+        resultado["override"] = getattr(r, "returncode", 1) == 0
+        if not resultado["override"]:
+            resultado["ok"] = False
+            resultado["erro_override"] = (
+                (getattr(r, "stderr", "") or "")[-300:])
+            print("starkos: sober preconfig override falhou:",
+                  resultado["erro_override"], flush=True)
+    except Exception as e:
+        resultado.update(ok=False, erro_override=str(e)[:200])
+        print("starkos: sober preconfig override falhou:", e,
+              flush=True)
+    return resultado
 def _nome_app_externo(app):
     if app == "steam" or app.startswith("steam"):
         return "Steam"
@@ -8191,9 +8757,13 @@ def _lancar_app_externo_real(app, _popen=None, _espera=None, _cmd=None,
     if app not in APPS and not app.startswith("loja:"):
         return {"ok": False, "erro": "app desconhecido"}
     popen = _popen or (lambda c, **k: subprocess.Popen(c, **k))
+    # Mao controle (1.5.1, itens 34/35): app da loja frio (Discord/
+    # Lutris) levava >1.5 s p/ mapear a janela; a janela-home fechava
+    # no fim da espera curta e o cage revelava a Steam atras antes
+    # do app aparecer. 4 s segura a home ate a janela existir.
     espera = _espera if _espera is not None else \
         (6.0 if app == "steam" else 3.0 if app in APPS_WEB
-         else 4.0 if app == "loja:" + SOBER_ID else 1.5)
+         else 4.0 if app.startswith("loja:") else 1.5)
     iniciar_monitor_guide()  # Guide/B ouvidos mesmo sem controle no boot
     # Steam baixando escondida + Joao abriu o app Steam: promove a
     # mesma instancia a visivel (sem 2a Steam, sem fechar ao terminar
@@ -8576,6 +9146,10 @@ def _steam_enviar(escopo, args, _popen=None, _espera=15.0,
         if codigo is not None:
             return codigo == 0, "codigo %s" % codigo
         dormir(0.1)
+    # Mao backend (1.5.1): nao abandonar o Popen no timeout -- ele
+    # virava o filho flatpak ZUMBI do backend (evidencia
+    # 2026-12-19, Zs filho do PID do backend).
+    _matar_e_colher(proc)
     return False, "sem resposta em %ss" % _espera
 def _steam_dl_erro(appid, causa, codigo, erro, **extra):
     r = {"ok": False, "appid": str(appid), "causa": causa,
@@ -9340,6 +9914,10 @@ def _sair_jogo_steam(jid, appid, _finalizar=None):
         r = {"fechou": False, "motivo": "erro %r" % (e,)}
     _steam_launch_log("jogo saiu appid=%s steam_escondida=%s" %
                       (appid, r))
+    try:
+        _abrir_home_sobre_restante("jogo steam saiu " + appid)
+    except Exception:
+        pass
     return True
 def _vigiar_jogo_steam(jid, appid, _processos=None, _dormir=None,
                        _finalizar=None, _installdir=""):
@@ -9544,10 +10122,16 @@ def lancar_jogo_steam(appid, nome="", _origem="", _popen=None,
         # crash). Erro claro; escondida nossa fecha (nao fica
         # invisivel pendurada), Steam do Joao fica aberta.
         espera = max(0.0, float(_espera_confirmar))
+        _t_confirmar = time.monotonic()
         passos = max(1, int(espera / 0.5)) if espera else 1
         for _ in range(passos + 1):
             pids = processos(appid)
             if pids:
+                _steam_launch_log(
+                    "processo confirmado appid=%s em %.1fs "
+                    "(ja_aberta=%s)" % (
+                        appid, time.monotonic() - _t_confirmar,
+                        bool(ja_aberta)))
                 jid, fechado = _registrar_jogo_steam(
                     appid, nome, pids, _vigia=_vigia,
                     _processos=_processos, _dormir=_dormir,
@@ -9615,7 +10199,14 @@ def _fechar_jogo_steam(j, _enviar=None, _dormir=None, _espera=5.0,
     escopo = _steam_dl.get("escopo") or \
         (_steam_escopos() or [None])[0]
     if escopo:
-        enviar = _enviar or (lambda esc, a: _steam_enviar(esc, a))
+        # Mao backend (1.5.1): jogo pausado do Quick Resume esta em
+        # SIGSTOP e NAO escuta o +app_stop; acordar a arvore antes
+        # (era fechar pendurado ate o timeout/erro do Joao). Espera
+        # do enviar curta: fechar inteiro tem que caber bem abaixo
+        # dos ~30 s em que a shell desiste.
+        _pausar(j, pausar=False)
+        enviar = _enviar or (lambda esc, a: _steam_enviar(
+            esc, a, _espera=4.0))
         try:
             enviar(escopo, ["+app_stop", appid])
         except Exception:
@@ -9928,7 +10519,7 @@ def _garantir_ua_youtube_firefox(_perfil=None):
 # CRX assinado + prova no sandbox. Na reserva Firefox o
 # userContent.css e gravado de verdade (mecanismo provado local;
 # seletores seguem a validar na tela dele).
-_YT_CARA_CSS = '/* StarkOS — YouTube TV com cara de StarkOS (1.4.5): SEM fundo\n   atrás de títulos e botões + tema rosa/vermelho (regras 5-10).\n   Pedido do João (2026-12-19): tirar TOTALMENTE o quadrado preto —\n   nada de transparente parcial nem degradê. Fundo = rgba(0,0,0,0);\n   legibilidade vem da sombra no texto/ícones.\n   NÃO é bloqueador: nenhum anúncio é escondido (sem display:none,\n   sem visibility, sem tirar elemento do layout/foco do controle).\n   Só background/box-shadow/text-shadow mudam.\n   ATENÇÃO: seletores genéricos ainda NÃO validados no DOM real do\n   Leanback (youtube.com/tv). Cobertura por superfície: home\n   (cartões/prateleiras), busca, vídeo (controles/título) e cartão\n   patrocinado. Validar no PC: home/busca/vídeo/patrocinado, foco do\n   controle, vídeo claro e escuro, login intacto. Pior caso se o\n   YouTube mudar as classes: o fundo preto volta (kill switch em\n   Ajustes/config youtube_cara_starkos ou STARKOS_YOUTUBE_CARA_STARKOS=0). */\n\n/* 1) Véus/degradês que escurecem atrás do texto (home, vídeo, busca).\n   Pseudo-elementos inclusos: o degradê do Leanback mora neles. */\n[class*="scrim" i],\n[class*="gradient" i],\n[class*="scrim" i]::before, [class*="scrim" i]::after,\n[class*="gradient" i]::before, [class*="gradient" i]::after,\n.ytp-gradient-top, .ytp-gradient-bottom,\n.ytp-gradient-top::before, .ytp-gradient-bottom::before {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: none !important;\n  box-shadow: none !important;\n}\n\n/* 2a) Cartões/prateleiras/painéis/patrocinado: sai só a COR de\n   fundo. A imagem de fundo fica: num tile ela pode ser a capa do\n   vídeo, e apagar capa não é o pedido. O cartão patrocinado\n   continua visível e clicável. */\n[class*="ytlr" i][class*="card" i],\n[class*="ytlr" i][class*="tile" i],\n[class*="ytlr" i][class*="shelf" i],\n[class*="ytlr" i][class*="panel" i],\n[class*="sponsored" i],\n[class*="advert" i],\n[class*="search" i][class*="panel" i] {\n  background-color: rgba(0,0,0,0) !important;\n  box-shadow: none !important;\n}\n\n/* 2b) Overlays/controles sobre o vídeo: cor E imagem de fundo\n   saem (aqui o fundo é véu/degradê, não capa). */\n[class*="ytlr" i][class*="overlay" i],\n[class*="ytlr" i][class*="controls" i],\n[class*="search" i][class*="overlay" i],\n[class*="watch" i][class*="overlay" i],\n[class*="player" i][class*="overlay" i],\n.ytp-chrome-top, .ytp-chrome-bottom {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: none !important;\n  box-shadow: none !important;\n}\n\n/* 3) Título/metadados/botões: fundo nenhum. Elemento focado/\n   selecionado fica de fora — o preenchimento dele é o indicador de\n   foco do controle, não o quadrado preto. */\n[class*="ytlr" i][class*="title" i],\n[class*="ytlr" i][class*="metadata" i],\n[class*="ytlr" i][class*="subtitle" i],\n[class*="ytlr" i][class*="description" i],\n[class*="ytlr" i][class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),\n[class*="sponsored" i] [class*="title" i],\n[class*="sponsored" i] [class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),\n.ytp-title, .ytp-button {\n  background-color: rgba(0,0,0,0) !important;\n  box-shadow: none !important;\n}\n\n/* 4) Legibilidade sem fundo: sombra forte no texto e nos ícones.\n   Focado/selecionado sem sombra (texto sobre o preenchimento de\n   foco precisa continuar limpo). */\nytlr-app,\n[class*="ytlr" i],\n[class*="sponsored" i],\n.ytp-title, .ytp-chrome-top, .ytp-chrome-bottom {\n  text-shadow: 0 2px 10px rgba(0,0,0,.9), 0 0 3px rgba(0,0,0,.95),\n               0 1px 2px rgba(0,0,0,1) !important;\n}\n[class*="ytlr" i] svg,\n[class*="sponsored" i] svg {\n  filter: drop-shadow(0 2px 6px rgba(0,0,0,.9)) !important;\n}\n[class*="ytlr" i][class*="focus" i],\n[class*="ytlr" i][aria-selected="true"],\n[class*="ytlr" i][class*="focus" i] svg,\n[class*="ytlr" i][aria-selected="true"] svg {\n  text-shadow: none !important;\n  filter: none !important;\n}\n\n/* ===== Tema StarkOS (prévia aprovada pelo João, 2026-12-19) =====\n   Rosa/vermelho #ff2e88 -> #ff1744, foco com anel branco + brilho\n   rosa, vidro translúcido com blur nas barras laterais e na busca,\n   cantos arredondados, progresso e botão principal em gradiente.\n   Botão comum continua SEM fundo (regra acima); vidro é só barra\n   lateral/busca, igual à prévia. Sem transform de escala: o\n   Leanback posiciona o foco por conta própria e sobrescrever o\n   transform dele pode desalinhar a navegação. */\n\n/* 5) Barra lateral/guia: vidro escuro translúcido com blur. */\n[class*="ytlr" i][class*="nav" i],\n[class*="ytlr" i][class*="guide" i],\n[class*="ytlr" i][class*="sidebar" i],\n[class*="ytlr" i][class*="rail" i],\n[class*="ytlr" i][class*="drawer" i] {\n  background-color: rgba(20,8,24,.38) !important;\n  background-image: none !important;\n  backdrop-filter: blur(18px) saturate(140%) !important;\n  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;\n  border: 1px solid rgba(255,255,255,.18) !important;\n  border-radius: 34px !important;\n  box-shadow: 0 18px 50px rgba(0,0,0,.35) !important;\n}\n\n/* 6) Busca: pílula de vidro. */\n[class*="search" i][class*="input" i],\n[class*="search" i][class*="box" i],\n[class*="search" i][class*="bar" i],\n[class*="search" i][class*="field" i],\ninput[type="search"] {\n  background-color: rgba(20,8,24,.34) !important;\n  background-image: none !important;\n  backdrop-filter: blur(16px) saturate(140%) !important;\n  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;\n  border: 1px solid rgba(255,255,255,.20) !important;\n  border-radius: 999px !important;\n  color: #fff !important;\n}\n\n/* 7) Cantos arredondados em cartões/capas (avatar fica de fora). */\n[class*="ytlr" i][class*="card" i],\n[class*="ytlr" i][class*="tile" i],\n[class*="thumbnail" i],\n[class*="thumb" i]:not([class*="avatar" i]) {\n  border-radius: 24px !important;\n}\n[class*="ytlr" i] img:not([class*="avatar" i]) {\n  border-radius: 24px !important;\n}\n\n/* 8) Foco do controle: anel branco + brilho rosa (o indicador que\n   o João aprovou na prévia). */\n[class*="ytlr" i][class*="focus" i],\n[class*="ytlr" i][aria-selected="true"] {\n  box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,46,136,.95) !important;\n  border-radius: 24px !important;\n}\n\n/* 9) Botão principal/focado e item selecionado da barra lateral:\n   gradiente rosa->vermelho, pílula, anel + brilho. */\n[class*="ytlr" i][class*="button" i][class*="focus" i],\n[class*="ytlr" i][class*="button" i][aria-selected="true"],\n[class*="primary" i][class*="button" i],\n[class*="sponsored" i] [class*="button" i][class*="focus" i],\n[class*="ytlr" i][class*="nav" i] [class*="focus" i],\n[class*="ytlr" i][class*="guide" i] [class*="focus" i],\n[class*="ytlr" i][class*="nav" i] [aria-selected="true"],\n[class*="ytlr" i][class*="guide" i] [aria-selected="true"] {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: linear-gradient(135deg, #ff2e88, #ff1744) !important;\n  color: #fff !important;\n  border-radius: 999px !important;\n  box-shadow: 0 0 0 3px #fff, 0 0 36px rgba(255,46,136,.95) !important;\n  text-shadow: none !important;\n}\n\n/* 10) Barra de progresso do vídeo: trilho claro translúcido,\n   preenchimento em gradiente rosa com brilho, bolinha branca. */\n.ytp-progress-bar,\n[class*="progress" i][class*="track" i] {\n  background-color: rgba(255,255,255,.32) !important;\n  background-image: none !important;\n  border-radius: 999px !important;\n}\n.ytp-play-progress,\n.ytp-swatch-background-color,\n[class*="progress" i][class*="fill" i],\n[class*="progress" i][class*="played" i],\n[class*="progressbar" i] > * {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: linear-gradient(90deg, #ff2e88, #ff1744) !important;\n  border-radius: 999px !important;\n  box-shadow: 0 0 18px rgba(255,46,136,.9) !important;\n}\n.ytp-scrubber-button,\n[class*="scrubber" i],\n[class*="progress" i][class*="knob" i],\n[class*="progress" i][class*="handle" i] {\n  background-color: #fff !important;\n  background-image: none !important;\n  border-radius: 999px !important;\n  box-shadow: 0 0 0 3px #fff, 0 0 24px rgba(255,46,136,.95) !important;\n}\n\n/* 11) Mao 7 (1.4.6): seletores robustos p/ o DOM real do Leanback\n   (elementos ytlr-* e foco .focused/[tabindex], alem das classes\n   genericas acima). O diagnostico conta quantos casaram; se der\n   zero, Ajustes diz que o YouTube mudou as classes em vez de\n   fingir que o tema aplicou. */\nytlr-app [class*="title" i],\nytlr-app [class*="metadata" i],\nytlr-app [class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),\nytlr-watch [class*="title" i],\nytlr-browse [class*="title" i],\nytlr-search [class*="title" i] {\n  background-color: rgba(0,0,0,0) !important;\n  box-shadow: none !important;\n}\n[class*="ytlr" i][class*="focused" i],\nytlr-app [class*="focused" i],\nytlr-app .focused {\n  box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,46,136,.95) !important;\n  border-radius: 24px !important;\n  text-shadow: none !important;\n}\n'
+_YT_CARA_CSS = '/* StarkOS — YouTube TV com cara de StarkOS (1.4.5): SEM fundo\n   atrás de títulos e botões + tema rosa/vermelho (regras 5-10).\n   Pedido do João (2026-12-19): tirar TOTALMENTE o quadrado preto —\n   nada de transparente parcial nem degradê. Fundo = rgba(0,0,0,0);\n   legibilidade vem da sombra no texto/ícones.\n   NÃO é bloqueador: nenhum anúncio é escondido (sem display:none,\n   sem visibility, sem tirar elemento do layout/foco do controle).\n   Só background/box-shadow/text-shadow mudam.\n   ATENÇÃO: seletores genéricos ainda NÃO validados no DOM real do\n   Leanback (youtube.com/tv). Cobertura por superfície: home\n   (cartões/prateleiras), busca, vídeo (controles/título) e cartão\n   patrocinado. Validar no PC: home/busca/vídeo/patrocinado, foco do\n   controle, vídeo claro e escuro, login intacto. Pior caso se o\n   YouTube mudar as classes: o fundo preto volta (kill switch em\n   Ajustes/config youtube_cara_starkos ou STARKOS_YOUTUBE_CARA_STARKOS=0). */\n\n/* 1) Véus/degradês que escurecem atrás do texto (home, vídeo, busca).\n   Pseudo-elementos inclusos: o degradê do Leanback mora neles. */\n[class*="scrim" i],\n[class*="gradient" i],\n[class*="scrim" i]::before, [class*="scrim" i]::after,\n[class*="gradient" i]::before, [class*="gradient" i]::after,\n.ytp-gradient-top, .ytp-gradient-bottom,\n.ytp-gradient-top::before, .ytp-gradient-bottom::before {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: none !important;\n  box-shadow: none !important;\n}\n\n/* 2a) Cartões/prateleiras/painéis/patrocinado: sai só a COR de\n   fundo. A imagem de fundo fica: num tile ela pode ser a capa do\n   vídeo, e apagar capa não é o pedido. O cartão patrocinado\n   continua visível e clicável. */\n[class*="ytlr" i][class*="card" i],\n[class*="ytlr" i][class*="tile" i],\n[class*="ytlr" i][class*="shelf" i],\n[class*="ytlr" i][class*="panel" i],\n[class*="sponsored" i],\n[class*="advert" i],\n[class*="search" i][class*="panel" i] {\n  background-color: rgba(0,0,0,0) !important;\n  box-shadow: none !important;\n}\n\n/* 2b) Overlays/controles sobre o vídeo: cor E imagem de fundo\n   saem (aqui o fundo é véu/degradê, não capa). */\n[class*="ytlr" i][class*="overlay" i],\n[class*="ytlr" i][class*="controls" i],\n[class*="search" i][class*="overlay" i],\n[class*="watch" i][class*="overlay" i],\n[class*="player" i][class*="overlay" i],\n.ytp-chrome-top, .ytp-chrome-bottom {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: none !important;\n  box-shadow: none !important;\n}\n\n/* 3) Título/metadados/botões: fundo nenhum. Elemento focado/\n   selecionado fica de fora — o preenchimento dele é o indicador de\n   foco do controle, não o quadrado preto. */\n[class*="ytlr" i][class*="title" i],\n[class*="ytlr" i][class*="metadata" i],\n[class*="ytlr" i][class*="subtitle" i],\n[class*="ytlr" i][class*="description" i],\n[class*="ytlr" i][class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),\n[class*="sponsored" i] [class*="title" i],\n[class*="sponsored" i] [class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),\n.ytp-title, .ytp-button {\n  background-color: rgba(0,0,0,0) !important;\n  box-shadow: none !important;\n}\n\n/* 4) Legibilidade sem fundo: sombra forte no texto e nos ícones.\n   Focado/selecionado sem sombra (texto sobre o preenchimento de\n   foco precisa continuar limpo). */\nytlr-app,\n[class*="ytlr" i],\n[class*="sponsored" i],\n.ytp-title, .ytp-chrome-top, .ytp-chrome-bottom {\n  text-shadow: 0 2px 10px rgba(0,0,0,.9), 0 0 3px rgba(0,0,0,.95),\n               0 1px 2px rgba(0,0,0,1) !important;\n}\n[class*="ytlr" i] svg,\n[class*="sponsored" i] svg {\n  filter: drop-shadow(0 2px 6px rgba(0,0,0,.9)) !important;\n}\n[class*="ytlr" i][class*="focus" i],\n[class*="ytlr" i][aria-selected="true"],\n[class*="ytlr" i][class*="focus" i] svg,\n[class*="ytlr" i][aria-selected="true"] svg {\n  text-shadow: none !important;\n  filter: none !important;\n}\n\n/* ===== Tema StarkOS (prévia aprovada pelo João, 2026-12-19) =====\n   Rosa/vermelho #ff2e88 -> #ff1744, foco com anel branco + brilho\n   rosa, vidro translúcido com blur nas barras laterais e na busca,\n   cantos arredondados, progresso e botão principal em gradiente.\n   Botão comum continua SEM fundo (regra acima); vidro é só barra\n   lateral/busca, igual à prévia. Sem transform de escala: o\n   Leanback posiciona o foco por conta própria e sobrescrever o\n   transform dele pode desalinhar a navegação. */\n\n/* 5) Barra lateral/guia: vidro escuro translúcido com blur. */\n[class*="ytlr" i][class*="nav" i],\n[class*="ytlr" i][class*="guide" i],\n[class*="ytlr" i][class*="sidebar" i],\n[class*="ytlr" i][class*="rail" i],\n[class*="ytlr" i][class*="drawer" i] {\n  background-color: rgba(20,8,24,.38) !important;\n  background-image: none !important;\n  backdrop-filter: blur(18px) saturate(140%) !important;\n  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;\n  border: 1px solid rgba(255,255,255,.18) !important;\n  border-radius: 34px !important;\n  box-shadow: 0 18px 50px rgba(0,0,0,.35) !important;\n}\n\n/* 6) Busca: pílula de vidro. */\n[class*="search" i][class*="input" i],\n[class*="search" i][class*="box" i],\n[class*="search" i][class*="bar" i],\n[class*="search" i][class*="field" i],\ninput[type="search"] {\n  background-color: rgba(20,8,24,.34) !important;\n  background-image: none !important;\n  backdrop-filter: blur(16px) saturate(140%) !important;\n  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;\n  border: 1px solid rgba(255,255,255,.20) !important;\n  border-radius: 999px !important;\n  color: #fff !important;\n}\n\n/* 7) Cantos arredondados em cartões/capas (avatar fica de fora). */\n[class*="ytlr" i][class*="card" i],\n[class*="ytlr" i][class*="tile" i],\n[class*="thumbnail" i],\n[class*="thumb" i]:not([class*="avatar" i]) {\n  border-radius: 24px !important;\n}\n[class*="ytlr" i] img:not([class*="avatar" i]) {\n  border-radius: 24px !important;\n}\n\n/* 8) Foco do controle: anel branco + brilho rosa (o indicador que\n   o João aprovou na prévia). */\n[class*="ytlr" i][class*="focus" i],\n[class*="ytlr" i][aria-selected="true"] {\n  box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,46,136,.95) !important;\n  border-radius: 24px !important;\n}\n\n/* 9) Botão principal/focado e item selecionado da barra lateral:\n   gradiente rosa->vermelho, pílula, anel + brilho. */\n[class*="ytlr" i][class*="button" i][class*="focus" i],\n[class*="ytlr" i][class*="button" i][aria-selected="true"],\n[class*="primary" i][class*="button" i],\n[class*="sponsored" i] [class*="button" i][class*="focus" i],\n[class*="ytlr" i][class*="nav" i] [class*="focus" i],\n[class*="ytlr" i][class*="guide" i] [class*="focus" i],\n[class*="ytlr" i][class*="nav" i] [aria-selected="true"],\n[class*="ytlr" i][class*="guide" i] [aria-selected="true"] {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: linear-gradient(135deg, #ff2e88, #ff1744) !important;\n  color: #fff !important;\n  border-radius: 999px !important;\n  box-shadow: 0 0 0 3px #fff, 0 0 36px rgba(255,46,136,.95) !important;\n  text-shadow: none !important;\n}\n\n/* 10) Barra de progresso do vídeo: trilho claro translúcido,\n   preenchimento em gradiente rosa com brilho, bolinha branca. */\n.ytp-progress-bar,\n[class*="progress" i][class*="track" i] {\n  background-color: rgba(255,255,255,.32) !important;\n  background-image: none !important;\n  border-radius: 999px !important;\n}\n.ytp-play-progress,\n.ytp-swatch-background-color,\n[class*="progress" i][class*="fill" i],\n[class*="progress" i][class*="played" i],\n[class*="progressbar" i] > * {\n  background-color: rgba(0,0,0,0) !important;\n  background-image: linear-gradient(90deg, #ff2e88, #ff1744) !important;\n  border-radius: 999px !important;\n  box-shadow: 0 0 18px rgba(255,46,136,.9) !important;\n}\n.ytp-scrubber-button,\n[class*="scrubber" i],\n[class*="progress" i][class*="knob" i],\n[class*="progress" i][class*="handle" i] {\n  background-color: #fff !important;\n  background-image: none !important;\n  border-radius: 999px !important;\n  box-shadow: 0 0 0 3px #fff, 0 0 24px rgba(255,46,136,.95) !important;\n}\n\n/* 1.5.1: marca discreta prova que o tema entrou (Joao via\n   YouTube normal com Ajustes dizendo ligado). Foco generico\n   cobre classe obfuscada do Leanback. */\nbody::after{content:"STARKOS";position:fixed;right:26px;bottom:20px;\n  z-index:2147483646;font:700 15px system-ui,sans-serif;\n  letter-spacing:3px;color:#fff;pointer-events:none;\n  background:linear-gradient(135deg,#ff2e88,#ff1744);\n  border-radius:999px;padding:7px 16px;\n  box-shadow:0 0 0 2px #fff,0 8px 28px rgba(255,46,136,.65)}\n:focus,[aria-selected="true"],[class*="focused" i]{\n  outline:3px solid #fff!important;outline-offset:2px;\n  box-shadow:0 0 34px rgba(255,46,136,.95)!important;\n  border-radius:24px!important}\n/* 11) Mao 7 (1.4.6): seletores robustos p/ o DOM real do Leanback\n   (elementos ytlr-* e foco .focused/[tabindex], alem das classes\n   genericas acima). O diagnostico conta quantos casaram; se der\n   zero, Ajustes diz que o YouTube mudou as classes em vez de\n   fingir que o tema aplicou. */\nytlr-app [class*="title" i],\nytlr-app [class*="metadata" i],\nytlr-app [class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),\nytlr-watch [class*="title" i],\nytlr-browse [class*="title" i],\nytlr-search [class*="title" i] {\n  background-color: rgba(0,0,0,0) !important;\n  box-shadow: none !important;\n}\n[class*="ytlr" i][class*="focused" i],\nytlr-app [class*="focused" i],\nytlr-app .focused {\n  box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,46,136,.95) !important;\n  border-radius: 24px !important;\n  text-shadow: none !important;\n}\n'
 _YT_CARA_MANIFEST = {
     "manifest_version": 3, "name": "StarkOS YouTube TV",
     "version": "1.0.1",
@@ -10128,6 +10719,7 @@ if(H264){
 function aplicarTema(){
   if(!CARA||!naTv())return false;
   var el=document.getElementById("starkos-yt-cara");
+  if(el&&el.textContent!==CSS)el.textContent=CSS;
   if(!el){
     el=document.createElement("style");
     el.id="starkos-yt-cara"; el.textContent=CSS;
@@ -10138,14 +10730,17 @@ function aplicarTema(){
 if(CARA){
   aplicarTema();
   try{new MutationObserver(function(){aplicarTema();})
-    .observe(document.documentElement,{childList:true,subtree:false});}
+    .observe(document.documentElement,{childList:true,subtree:true});}
   catch(e){}
   document.addEventListener("DOMContentLoaded",aplicarTema);
 }
 function postar(rota,corpo,cb){
   try{
-    fetch("http://127.0.0.1:8765"+rota,{method:"POST",
-      headers:{"Content-Type":"application/json"},
+    /* text/plain = pedido simples, sem preflight CORS (o
+       application/json era barrado antes de chegar: diag nunca
+       vinha e o Ajustes dizia "ligado" sem prova nenhuma) */
+    fetch("http://127.0.0.1:8765"+rota,{method:"POST",mode:"no-cors",
+      headers:{"Content-Type":"text/plain"},
       body:JSON.stringify(corpo)})
     .then(function(r){return r.json()})
     .then(function(r){if(cb)cb(r)})
@@ -10180,6 +10775,7 @@ function reportarDiag(){
 var ciclo=0;
 setInterval(function(){
   ciclo++;
+  aplicarTema(); /* Leanback troca head/body: tema volta sozinho */
   if(ciclo%2===0)reportarDiag();
 },1000);
 addEventListener("hashchange",function(){
@@ -10955,8 +11551,28 @@ def lancar_app_externo(app, _popen=None, _espera=None, _cmd=None,
         _nav["estado"] = {"overlay": False,
                           "video_fullscreen": False}
         _nav["direito"] = [0, 0]; _nav["lt"] = _nav["rt"] = False
+    pre_sober = _preconfigurar_sober() if app == SOBER_APP else None
     r = _lancar_app_externo_real(app, _popen=_popen, _espera=_espera,
                                  _cmd=_cmd, _cmds=_cmds, _sinal=_sinal)
+    if pre_sober is not None and r.get("ok"):
+        r = dict(r, sober_preconfig=pre_sober)
+        if not pre_sober.get("ok"):
+            notificar("Roblox",
+                      "Não consegui deixar controle/Discord prontos "
+                      "antes de abrir. Se aparecer tela de permissão, "
+                      "feche e abra o Roblox de novo.")
+    if app == DISCORD_APP and r.get("ok"):
+        # item 34: Discord nao tem controle; Cursor auto igual ao
+        # Navegador/Sober (manual continua mandando: desligar na
+        # Guide nao religa sozinho nesta sessao).
+        _discord_cursor["ativo"] = True
+        c = cursor_acao({"acao": "ligar", "origem": "discord"})
+        r = dict(r, cursor={"ativo": bool(c.get("ativo")),
+                            "origem": "discord"})
+        if not c.get("ativo"):
+            notificar("Discord sem Cursor",
+                      "Aperte o botão do meio e ligue o Cursor "
+                      "para clicar no e-mail.")
     if app == SOBER_APP and r.get("ok"):
         c = _sober_cursor_ligar()
         if c is not None:
@@ -10968,6 +11584,26 @@ def lancar_app_externo(app, _popen=None, _espera=None, _cmd=None,
                 notificar("Roblox sem Cursor",
                           "Aperte o botão do meio e ligue o Cursor "
                           "para clicar em Continue.")
+    # Mao guide 1.5.1 (itens 34/35): app de loja sem controle (ou
+    # parcial: Discord, Lutris, Heroic...) liga Cursor AUTO de
+    # verdade ao abrir -- antes nao existia auto p/ eles e o selo
+    # "auto" era suspenso zumbi sem dispositivo. B = clique direito
+    # (so Navegador tem B=voltar). Guide suspende, fechar religa.
+    if r.get("ok") and app.startswith("loja:") and app not in (SOBER_APP, DISCORD_APP):
+        _meta = next((x for x in LOJA
+                      if "loja:" + x["id"] == app), None)
+        if _meta and _meta.get("controle") in ("sem", "parcial") \
+                and not _cursor["ativo"]:
+            c = cursor_acao({"acao": "ligar", "origem": "auto",
+                             "dono": app})
+            r = dict(r, cursor={"ativo": bool(c.get("ativo")),
+                                "origem": "auto"})
+            if not c.get("ativo"):
+                r["cursor"]["erro"] = c.get(
+                    "erro", "Cursor indisponível")
+                notificar(_meta["nome"] + " sem Cursor",
+                          "Aperte o botão do meio e ligue o Cursor "
+                          "para usar o " + _meta["nome"] + ".")
     if app == "navegador" and r.get("ok"):
         c = cursor_acao({"acao": "ligar", "origem": "navegador"})
         r = dict(r, cursor={"ativo": bool(c.get("ativo"))})
@@ -11500,7 +12136,13 @@ def _snap_candidatos(html):
     itens, por_id = [], {}
     for m in re.finditer(r'"videoId":"([\w-]{11})"', html):
         vid = m.group(1)
-        janela = html[m.start():m.start() + 6000]
+        # janela ate o proximo videoId: sem isso o marcador de
+        # estreia/membros do vizinho filtrava o video bom (1.5.1)
+        prox = html.find('"videoId":"', m.start() + 12)
+        fim = m.start() + 6000
+        if prox != -1:
+            fim = min(fim, prox)
+        janela = html[m.start():fim]
         tit = re.search(r'"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"',
                         janela) or re.search(
             r'"title":\{"simpleText":"((?:[^"\\]|\\.)*)"', janela)
@@ -11514,6 +12156,11 @@ def _snap_candidatos(html):
                           r'\[\{"text":"((?:[^"\\]|\\.)*)"', janela)
         dur = re.search(r'"lengthText":\{[^}]*"simpleText":"([\d:]+)"',
                         janela)
+        if re.search(r'"isUpcoming":true|upcomingEventData|'
+                     r'Members only|Somente para membros|'
+                     r'"badgeStyle":"BADGE_STYLE_TYPE_MEMBERS_ONLY"',
+                     janela):
+            continue  # estreia/membros: embed nao toca
         item = {"video_id": vid,
                 # sem titulo no HTML o oEmbed traz o oficial na confirmacao
                 "titulo": _snap_texto(tit.group(1)) if tit else "",
@@ -11595,7 +12242,9 @@ def _snap_candidatos_json(dados):
     def anda(no):
         if isinstance(no, dict):
             vr = no.get("videoRenderer")
-            if isinstance(vr, dict) and re.fullmatch(
+            if isinstance(vr, dict) and vr.get("upcomingEventData"):
+                pass  # estreia: embed nao toca
+            elif isinstance(vr, dict) and re.fullmatch(
                     r"[\w-]{11}", str(vr.get("videoId", ""))):
                 vid = vr["videoId"]
                 if vid not in vistos:
@@ -12039,6 +12688,16 @@ def _http_json(url, timeout=8):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
+def _http_texto(url, timeout=6, accept_language=None):
+    """GET texto (RSS) com Accept-Language do jogador (1.5.1)."""
+    import urllib.request
+    cab = {"User-Agent": "StarkOS/1.5"}
+    if accept_language:
+        cab["Accept-Language"] = accept_language
+    req = urllib.request.Request(url, headers=cab)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(600000).decode("utf-8", "replace")
+
 def _http_post_json(url, dados, timeout=8):
     req = urllib.request.Request(
         url, data=json.dumps(dados).encode("utf-8"), method="POST",
@@ -12164,8 +12823,21 @@ def _jogos_steam_instalados():
             continue
         for nome in nomes:
             m = re.fullmatch(r"appmanifest_(\d+)\.acf", nome)
-            if m:
-                instalados.add(m.group(1))
+            if not m:
+                continue
+            # item 33: ferramenta tecnica nao conta como jogo
+            # instalado em lugar nenhum (loja/total/Biblioteca).
+            try:
+                txt = open(os.path.join(pasta, nome),
+                           encoding="utf-8", errors="ignore").read()
+            except Exception:
+                txt = ""
+            campo = lambda k: (re.search(
+                r'"%s"\s*"([^"]*)"' % k, txt) or [None, ""])[1]
+            if _steam_tecnico(m.group(1), campo("name"),
+                              campo("installdir")):
+                continue
+            instalados.add(m.group(1))
     return instalados
 
 _loja_cache_lock = threading.Lock()
@@ -12219,11 +12891,16 @@ def _enriquecer_jogos(itens):
     """Instalado (disco) + selo de controle ja conhecido; o que falta e
     buscado em segundo plano (a vitrine nunca espera 24 appdetails)."""
     instalados = _instalados_cacheados()
+    adquiridos = _ids_compras_reais()
     cache = _controle_cacheado()
     faltam = []
     for i in itens:
         i["instalado"] = i["steam_id"] in instalados
-        i["estado"] = "instalado" if i["instalado"] else "nao-instalado"
+        i["adquirido"] = (not i["instalado"]
+                          and ("steam:" + str(i["steam_id"])) in adquiridos)
+        i["estado"] = ("instalado" if i["instalado"]
+                       else "adquirido" if i["adquirido"]
+                       else "nao-instalado")
         i.setdefault("origem", "Steam"); i.setdefault("origens", ["Steam"])
         i.setdefault("fonte_id", "steam")
         conhecido = cache.get(i["steam_id"]) or {}
@@ -12238,7 +12915,7 @@ def _enriquecer_jogos(itens):
                 atual = _ler_json(os.path.join(DATA_DIR, "loja-controle.json"), {})
                 for sid in faltam[:24]:
                     try:
-                        d = _http_json("%s/api/appdetails?appids=%s&cc=br&l=portuguese"
+                        d = _http_json("%s/api/appdetails?appids=%s&cc=br&l=brazilian"
                                        % (_STEAM, sid), timeout=6)[sid]
                         if d.get("success"):
                             atual[sid] = {"controle": _controle_da_steam(d["data"]),
@@ -12260,7 +12937,7 @@ def _embutidos(gratis=None):
     return _enriquecer_jogos(itens)
 
 def _steam_featured():
-    j = _http_json(_STEAM + "/api/featuredcategories?cc=br&l=portuguese")
+    j = _http_json(_STEAM + "/api/featuredcategories?cc=br&l=brazilian")
     def pick(chave):
         vistos, out = set(), []
         for x in (j.get(chave) or {}).get("items") or []:
@@ -12433,7 +13110,7 @@ def _steam_browse(inicio=0, termo="", gratis=False, ofertas=False, embreve=False
     # app/software da Steam (ex.: Wallpaper Engine) sumia da busca.
     # Vitrine sem termo continua so jogos, como antes.
     q = ("%s/search/results/?infinite=1&json=1&count=%d&start=%d"
-         "%s&cc=br&l=portuguese" % (_STEAM, LOJA_PAGINA, inicio,
+         "%s&cc=br&l=brazilian" % (_STEAM, LOJA_PAGINA, inicio,
                                     "" if termo else "&category1=998"))
     q += "&term=" + _quote(termo) if termo else \
         "&filter=" + ("comingsoon" if embreve else "topsellers")
@@ -12810,7 +13487,7 @@ def loja_jogo(sid):
     if not re.fullmatch(r"\d{1,10}", sid):
         return {"ok": False, "erro": "jogo invalido"}
     def buscar():
-        j = _http_json("%s/api/appdetails?appids=%s&cc=br&l=portuguese"
+        j = _http_json("%s/api/appdetails?appids=%s&cc=br&l=brazilian"
                        % (_STEAM, sid), timeout=10)
         entrada = j.get(sid) or {}
         if not entrada.get("success"):
@@ -13091,13 +13768,93 @@ def _noticia_texto(contents):
     t = re.sub(r"\s+", " ", t).strip()
     return t[:240]
 
+def _idioma_pais():
+    """Mao guide 1.5.1 (item 1): fonte UNICA de idioma/pais.
+    Padrao pt-BR/BR (igual ao resto do sistema hoje); config
+    idioma/pais nos Ajustes, quando existir, alimenta so aqui.
+    Noticias seguem a lingua do jogador: EUA=ingles, Brasil=pt-BR."""
+    cfg = {}
+    try:
+        cfg = home_config()
+    except Exception:
+        cfg = {}
+    locale = str(cfg.get("idioma") or "pt-BR")
+    pais = str(cfg.get("pais") or "BR").upper()
+    steam_l = {"pt-BR": "brazilian", "pt": "portuguese",
+               "en": "english", "en-US": "english",
+               "es": "spanish", "es-ES": "spanish"}.get(
+                   locale, locale.split("-")[0])
+    return {"locale": locale, "steam_l": steam_l, "cc": pais,
+            "accept_language": locale + "," + locale.split("-")[0]
+            + ";q=0.9"}
+
+def _noticias_rss(jogo, _fetch_texto=None):
+    """Feed oficial LOCALIZADO da Steam (aceita cc+l, ao contrario
+    do GetNewsForApp, que nao tem parametro de idioma na doc
+    oficial). Jogo que nao publicou na lingua do jogador volta no
+    fallback da Steam (geralmente ingles) -- limite honesto: a
+    Steam nao traduz anuncio de desenvolvedor."""
+    appid = str(jogo.get("appid") or jogo.get("steam_id") or "")
+    if not re.fullmatch(r"\d{1,12}", appid):
+        return []
+    ip = _idioma_pais()
+    url = ("https://store.steampowered.com/feeds/news/app/" + appid
+           + "/?cc=" + ip["cc"] + "&l=" + ip["steam_l"])
+    try:
+        texto = (_fetch_texto(url) if _fetch_texto
+                 else _http_texto(url, timeout=6,
+                                  accept_language=ip["accept_language"]))
+    except Exception:
+        return []
+    if not texto:
+        return []
+    try:
+        import xml.etree.ElementTree as ET
+        raiz = ET.fromstring(texto)
+    except Exception:
+        return []
+    out = []
+    for item in raiz.iter("item"):
+        def _t(tag):
+            el = item.find(tag)
+            return (el.text or "").strip() if el is not None else ""
+        titulo = _sem_tags(_t("title"))
+        if not titulo:
+            continue
+        quando = 0
+        try:
+            from email.utils import parsedate_to_datetime
+            quando = int(parsedate_to_datetime(
+                _t("pubDate")).timestamp())
+        except Exception:
+            quando = 0
+        fotos = _noticia_fotos(_t("description"), appid)
+        out.append({
+            "titulo": titulo[:180],
+            "texto": _noticia_texto(_t("description")),
+            "quando": quando,
+            "foto": fotos["foto"], "foto_mini": fotos["foto_mini"],
+            "capa_jogo": fotos["capa_jogo"],
+            "jogo": str(jogo.get("nome") or "")[:80],
+            "appid": appid, "fonte": "Steam",
+            "url": _t("link")[:400]})
+        if len(out) >= 3:
+            break
+    return out
+
 def _noticias_do_jogo(jogo, _fetch=None):
     appid = str(jogo.get("appid") or jogo.get("steam_id") or "")
     if not re.fullmatch(r"\d{1,12}", appid):
         return []
+    # 1) feed localizado na lingua/pais do jogador
+    if _fetch is None:
+        rss = _noticias_rss(jogo)
+        if rss:
+            return rss
+    # 2) fallback: so anuncio oficial (sem imprensa externa)
     url = ("https://api.steampowered.com/ISteamNews/GetNewsForApp"
            "/v0002/?appid=" + appid + "&count=3&maxlength=1500"
-           "&format=json")
+           "&feeds=steam_community_announcements&format=json")
     try:
         dados = (_fetch(url) if _fetch else _http_json(url, timeout=6))
     except Exception:
@@ -13171,7 +13928,7 @@ def _noticias_jogos_buscar(_fetch=None, _jogos=None):
                 return {"ok": True,
                         "noticias": list(_noticias_jogos_mem["v"]),
                         "fonte": "Steam"}
-        item = _loja_cache().get("noticias_jogos")
+        item = _loja_cache().get("noticias_jogos:" + _idioma_pais()["locale"] + ":v2")
         if item and item.get("v") and agora - item.get("t", 0) < 1800:
             with _noticias_jogos_lock:
                 _noticias_jogos_mem.update(t=item["t"], v=item["v"])
@@ -13221,11 +13978,11 @@ def _noticias_jogos_buscar(_fetch=None, _jogos=None):
         with _noticias_jogos_lock:
             _noticias_jogos_mem.update(t=agora, v=list(unicas))
         try:
-            _loja_cache_gravar("noticias_jogos", unicas)
+            _loja_cache_gravar("noticias_jogos:" + _idioma_pais()["locale"] + ":v2", unicas)
         except Exception:
             pass
     if not unicas:
-        item = _loja_cache().get("noticias_jogos")
+        item = _loja_cache().get("noticias_jogos:" + _idioma_pais()["locale"] + ":v2")
         if item and item.get("v"):
             return {"ok": True, "noticias": list(item["v"]),
                     "fonte": "Steam", "cache": True}
@@ -13460,10 +14217,9 @@ def abrir_steam(data, _popen=None):
                  "Entre na sua conta Steam na tela que abriu; a compra "
                  "acontece na sua conta Steam.")
         nome_jogo = str(data.get("nome") or ("Jogo Steam " + sid))[:120]
-        registrar_compra(nome_jogo, "Steam", "steam:" + sid,
-                         "compra", "aberto-na-steam",
-                         str(data.get("preco") or ""),
-                         str(data.get("capa") or ""))
+        # 1.5.1: so ABRIR a pagina na Steam nao registra compra
+        # (era o Elden Ring fantasma: ele nunca comprou/baixou).
+        # Compra de verdade aparece quando baixar/jogar/instalar.
         recente_acao({"nome": nome_jogo})
     return r
 
@@ -15134,9 +15890,9 @@ def _apps_itens_unificados():
                           caminho="loja:" + i["id"]))
     # app Flatpak instalado fora do catalogo tambem e da biblioteca
     for cid in sorted(_flatpaks_instalados() | _flatpaks_sistema()):
-        if cid in vistos or not re.fullmatch(
-                r"[A-Za-z0-9_.-]+", cid):
-            continue
+        if (cid in vistos or _flatpak_tecnico(cid)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]+", cid)):
+            continue  # runtime/SDK nunca vira app (item 33)
         icone = _icone_local(cid)
         itens.append(_item_unificado(
             "apps", cid, _nome_desktop(cid) or cid.rsplit(".", 1)[-1],
@@ -15717,13 +16473,151 @@ _ARQ_EXT_IMAGEM = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
 _ARQ_EXT_VIDEO = (".mp4", ".mkv", ".webm", ".avi", ".mov")
 _ARQ_PROTEGIDOS = (".config", ".local", ".cache", ".var", ".steam",
                    ".mozilla")
+# Mao lista-arquivos (1.5.1, item 27): Arquivos mostrava
+# Jogos/Downloads/etc. com a maioria vazia e sem dizer o que cada
+# pasta guarda nem quantos itens tem -- o Joao nao sabia se estava
+# completo. Causas: (1) a estrutura so nascia no build da imagem e
+# a sessao recriava so 4 pastas (sem Downloads/Saves/Backups/
+# plataformas); pasta apagada/usuario novo = "ainda nao existe";
+# (2) a raiz nao tinha Galeria/capturas nem Saves (saves de
+# emulador moram em pasta oculta e sumiam da tela); (3) a
+# Compartilhada so aparecia montada, e sem montar a pasta local
+# vazia ~/Compartilhada aparecia pelo Inicio como se fosse ela;
+# (4) nenhum item dizia contagem/vazio antes de entrar.
+# Agora abrir Arquivos garante a estrutura real (idempotente, so
+# dentro de HOME e da compartilhada MONTADA e gravavel), cada
+# pasta diz descricao + contagem real, vazio e honesto e nomeia o
+# que vai morar ali, e Saves/Galeria mostram o conteudo real.
+_ARQ_ESTRUTURA = (
+    ("Jogos", ("PS2", "PSP", "GameCube-Wii", "GBA", "SNES", "ROMs",
+               "Saves", "Backups")),
+    ("Downloads", ()),
+    ("Imagens", ("Capturas",)),
+)
+_ARQ_COMPARTILHADA_SUB = ("Downloads", "ROMs", "Midia", "Backups")
+def _garantir_estrutura_arquivos():
+    """Cria as pastas do jogador se faltarem. Nunca cria nada fora
+    de HOME; na compartilhada so com ela montada e gravavel (pasta
+    local vazia NUNCA passa por C:\\StarkOS). Falha de uma pasta
+    nao derruba a tela: ela aparece como "ainda nao existe"."""
+    for nome, subs in _ARQ_ESTRUTURA:
+        for pasta in [os.path.join(HOME, nome)] + [
+                os.path.join(HOME, nome, s) for s in subs]:
+            try:
+                os.makedirs(pasta, exist_ok=True)
+            except OSError:
+                pass
+    if _compartilhada_montada() and os.access(COMPARTILHADA, os.W_OK):
+        for sub in _ARQ_COMPARTILHADA_SUB:
+            try:
+                os.makedirs(os.path.join(COMPARTILHADA, sub),
+                            exist_ok=True)
+            except OSError:
+                pass
+def _arq_contagem(pasta):
+    """Itens visiveis (sem oculto/config) direto na pasta, ou None
+    se nao deu p/ ler. E o numero que a tela mostra antes de
+    entrar: pasta vazia diz 0, nao finge conteudo."""
+    try:
+        return sum(1 for n in os.listdir(pasta)
+                   if not n.startswith("."))
+    except OSError:
+        return None
+# Saves reais dos emuladores (mesmas fontes do backup_saves): sem
+# isto a pasta Saves parecia vazia com save existindo na oculta.
+_ARQ_FONTES_SAVES = (
+    ("Saves do PCSX2 (PS2)",
+     os.path.join(HOME, ".config", "PCSX2", "memcards")),
+    ("Saves do RetroArch",
+     os.path.join(HOME, ".config", "retroarch", "saves")),
+    ("Saves do Dolphin (GameCube/Wii)",
+     os.path.join(HOME, ".local", "share", "dolphin-emu", "GC")),
+    ("Saves do PPSSPP (PSP)", os.path.join(HOME, ".ppsspp")),
+)
+_ARQ_DESCRICOES = {
+    JOGOS: "Jogos de emulador, por plataforma",
+    DOWNLOADS: "O que voce baixar fica aqui",
+    os.path.join(HOME, "Imagens", "Capturas"):
+        "Capturas de tela e replays (a Galeria)",
+    os.path.join(HOME, "Imagens"): "Fotos e papeis de parede",
+    os.path.join(JOGOS, "Saves"):
+        "Saves guardados pelo StarkOS e dos emuladores",
+    os.path.join(JOGOS, "Backups"): "Copias de saves com data",
+    HOME: "Suas pastas neste sistema",
+    COMPARTILHADA: "C:\\StarkOS no disco do Windows",
+}
+_ARQ_VAZIO = {
+    JOGOS: "Nenhum jogo aqui ainda. Baixe na Stark Store ou "
+           "coloque o jogo na pasta da plataforma dele.",
+    DOWNLOADS: "Nada baixado ainda. O que voce baixar pelo "
+               "Navegador ou pela Stark Store aparece aqui.",
+    os.path.join(HOME, "Imagens", "Capturas"):
+        "Nenhuma captura ainda. Aperte o botao do meio e escolha "
+        "Capturar tela; ela aparece aqui e na Galeria.",
+    os.path.join(HOME, "Imagens"):
+        "Nenhuma foto ainda. Fotos e papeis de parede ficam aqui; "
+        "capturas ficam em Galeria.",
+    os.path.join(JOGOS, "Saves"):
+        "Nenhum save guardado ainda. Saves de emulador e copias "
+        "feitas ao desinstalar aparecem aqui.",
+    os.path.join(JOGOS, "Backups"):
+        "Nenhum backup ainda. Ajustes > Armazenamento > Backup "
+        "de saves cria a copia com data aqui.",
+    COMPARTILHADA:
+        "Vazia por enquanto. Downloads, ROMs, midia e backups "
+        "guardados aqui aparecem no StarkOS e no Windows 10.",
+}
+def _arq_contagem_raiz(nome, pasta):
+    """Contagem honesta da raiz: Jogos conta JOGO de verdade (nao
+    as 8 subpastas vazias da estrutura), Saves soma as fontes dos
+    emuladores e Galeria soma a pasta antiga -- o numero da tela
+    e o conteudo que ele vai achar ao entrar."""
+    if nome == "Jogos":
+        total, pilha, visitadas = 0, [pasta], 0
+        while pilha and visitadas < 2000:
+            atual = pilha.pop()
+            visitadas += 1
+            try:
+                entradas = list(os.scandir(atual))
+            except OSError:
+                continue
+            for e in entradas:
+                if e.name.startswith("."):
+                    continue
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if atual == pasta and e.name in (
+                                "Saves", "Backups"):
+                            continue
+                        pilha.append(e.path)
+                    elif os.path.splitext(e.name)[1].lower() \
+                            in ARQUIVOS_JOGO:
+                        total += 1
+                except OSError:
+                    continue
+        return total
+    base = _arq_contagem(pasta)
+    if base is None:
+        return None
+    if nome == "Saves":
+        return base + sum(_arq_contagem(f) or 0
+                          for _r, f in _ARQ_FONTES_SAVES
+                          if os.path.isdir(f))
+    if nome == "Galeria":
+        antiga = os.path.join(HOME, "Capturas")
+        return base + ((_arq_contagem(antiga) or 0)
+                       if os.path.isdir(antiga) else 0)
+    return base
 def _arq_raizes():
-    raizes = [("Jogos", JOGOS), ("Downloads", DOWNLOADS),
-              ("Imagens", os.path.join(HOME, "Imagens")),
-              ("Início", HOME)]
-    if _compartilhada_montada():
-        raizes.append(("Compartilhada (Windows)", COMPARTILHADA))
-    return raizes
+    # Ordem do uso dele: jogos, baixados, galeria, saves, fotos,
+    # compartilhada (sempre listada, montada ou nao -- ver
+    # arquivos_listar) e o Inicio por ultimo.
+    return [("Jogos", JOGOS), ("Downloads", DOWNLOADS),
+            ("Galeria", os.path.join(HOME, "Imagens", "Capturas")),
+            ("Saves", os.path.join(JOGOS, "Saves")),
+            ("Imagens", os.path.join(HOME, "Imagens")),
+            ("Compartilhada (Windows)", COMPARTILHADA),
+            ("Início", HOME)]
 def _arq_dentro(caminho):
     """Realpath dentro de HOME ou da compartilhada, senao None."""
     if not caminho or not isinstance(caminho, str):
@@ -15762,18 +16656,46 @@ def _arq_item(caminho):
             "tipo": _arq_tipo(nome, eh_pasta),
             "tamanho": tamanho, "quando": quando}
 def arquivos_listar(caminho=""):
-    """GET /api/arquivos[?caminho=]: sem caminho = as pastas dele;
-    com caminho = conteudo da pasta (pastas primeiro, A-Z)."""
+    """GET /api/arquivos[?caminho=]: sem caminho = as pastas dele
+    (estrutura garantida, descricao e contagem reais, Compartilhada
+    honesta mesmo sem montar); com caminho = conteudo real da
+    pasta (pastas primeiro, A-Z, contagem de cada subpasta e
+    estado vazio que diz o que mora ali)."""
+    _garantir_estrutura_arquivos()
     if not caminho:
         itens = []
         for nome, pasta in _arq_raizes():
             item = _arq_item(pasta)
             item["nome"] = nome
-            item["existe"] = os.path.isdir(pasta)
+            item["descricao"] = _ARQ_DESCRICOES.get(pasta, "")
+            if pasta == COMPARTILHADA and not _compartilhada_montada():
+                # Sem montar, ~/Compartilhada e so uma pasta local
+                # vazia: mostrar como aberta seria mentira (item
+                # 27). O bloco existe, diz o estado e nao entra.
+                item["existe"] = False
+                item["contagem"] = None
+                item["estado"] = "nao-montada"
+                item["descricao"] = (
+                    "Nao abriu agora. Ajustes > Armazenamento > "
+                    "Tentar abrir de novo.")
+            else:
+                item["existe"] = os.path.isdir(pasta)
+                item["contagem"] = (_arq_contagem_raiz(nome, pasta)
+                                    if item["existe"] else None)
+                if pasta == COMPARTILHADA:
+                    item["estado"] = "montada"
             itens.append(item)
         return {"ok": True, "caminho": "", "nome": "Arquivos",
-                "pai": None, "itens": itens}
+                "pai": None, "itens": itens, "vazio": False,
+                "descricao": "Suas pastas de verdade, com o que "
+                             "tem dentro de cada uma."}
     real = _arq_dentro(caminho)
+    if (real and os.path.realpath(COMPARTILHADA) == real
+            and not _compartilhada_montada()):
+        return {"ok": False, "estado": "nao-montada",
+                "erro": "A pasta compartilhada (C:\\StarkOS) nao "
+                        "abriu agora. Ajustes > Armazenamento > "
+                        "Tentar abrir de novo."}
     if not real or not os.path.isdir(real):
         return {"ok": False,
                 "erro": "Essa pasta não existe mais ou fica fora "
@@ -15790,16 +16712,58 @@ def arquivos_listar(caminho=""):
         p = os.path.join(real, nome)
         if _arq_dentro(p) != os.path.realpath(p):
             continue  # link p/ fora das raizes nao aparece
-        itens.append(_arq_item(p))
+        if (os.path.realpath(p) == os.path.realpath(COMPARTILHADA)
+                and not _compartilhada_montada()):
+            continue  # pasta local vazia nao finge ser C:\\StarkOS
+        item = _arq_item(p)
+        if item["tipo"] == "pasta":
+            item["contagem"] = _arq_contagem(p)
+            item["descricao"] = _ARQ_DESCRICOES.get(p, "")
+        itens.append(item)
+    # Saves: alem do que esta em Jogos/Saves, as pastas reais de
+    # save de cada emulador que existir (leitura pela tela; apagar
+    # continua barrado p/ pasta oculta em arquivos_acao).
+    if real == os.path.realpath(os.path.join(JOGOS, "Saves")):
+        for rotulo, fonte in _ARQ_FONTES_SAVES:
+            if os.path.isdir(fonte) and _arq_contagem(fonte):
+                item = _arq_item(fonte)
+                item["nome"] = rotulo
+                item["contagem"] = _arq_contagem(fonte)
+                item["descricao"] = "Save de verdade do emulador"
+                itens.append(item)
+    # Galeria: captura antiga em ~/Capturas (sessao antiga) nao
+    # some -- entra como pasta irma com o conteudo real dela.
+    if real == os.path.realpath(
+            os.path.join(HOME, "Imagens", "Capturas")):
+        antiga = os.path.join(HOME, "Capturas")
+        if os.path.isdir(antiga) and _arq_contagem(antiga):
+            item = _arq_item(antiga)
+            item["nome"] = "Capturas antigas"
+            item["contagem"] = _arq_contagem(antiga)
+            item["descricao"] = "Capturas guardadas na pasta antiga"
+            itens.append(item)
     itens.sort(key=lambda i: (i["tipo"] != "pasta",
                               i["nome"].lower()))
     pai = os.path.dirname(real)
-    if _arq_dentro(pai) is None or real in {
-            os.path.realpath(pasta) for _n, pasta in _arq_raizes()}:
-        pai = ""  # pasta-raiz: B volta p/ a lista das pastas dele
+    fontes_saves = {os.path.realpath(f)
+                    for _r, f in _ARQ_FONTES_SAVES}
+    if (_arq_dentro(pai) is None or real in fontes_saves
+            or real in {os.path.realpath(pasta)
+                        for _n, pasta in _arq_raizes()}):
+        pai = ""  # pasta-raiz/fonte de save: B volta p/ as pastas
+    nome_tela = {os.path.realpath(p): n for n, p in _arq_raizes()}
+    nome_tela.update({os.path.realpath(f): r
+                      for r, f in _ARQ_FONTES_SAVES})
     return {"ok": True, "caminho": real,
-            "nome": os.path.basename(real) or real,
+            "nome": nome_tela.get(real)
+                    or os.path.basename(real) or real,
             "pai": pai, "itens": itens[:500],
+            "total": len(itens), "vazio": not itens,
+            "descricao": _ARQ_DESCRICOES.get(real, ""),
+            "descricao_vazia": _ARQ_VAZIO.get(
+                real,
+                "Pasta vazia. O que voce guardar aqui aparece "
+                "nesta tela."),
             "cortado": len(itens) > 500}
 def arquivos_acao(data):
     """POST /api/arquivos {acao: abrir|apagar, caminho, confirmar}."""
@@ -15995,6 +16959,9 @@ def _conta_publica(c, completa=False):
     if not c: return None
     jogados = sorted(c.get("jogados", {}).values(),
                      key=lambda j: -j.get("ultimo_em", 0))
+    # compras fantasma antigas (so abriu a pagina na Steam) somem
+    compras_reais = [x for x in c.get("compras", [])
+                     if x.get("estado") != "aberto-na-steam"]
     pub = {"id": c["id"], "gamertag": c.get("gamertag", ""),
            "nome_exibicao": c.get("nome_exibicao", c.get("gamertag", "")),
            "nome_pessoal": c.get("nome_pessoal", ""),
@@ -16010,14 +16977,14 @@ def _conta_publica(c, completa=False):
                                  if j.get("tipo") != "app"),
            "segundos_apps": sum(int(j.get("segundos", 0)) for j in jogados
                                 if j.get("tipo") == "app"),
-           "total_compras": len(c.get("compras", [])),
+           "total_compras": len(compras_reais),
            "mensagens_nao_lidas": sum(1 for m in c.get("mensagens", [])
                                       if not m.get("lida"))}
     if completa:
         pub.update({"biblioteca": list(c.get("biblioteca", [])),
                     "jogados": jogados,
                     "compras": sorted(
-                        c.get("compras", []),
+                        compras_reais,
                         key=lambda x: -(x.get("ordem")
                                         or x.get("quando", 0) * 10**9)),
                     "mensagens": sorted(c.get("mensagens", []),
@@ -16026,6 +16993,13 @@ def _conta_publica(c, completa=False):
                     "conquistas_reservado": True})
     return pub
 def conta_estado(rapido=False):
+    # Mao backend (1.5.1): detectar Steam/flatpak ANTES do lock.
+    # Dentro do _contas_lock, um flatpak list lento (instalacao em
+    # andamento) segurava registrar_jogado/checkpoint e o Reiniciar
+    # interface atras dele por dezenas de segundos.
+    ps = {} if rapido else perfil_steam()
+    instalada = False if rapido else STEAM_ID in (
+        _flatpaks_instalados() | _flatpaks_sistema())
     with _contas_lock:
         d = _contas_ler()
         atual = d["contas"].get(d.get("atual") or "")
@@ -16033,10 +17007,7 @@ def conta_estado(rapido=False):
         # perfil. Sem senha, sem login feito pelo StarkOS.
         # rapido: salvar foto/nome nao espera detectar Steam/flatpak
         # (era a demora de segundos p/ foto aparecer na home)
-        ps = {} if rapido else perfil_steam()
         vinc = (atual.get("steam") or {}) if atual else {}
-        instalada = False if rapido else STEAM_ID in (
-            _flatpaks_instalados() | _flatpaks_sistema())
         logada = bool(ps.get("logado"))
         mesma = bool(vinc.get("vinculada")) and logada and (
             not vinc.get("conta")
@@ -18083,8 +19054,10 @@ def atualizacao_resumo():
 # analogico esquerdo move, A (BTN_SOUTH) clique esquerdo, B direito.
 # Botao do meio desliga (evento guide p/ o shell fechar).
 _cursor = {"ativo": False, "fd": None, "eixos": [0, 0], "thread": None,
-           "origem": None, "suspenso": False}
+           "origem": None, "suspenso": False, "suspenso_dono": None}
 SOBER_APP = "loja:" + SOBER_ID
+DISCORD_APP = "loja:com.discordapp.Discord"
+_discord_cursor = {"ativo": False}
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
@@ -18132,13 +19105,69 @@ def _cursor_avisar():
     """Item 5: TODA mudanca de estado avisa as DUAS janelas da shell
     (antes so desligar avisava, e ligar pelo menu deixava a home
     achando que estava desligado). Backend = fonte da verdade."""
+    # Mao guide 1.5.1 (item 7): UM evento so, com dono; sem o
+    # cursor-desligado duplicado que dessincronizava o selo "auto".
     ev = {"tipo": "cursor", "ativo": bool(_cursor["ativo"]),
           "origem": _cursor.get("origem"),
-          "suspenso": bool(_cursor.get("suspenso"))}
+          "suspenso": bool(_cursor.get("suspenso")),
+          "suspenso_dono": _cursor.get("suspenso_dono")}
     _evento(ev); _evento(dict(ev), "menu")
-    if not _cursor["ativo"]:
-        _evento({"tipo": "cursor-desligado"})
-        _evento({"tipo": "cursor-desligado"}, "menu")
+    print("starkos: CURSOR ativo=%s origem=%s suspenso=%s dono=%s "
+          "frente=%s" % (ev["ativo"], ev["origem"], ev["suspenso"],
+                         ev["suspenso_dono"], _frente_app()),
+          flush=True)
+# --- Teclado ao clicar no campo (itens 5/34) ---
+# App nativo/Electron nao tem extensao de campo (so o Navegador tem):
+# clicar username/e-mail nao avisava ninguem. Nos apps de login
+# conhecidos, clique do Cursor abre o teclado StarkOS (destino app,
+# sem Enter automatico) nas 2 primeiras confirmacoes (usuario+senha
+# / e-mail+senha); depois so Y/Guide, p/ clique em canal/botao nao
+# abrir teclado p/ sempre. B cancela sem digitar e a seta volta.
+_LOGIN_TECLADO = {SOBER_APP: ("Nome de usuário do Roblox", "email"),
+                  DISCORD_APP: ("E-mail ou usuário do Discord",
+                                "email")}
+def _login_teclado_arquivo(app, _cfg=None):
+    nome = "teclado-login-" + re.sub(r"[^a-z0-9]+", "-",
+                                     app.lower()) + ".json"
+    return os.path.join(_cfg or CFG_DIR, nome)
+def _login_teclado_confirmacoes(app, _cfg=None):
+    try:
+        with open(_login_teclado_arquivo(app, _cfg),
+                  encoding="utf-8") as f:
+            return int(json.load(f).get("confirmacoes", 0))
+    except Exception:
+        return 0
+def _login_teclado_registrar(app, _cfg=None):
+    n = _login_teclado_confirmacoes(app, _cfg) + 1
+    try:
+        os.makedirs(_cfg or CFG_DIR, exist_ok=True)
+        with open(_login_teclado_arquivo(app, _cfg), "w",
+                  encoding="utf-8") as f:
+            json.dump({"confirmacoes": n}, f)
+    except OSError:
+        pass
+    return n
+def _abrir_teclado_login(app, origem="clique-campo", _popen=None):
+    rotulo, tipo = _LOGIN_TECLADO.get(app, ("Digite", ""))
+    return abrir_teclado_web(origem=origem, destino="app",
+                             rotulo=rotulo, tipo=tipo,
+                             sem_envio=True, _popen=_popen)
+def _cursor_clique_campo(app, _agendar=None):
+    """Clique soltou num app de login ainda nao concluido: agenda o
+    teclado (folga p/ o campo focar). Retorna True se agendou."""
+    if app not in _LOGIN_TECLADO:
+        return False
+    if _login_teclado_confirmacoes(app) >= 2:
+        return False
+    if _teclado_web.get("aberto") or _menu_na_frente():
+        return False
+    def _depois():
+        time.sleep(0.35)
+        if _frente_app() == app and not _menu_na_frente():
+            _abrir_teclado_login(app)
+    (_agendar or (lambda f: threading.Thread(
+        target=f, daemon=True).start()))(_depois)
+    return True
 def _cursor_evento(tipo, codigo, valor):
     if _navegador_na_frente() and (
             (tipo == 1 and (codigo in _NAV_BOTOES
@@ -18152,9 +19181,12 @@ def _cursor_evento(tipo, codigo, valor):
     elif tipo == 1 and codigo == BTN_SOUTH:  # A = clique esquerdo
         cursor_clicar("esquerdo", valor == 1)
         if valor == 1 and _cursor.get("origem") == "sober":
-            _sober_cursor_clique()  # clicou Continue: agenda voltar
+            _sober_cursor_clique()
+        if valor == 0:
+            # automatico ou manual: clicou no campo, teclado abre
+            _cursor_clique_campo(_frente_app())
     elif tipo == 1 and codigo == BTN_EAST:  # B
-        if _app_web_frente() == "navegador":
+        if _frente_app() == "navegador":  # frente real (1.5.1)
             # No Navegador B VOLTA (console), nao e clique direito:
             # escapavel sempre, sem precisar do menu. X = direito.
             if valor == 1: voltar_app_web()
@@ -18222,16 +19254,24 @@ def _cursor_loop():
         if vigia >= 30:  # ~0,5 s: Navegador morreu? seta morre junto
             vigia = 0
             if (((_cursor.get("origem") == "navegador"
-                    and _app_web_frente() != "navegador")
+                    and _frente_app() != "navegador")
                  or (_cursor.get("origem") == "sober"
-                     and _frente_app() != SOBER_APP))
+                     and _frente_app() != SOBER_APP)
+                 or (_cursor.get("origem") == "auto"
+                     and _frente_app() != _cursor.get("dono"))
+                 or (_cursor.get("origem") == "discord"
+                     and _frente_app() != DISCORD_APP))
                     and not _menu_janela["aberto"]
                     and not _teclado_web["aberto"]):
                 # app do Cursor automatico morreu/saiu da frente:
                 # a seta morre junto, controle volta p/ quem esta
                 if _cursor.get("origem") == "sober":
                     _sober_cursor["ativo"] = False
-                cursor_acao({"acao": "desligar"}); break
+                if _cursor.get("origem") == "discord":
+                    _discord_cursor["ativo"] = False
+                # suspenso morre com o dono (sem selo "auto" zumbi)
+                cursor_acao({"acao": "desligar",
+                             "cancelar_suspenso": True}); break
         time.sleep(1 / 60)
 _UDEV_UINPUT = ('KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", '
                 'MODE="0660", TAG+="uaccess"\n')
@@ -18274,11 +19314,12 @@ def cursor_acao(data, _criar=None):
         # Ligar pela Guide com o Navegador atras (suspenso ou nao)
         # continua Cursor DO Navegador: B volta e o meio abre a
         # Guide. Manual por cima prenderia o Joao sem B/meio.
-        if origem == "manual" \
-                and _app_web_frente() == "navegador":
+        if origem == "manual" and _frente_app() == "navegador":
             origem = "navegador"
         if _cursor["ativo"]:
             _cursor["origem"] = origem; _cursor["suspenso"] = False
+            _cursor["suspenso_dono"] = None
+            _cursor["dono"] = data.get("dono") or _frente_app()
             _cursor_avisar()
             return {"ok": True, "ativo": True, "origem": origem,
                     "suspenso": False}
@@ -18307,8 +19348,16 @@ def cursor_acao(data, _criar=None):
             return {"ok": False, "ativo": False,
                     "erro": "Cursor não ligou: " + str(e)}
         _cursor.update(ativo=True, eixos=[0, 0], origem=origem,
-                       suspenso=False)
+                       suspenso=False, suspenso_dono=None,
+                       dono=data.get("dono") or _frente_app())
         _iso_aplicar()  # jogo nao recebe o controle; so o cursor
+        # Mao guide 1.5.1: motion inicial minimo -- cliente que so
+        # mostra a seta no 1o movimento (Electron/XWayland/gamescope)
+        # ficava sem seta visivel ate mexer no analogico.
+        try:
+            cursor_mover(1, 0); cursor_mover(-1, 0)
+        except OSError:
+            pass
         _cursor["thread"] = threading.Thread(target=_cursor_loop, daemon=True)
         _cursor["thread"].start()
         registrar_evento("cursor")
@@ -18320,8 +19369,29 @@ def cursor_acao(data, _criar=None):
         return {"ok": True, "ativo": True, "origem": origem,
                 "suspenso": False}
     if acao == "desligar":
+        # Desligar MANUAL na Guide (shell manda manual=True) encerra
+        # o Cursor automatico de login: Sober marca boas-vindas ok
+        # (controle inteiro p/ o jogo, Y volta a ser do jogo) e
+        # Discord nao religa sozinho. Suspender p/ Guide/teclado
+        # (sem manual) preserva o retorno automatico.
+        if data.get("manual") and _cursor.get("origem") == "sober":
+            _sober_cursor_desligar("manual na Guide",
+                                   _acao=lambda d: {"ok": True})
+        if data.get("manual") and _cursor.get("origem") == "discord":
+            _discord_cursor["ativo"] = False
         # Estado cai ANTES de destruir o dispositivo e as janelas sao
         # avisadas na hora: aviso "desligado" nunca mente (item 5).
+        # Mao guide 1.5.1 (item 7): estacionar a seta no canto ANTES
+        # de destruir o uinput -- destruir nao manda ninguem esconder
+        # a seta (cage/XWayland/gamescope seguiam desenhando a ultima
+        # imagem: "desligado mas visivel"). Canto = fora da vista em
+        # qualquer camada. Mitigacao ate o teste A/B no PC provar a
+        # camada (ver RELATORIO).
+        if _cursor["fd"] is not None:
+            try:
+                cursor_mover(-10000, -10000)
+            except OSError:
+                pass
         _cursor["ativo"] = False; _cursor["eixos"] = [0, 0]
         if _cursor["fd"] is not None:
             try: fcntl.ioctl(_cursor["fd"], UI_DEV_DESTROY)
@@ -18334,6 +19404,7 @@ def cursor_acao(data, _criar=None):
         # explicito da Guide cancela o retorno automatico
         if data.get("cancelar_suspenso"):
             _cursor["suspenso"] = False
+            _cursor["suspenso_dono"] = None
         _iso_aplicar()  # so solta se nenhum overlay estiver aberto
         _cursor_avisar()
         return {"ok": True, "ativo": False,
@@ -18348,23 +19419,38 @@ def cursor_acao(data, _criar=None):
         return {"ok": True, "ativo": _cursor["ativo"],
                 "origem": _cursor.get("origem"),
                 "suspenso": bool(_cursor.get("suspenso")),
+                "suspenso_dono": _cursor.get("suspenso_dono"),
+                "dono": _cursor.get("dono"),
                 "disponivel": _uinput_disponivel()}
     return {"ok": False, "erro": "acao desconhecida: " + str(acao)}
 def _cursor_religar_navegador():
-    """Voltou do menu/teclado p/ o Navegador (ou p/ o boas-vindas
-    do Sober): a seta automatica religa sozinha (nunca deixar o
-    Joao sem seta la dentro)."""
-    if (_app_web_frente() == "navegador" and not _cursor["ativo"]
-            and not _menu_janela["aberto"]
-            and not _teclado_web["aberto"]):
-        _cursor["suspenso"] = False
+    """Voltou do menu/teclado p/ o app dono da seta automatica:
+    religa sozinha. Mao guide 1.5.1: so religa se estava SUSPENSO
+    com dono e esse dono voltou a frente -- cancelar o auto na
+    Guide agora vale (antes religava mesmo cancelado) e suspenso
+    de outro app nao religa sobre o app errado."""
+    if _cursor["ativo"] or _menu_janela["aberto"] \
+            or _teclado_web["aberto"]:
+        return None
+    frente = _frente_app()
+    if frente == "navegador" and _cursor.get("suspenso"):
         return cursor_acao({"acao": "ligar", "origem": "navegador"})
-    if (_sober_cursor.get("ativo") and not _cursor["ativo"]
-            and _frente_app() == SOBER_APP
-            and not _menu_janela["aberto"]
-            and not _teclado_web["aberto"]):
+    if (_sober_cursor.get("ativo") and frente == SOBER_APP):
         _cursor["suspenso"] = False
         return cursor_acao({"acao": "ligar", "origem": "sober"})
+    if (_discord_cursor.get("ativo") and frente == DISCORD_APP):
+        _cursor["suspenso"] = False
+        return cursor_acao({"acao": "ligar", "origem": "discord"})
+    if (_cursor.get("suspenso") and frente
+            and _cursor.get("suspenso_dono") == frente):
+        return cursor_acao({"acao": "ligar", "origem": "auto",
+                            "dono": frente})
+    # suspenso de dono que nao esta mais na frente = zumbi: limpa
+    if _cursor.get("suspenso") and \
+            _cursor.get("suspenso_dono") not in (None, frente):
+        _cursor["suspenso"] = False
+        _cursor["suspenso_dono"] = None
+        _cursor_avisar()
     return None
 
 # --- Mao 7 (1.4.9): Cursor automatico SO no boas-vindas do Sober ---
@@ -18423,22 +19509,13 @@ def _sober_cursor_desligar(motivo="", _acao=None, _marcar=True,
     return {"ok": True, "ativo": _cursor["ativo"]}
 def _sober_cursor_clique(_dormir=None, _acao=None, _marcador=None,
                          _espera=4.0):
-    """A clicou no boas-vindas: folga curta (tela troca/download
-    comeca) e a seta desliga sozinha. Clique novo na folga adia
-    (errou o botao e clicou de novo nao perde a seta no meio)."""
+    """Item 5 (1.5.1): clique NAO desliga mais a seta. Antes: 4 s
+    apos o 1o clique (Continue) o Cursor sumia e marcava boas-vindas
+    ok p/ sempre -- no login (username/senha) ele ficava sem seta e
+    sem controle (gamepad sem permissao). Agora a seta fica durante
+    todo o login; quem entrega o controle ao jogo e o desligar
+    manual na Guide (marca o marcador) ou fechar o Roblox."""
     _sober_cursor["cliques"] += 1
-    _sober_cursor["geracao"] += 1
-    geracao = _sober_cursor["geracao"]
-    def _depois():
-        (_dormir or time.sleep)(_espera)
-        if (_sober_cursor.get("ativo")
-                and _sober_cursor["geracao"] == geracao):
-            _sober_cursor_desligar("Continue clicado", _acao=_acao,
-                                   _marcador=_marcador)
-    if _dormir is not None:  # teste: sincrono, sem thread
-        _depois()
-    else:
-        threading.Thread(target=_depois, daemon=True).start()
     return _sober_cursor["cliques"]
 
 # --- Teclado StarkOS no Navegador (item 4, 1.4.2) ---
@@ -18457,7 +19534,8 @@ _teclado_web = {"aberto": False, "valor": "", "senha": False,
                 # mao 10: destino "campo" (Navegador, substitui o
                 # campo) ou "app" (jogo/app/YouTube atras, digita a
                 # string inteira sem apagar o que ja estava la)
-                "destino": "campo", "tipo": "", "frente": ""}
+                "destino": "campo", "tipo": "", "frente": "",
+                "frente_app": ""}
 # Watchdog do teclado web (mao 5, 1.4.8 -- nunca prende o Joao):
 # janela que nunca aparece (Firefox nao abriu/caiu), janela que some
 # sem cancelar (polling de eventos para) ou teclado esquecido sem
@@ -18518,7 +19596,7 @@ def _texto_sem_tecla(texto):
             continue
         fora.append(ch)
     return fora
-def _digitar_no_campo(texto, enviar=True, _enviar=None, _espera=0.7,
+def _digitar_no_campo(texto, enviar=True, _enviar=None, _espera=0.4,
                       substituir=True):
     """Depois que a janela do teclado fecha e o foco volta p/ a
     pagina/jogo: digita a string inteira via uinput ABNT2 (caminho
@@ -18531,13 +19609,14 @@ def _digitar_no_campo(texto, enviar=True, _enviar=None, _espera=0.7,
         enviar_teclas([_KEY["ctrl"], _KEY["a"]])  # substitui o campo
     for combo in _teclas_para_texto(texto):
         enviar_teclas(combo)
-        time.sleep(0.012)
+        time.sleep(0.006)
     if enviar: enviar_teclas([KEY_ENTER])
     _cursor_religar_navegador()
     return True
 def abrir_teclado_web(valor="", senha=False, rotulo="", origem="campo",
                       _popen=None, _agora=None, host="",
-                      _capturar=None, destino="campo", tipo=""):
+                      _capturar=None, destino="campo", tipo="",
+                      sem_envio=False):
     """Abre a janela do teclado sobre o Navegador. Dedupe + respiro
     apos fechar: confirmar devolve o foco ao campo e a extensao
     avisaria de novo, reabrindo em loop (2o passo a frente).
@@ -18566,7 +19645,7 @@ def abrir_teclado_web(valor="", senha=False, rotulo="", origem="campo",
         # o estado dela (fechar o Guide e clicar/Y abre o teclado).
         return {"ok": False, "menu_na_frente": True,
                 "erro": "Feche o menu primeiro para abrir o teclado."}
-    if origem == "campo" and agora - _teclado_web["fechou_em"] < 3.0:
+    if origem in ("campo", "clique-campo") and agora - _teclado_web["fechou_em"] < 3.0:
         return {"ok": True, "respiro": True}
     host = str(host or "").strip().lower()[:80]
     if not re.fullmatch(r"[a-z0-9.-]*", host):
@@ -18576,9 +19655,9 @@ def abrir_teclado_web(valor="", senha=False, rotulo="", origem="campo",
     # confirmar so COLOCA o texto no campo, sem Enter -- postar e
     # clique explicito dele no botao "Comentar". Vale so no host
     # do YouTube + campo de comentario.
-    sem_envio = bool(host in ("youtube.com", "www.youtube.com",
-                              "m.youtube.com")
-                     and "coment" in str(rotulo or "").lower())
+    sem_envio = bool(sem_envio or (host in ("youtube.com",
+                              "www.youtube.com", "m.youtube.com")
+                     and "coment" in str(rotulo or "").lower()))
     # foto do Navegador atras, igual ao Guide (item 21): sem isto a
     # janela nascia sobre fundo preto pelado (bug 2026-12-19 12:41).
     # Foto falhar nao impede o teclado (shell cai no degrade da cor).
@@ -18592,6 +19671,7 @@ def abrir_teclado_web(valor="", senha=False, rotulo="", origem="campo",
                         sem_envio=sem_envio, host=host,
                         destino=destino, tipo=str(tipo or "")[:20],
                         frente=frente[2] if frente else "",
+                        frente_app=frente[1] if frente else "",
                         aberto_em=agora, ultimo_visto=0.0,
                         ultimo_input=agora)
     _teclado_web["geracao"] += 1
@@ -18633,7 +19713,8 @@ def _fechar_teclado_web(com_delay=True):
     _teclado_web.update(aberto=False, valor="", senha=False,
                         sem_envio=False, host="", aberto_em=0.0,
                         ultimo_visto=0.0, ultimo_input=0.0,
-                        destino="campo", tipo="", frente="")
+                        destino="campo", tipo="", frente="",
+                        frente_app="")
     if estava_aberto:
         _teclado_web["fechou_em"] = time.monotonic()
     estado = _menu_janela.get("estado")
@@ -18719,6 +19800,8 @@ def teclado_web_acao(data, _enviar=None, _popen=None):
             data.get("enviar", True) is not False
         substituir = _teclado_web.get("destino") != "app"
         pulados = _texto_sem_tecla(texto)
+        if _teclado_web.get("frente_app") in _LOGIN_TECLADO:
+            _login_teclado_registrar(_teclado_web["frente_app"])
         _fechar_teclado_web()
         if _enviar is not None:  # teste: sincrono, sem espera
             _digitar_no_campo(texto, enviar=enviar,
@@ -18849,6 +19932,72 @@ def navegador_estado(data, _agora=None):
         "tem_video": bool(data.get("tem_video")),
         "url": str(data.get("url") or "")[:300]}
     return {"ok": True}
+def baixar_midia_galeria(url, tipo="", _abrir=None, _destino=None):
+    """Start numa foto/video do Navegador -> Galeria (1.5.1), p/
+    virar plano de fundo. So http(s) publico, extensao de midia,
+    teto de tamanho; nunca sobrescreve arquivo existente."""
+    import ipaddress, socket as _socket
+    from urllib.parse import urlparse, unquote
+    u = urlparse(str(url or ""))
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return {"ok": False, "erro": "endereço de mídia inválido"}
+    host = u.hostname.lower()
+    if host in ("localhost",) or host.endswith(".local"):
+        return {"ok": False, "erro": "endereço local não baixa"}
+    try:
+        for info in _socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local:
+                return {"ok": False,
+                        "erro": "endereço interno não baixa"}
+    except Exception:
+        pass  # DNS falhou: a abertura abaixo diz o erro real
+    exts_foto = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+    exts_video = (".mp4", ".webm", ".mov")
+    nome_url = unquote(u.path.rsplit("/", 1)[-1] or "")
+    ext = os.path.splitext(nome_url)[1].lower()
+    if tipo == "video" and ext not in exts_video:
+        ext = ".mp4"
+    elif tipo != "video" and ext not in exts_foto:
+        ext = ".jpg"
+    destino_dir = _destino or os.path.join(HOME, "Imagens", "Capturas")
+    os.makedirs(destino_dir, exist_ok=True)
+    base = re.sub(r"[^A-Za-z0-9._-]", "-",
+                  os.path.splitext(nome_url)[0])[:60] or "papel-de-parede"
+    destino = os.path.join(destino_dir, base + ext)
+    n = 2
+    while os.path.exists(destino):
+        destino = os.path.join(destino_dir, "%s-%d%s" % (base, n, ext))
+        n += 1
+    teto = 200 * 1024 * 1024
+    try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 StarkOS Navegador"})
+        abrir = _abrir or (lambda r: urllib.request.urlopen(r, timeout=30))
+        total = 0
+        with abrir(req) as resp, open(destino + ".parte", "wb") as f:
+            while True:
+                bloco = resp.read(262144)
+                if not bloco:
+                    break
+                total += len(bloco)
+                if total > teto:
+                    raise ValueError("arquivo grande demais")
+                f.write(bloco)
+        if total == 0:
+            raise ValueError("arquivo vazio")
+        os.replace(destino + ".parte", destino)
+    except Exception as e:
+        try:
+            os.remove(destino + ".parte")
+        except OSError:
+            pass
+        return {"ok": False,
+                "erro": "não consegui baixar: " + str(e)[:100]}
+    return {"ok": True, "caminho": destino,
+            "nome": os.path.basename(destino), "tamanho": total,
+            "aviso": "Baixou para a Galeria. Lá, Menu > Colocar "
+                     "como plano de fundo."}
 def navegador_acao(data, _enviar=None):
     """Acoes que a extensao pede de volta (tecla de reserva)."""
     acao = data.get("acao", "")
@@ -18864,6 +20013,9 @@ def navegador_acao(data, _enviar=None):
     if acao == "config":
         return _nav_config_definir(str(data.get("chave") or ""),
                                    data.get("valor"))
+    if acao == "baixar-midia":
+        return baixar_midia_galeria(str(data.get("url") or ""),
+                                    str(data.get("tipo") or ""))
     return {"ok": False, "erro": "acao do navegador desconhecida"}
 def _nav_token_ok(cabecalho):
     return bool(cabecalho) and secrets.compare_digest(
@@ -19031,10 +20183,11 @@ def _navegador_evento(tipo, codigo, valor, _enviar=None,
             _nav_enfileirar({"acao": "painel-view"})
             return "view"
         return "view-sem-extensao"
-    if codigo == BTN_START:  # Menu: atualizar/nova aba/config/...
+    if codigo == BTN_START:  # Menu/Start: foto/video = baixar;
+        # fora de midia, menu do navegador (Joao 1.5.1)
         if viva:
-            _nav_enfileirar({"acao": "painel-menu"})
-            return "menu"
+            _nav_enfileirar({"acao": "contexto-midia"})
+            return "contexto-midia"
         return "menu-sem-extensao"
     if codigo == BTN_THUMBR:  # R3: zoom volta a 100%
         if viva:
@@ -19272,6 +20425,12 @@ browser.runtime.onMessage.addListener(function(m,sender,sendResponse){
       .then(function(){toastAtiva("Favoritado")})
       .catch(function(){toastAtiva("Não consegui favoritar")});
   }
+  else if(m.tipo==="baixar-midia"){
+    api("/api/navegador/acao",{acao:"baixar-midia",url:m.url,
+      tipo:m.midiaTipo||""}).then(function(r){
+      toastAtiva(r&&r.ok?r.aviso:("Não baixou: "+((r&&r.erro)||"erro")));
+    }).catch(function(){toastAtiva("Não consegui baixar")});
+  }
   else if(m.tipo==="salvar-imagem"){
     browser.downloads.download({url:m.url,saveAs:false})
       .then(function(){toastAtiva("Imagem baixando (Menu > Downloads)")})
@@ -19484,7 +20643,16 @@ function atualizarEnderecoBarra(){
   var e=raiz.getElementById("endTexto");
   if(e)e.textContent=location.href.replace(/^https?:\/\//,"");
 }
-function mostrarBarra(v){barraVisivel=v;posicionar()}
+var barraTimer=null;
+function mostrarBarra(v){barraVisivel=v;
+ /* 1.5.1: barra reserva espaco no topo da pagina (nao cobre a
+    barra de pesquisa do Google) e some sozinha apos 5s */
+ try{document.documentElement.style.paddingTop=
+   v?"84px":"";}catch(e){}
+ posicionar();
+ clearTimeout(barraTimer);
+ if(v)barraTimer=setTimeout(function(){
+   if(!overlay)mostrarBarra(false)},5000)}
 addEventListener("scroll",function(){
   var y=scrollY;
   if(y>140&&y>ultimoScrollY+6)mostrarBarra(false);
@@ -19793,11 +20961,46 @@ function abrirMenu(){
     overlay.abas=["Menu","Downloads"]; desenharPainel();
   });
 }
+function midiaSobCursor(){
+  var el=document.elementFromPoint(mouse.x,mouse.y)||snapEl;
+  if(!el)return null;
+  var img=el.tagName==="IMG"?el:(el.closest?el.closest("img"):null);
+  if(img&&(img.currentSrc||img.src))
+    return{tipo:"foto",url:img.currentSrc||img.src,el:img};
+  var vid=el.tagName==="VIDEO"?el:(el.closest?el.closest("video"):null);
+  if(vid&&(vid.currentSrc||vid.src))
+    return{tipo:"video",url:vid.currentSrc||vid.src,el:vid};
+  if(el.querySelector){
+    var im2=el.querySelector("img"),v2=el.querySelector("video");
+    if(im2&&(im2.currentSrc||im2.src))
+      return{tipo:"foto",url:im2.currentSrc||im2.src,el:im2};
+    if(v2&&(v2.currentSrc||v2.src))
+      return{tipo:"video",url:v2.currentSrc||v2.src,el:v2};
+  }
+  return null;
+}
+function abrirContextoMidia(){
+  var m=midiaSobCursor();
+  if(!m){abrirMenu();return}
+  abrirPainel(m.tipo==="video"?"Vídeo":"Foto",m.url,null,[{itens:[
+    {rotulo:m.tipo==="video"?"Baixar vídeo para a Galeria"
+       :"Baixar foto para a Galeria",
+     desc:"Depois: Galeria > Menu > Colocar como plano de fundo",
+     acao:function(){browser.runtime.sendMessage(
+       {tipo:"baixar-midia",url:m.url,midiaTipo:m.tipo})
+       .catch(function(){})}},
+    {rotulo:"Abrir em nova aba",acao:function(){
+      browser.runtime.sendMessage({tipo:"abrir-url",url:m.url,
+        nova:true}).catch(function(){})}},
+    {rotulo:"Copiar endereço",acao:function(){copiar(m.url)}},
+  ]}]);
+}
 function abrirContexto(){
   var el=document.elementFromPoint(mouse.x,mouse.y)||snapEl;
   var link=el&&el.closest?el.closest("a[href]"):null;
   var img=el&&el.tagName==="IMG"?el:
     (el&&el.closest?el.closest("img"):null);
+  var midia=midiaSobCursor();
   var sel=String(getSelection()||"").trim();
   var itens=[];
   if(link){
@@ -19806,10 +21009,15 @@ function abrirContexto(){
         url:link.href,nova:true}).catch(function(){})}});
     itens.push({rotulo:"Copiar link",acao:function(){copiar(link.href)}});
   }
-  if(img&&img.src){
-    itens.push({rotulo:"Salvar imagem",desc:img.src,acao:function(){
-      browser.runtime.sendMessage({tipo:"salvar-imagem",url:img.src})
+  if(midia){
+    itens.push({rotulo:midia.tipo==="video"
+       ?"Baixar vídeo para a Galeria":"Baixar foto para a Galeria",
+      desc:"Plano de fundo depois, na Galeria",
+      acao:function(){browser.runtime.sendMessage(
+        {tipo:"baixar-midia",url:midia.url,midiaTipo:midia.tipo})
         .catch(function(){})}});
+  }
+  if(img&&img.src){
     itens.push({rotulo:"Abrir imagem em nova aba",acao:function(){
       browser.runtime.sendMessage({tipo:"abrir-url",url:img.src,
         nova:true}).catch(function(){})}});
@@ -19907,6 +21115,7 @@ browser.runtime.onMessage.addListener(function(m){
   else if(c.acao==="confirmar"){if(overlay)confirmarOverlay()}
   else if(c.acao==="b")comandoB();
   else if(c.acao==="contexto")abrirContexto();
+  else if(c.acao==="contexto-midia")abrirContextoMidia();
   else if(c.acao==="painel-view")abrirView();
   else if(c.acao==="painel-menu")abrirMenu();
   else if(c.acao==="endereco")abrirEndereco();
@@ -20279,17 +21488,123 @@ def dashboard_invalidar():
     with _dashboard_lock:
         _dashboard_cache["dados"] = None
         _dashboard_cache["quando"] = 0.0
+_dashboard_montando = [False]
 def dashboard(_forcar=False, _agora=None):
+    # Mao backend (1.5.1): montar FORA do lock e servir o stale
+    # enquanto outro fio remonta. Antes a montagem inteira (loja,
+    # flatpak list, quick_resume, downloads) rodava dentro do
+    # _dashboard_lock: uma montagem lenta enfileirava TODOS os
+    # pedidos da home atras dela (home sem conta/recentes).
     agora = time.monotonic() if _agora is None else _agora
     with _dashboard_lock:
         dados = _dashboard_cache["dados"]
-        if (not _forcar and dados is not None
-                and agora - _dashboard_cache["quando"] < _DASHBOARD_CACHE_S):
+        fresco = (dados is not None and agora
+                  - _dashboard_cache["quando"] < _DASHBOARD_CACHE_S)
+        if fresco and not _forcar:
             return dados
+        if dados is not None and _dashboard_montando[0] \
+                and not _forcar:
+            return dados  # stale enquanto remonta: home nunca espera
+        _dashboard_montando[0] = True
+    try:
         dados = _dashboard_sem_cache()
+    finally:
+        with _dashboard_lock:
+            _dashboard_montando[0] = False
+    with _dashboard_lock:
         _dashboard_cache["dados"] = dados
-        _dashboard_cache["quando"] = agora
-        return dados
+        _dashboard_cache["quando"] = time.monotonic() \
+            if _agora is None else agora
+    return dados
+def _ids_compras_reais():
+    """item_ids de compras/downloads reais da conta atual (+pendentes),
+    sem o fantasma 'aberto-na-steam'."""
+    ids = set()
+    try:
+        with _contas_lock:
+            d = _contas_ler()
+            c = d["contas"].get(d.get("atual") or "") or {}
+            listas = [c.get("compras", []), _compras_pendentes()]
+        for lista in listas:
+            for x in lista:
+                if x.get("estado") != "aberto-na-steam" and x.get("item_id"):
+                    ids.add(str(x["item_id"]))
+    except Exception:
+        pass
+    return ids
+def adquiridos_nao_instalados(bib=None):
+    """Biblioteca (1.5.1): adquiridos que NAO estao instalados.
+    Fontes reais: compras registradas, biblioteca Epic/GOG/Amazon
+    (cache local do Heroic) e fila de downloads. Instalado sai."""
+    bib = bib if bib is not None else biblioteca()
+    inst_steam = {str(j.get("appid")) for j in bib.get("jogos", [])
+                  if j.get("appid")}
+    inst_nomes = {str(j.get("nome", "")).lower()
+                  for j in bib.get("jogos", []) + bib.get("apps", [])}
+    inst_apps = set()
+    try:
+        inst_apps = _flatpaks_instalados() | _flatpaks_sistema()
+    except Exception:
+        pass
+    itens, vistos = [], set()
+    def poe(item):
+        chave = str(item.get("id") or item.get("nome", "").lower())
+        if not chave or chave in vistos:
+            return
+        if str(item.get("steam_id") or "") in inst_steam:
+            return
+        if item.get("flatpak_id") in inst_apps:
+            return
+        if str(item.get("nome", "")).lower() in inst_nomes \
+                and not item.get("steam_id"):
+            return
+        vistos.add(chave); itens.append(item)
+    # Epic/GOG/Amazon: biblioteca da conta (Heroic), nao instalado
+    try:
+        for fonte, dados in _heroic_biblioteca().items():
+            for i in dados.get("itens", []):
+                if not i.get("instalado"):
+                    poe(dict(i, adquirido=True, instalado=False))
+    except Exception:
+        pass
+    # compras registradas (Steam/Flathub/Heroic/local)
+    try:
+        with _contas_lock:
+            d = _contas_ler()
+            c = d["contas"].get(d.get("atual") or "") or {}
+            compras = [x for x in c.get("compras", [])
+                       if x.get("estado") != "aberto-na-steam"]
+            compras += _compras_pendentes()
+        rotulos = {"Steam": "steam", "Epic": "epic", "GOG": "gog",
+                   "Amazon": "amazon", "Stark Store": "apps"}
+        for x in compras:
+            iid = str(x.get("item_id") or "")
+            fonte = rotulos.get(x.get("loja"), "")
+            if iid.startswith("steam:"):
+                sid = iid[6:]
+                poe({"id": "steam:" + sid, "steam_id": sid,
+                     "nome": x.get("nome", ""), "capa": x.get("capa", ""),
+                     "origem": "Steam", "origens": ["Steam"],
+                     "fonte_id": "steam", "app_id": sid,
+                     "tipo": "jogo", "adquirido": True,
+                     "instalado": False, "preco": x.get("preco", "")})
+            elif ":" in iid and fonte in ("epic", "gog", "amazon"):
+                app_id = iid.split(":", 1)[1]
+                poe({"id": iid, "nome": x.get("nome", ""),
+                     "capa": x.get("capa", ""), "origem": x.get("loja"),
+                     "origens": [x.get("loja")], "fonte_id": fonte,
+                     "app_id": app_id, "tipo": "jogo",
+                     "adquirido": True, "instalado": False})
+            elif iid and "." in iid:  # flatpak da Stark Store
+                poe({"id": iid, "flatpak_id": iid,
+                     "nome": x.get("nome", ""), "capa": x.get("capa", ""),
+                     "icone": bool(x.get("capa")), "origem": "Apps",
+                     "origens": ["Apps"], "fonte_id": "apps",
+                     "tipo": "app", "adquirido": True,
+                     "instalado": False})
+    except Exception:
+        pass
+    return sorted(itens, key=lambda i: str(i.get("nome", "")).lower())
 def _dashboard_sem_cache():
     cfg = ler_config(); bib = biblioteca(); conq = conquistas()
     apps_loja = loja()["itens"]
@@ -20316,6 +21631,7 @@ def _dashboard_sem_cache():
                                                  _replay["proc"].poll() is None),
                          "cursor": _uinput_disponivel()},
             "destaques": loja_destaques_home(),
+            "adquiridos": adquiridos_nao_instalados(bib),
             "apps": apps_loja,
             "pins_info": _pins_info(cfg.get("pins", []), apps_loja),
             "abertos": quick_resume(), "downloads": downloads()["downloads"],
@@ -20385,8 +21701,10 @@ _aovivo = {"pausado": True, "arquivo": os.path.join(
     "geracao": 0, "frente": "shell", "falhas": 0, "proxima": 0.0, "erro": "",
     "codigo": "",
     "formato": 0, "sessao": "", "seq": -1, "ultimo_aviso": 0.0}
-_AOVIVO_FORMATOS = [["-t", "jpeg", "-q", "75", "-s", "0.5"],
-                    ["-t", "png", "-s", "0.5"], ["-t", "png"]]
+# Mao guide 1.5.1: quadro do bloco em 1080p (era 960x540).
+_AOVIVO_FORMATOS = [["-t", "jpeg", "-q", "82"],
+                    ["-t", "jpeg", "-q", "75", "-s", "0.5"],
+                    ["-t", "png"]]
 def _aovivo_apaga():
     for f in (_aovivo["arquivo"], _aovivo["arquivo"] + ".tmp",
               os.path.join(os.path.dirname(_aovivo["arquivo"]), "ao-vivo.png")):
@@ -21967,7 +23285,7 @@ class H(SimpleHTTPRequestHandler):
                 _teclado_web["ultimo_visto"] = time.monotonic()
             with _lock:
                 ev=list(_iso[chave]); _iso[chave]=[]
-            frente = _frente_externa()
+            frente = _frente_externa_polling()
             return self.send_json({"eventos":ev,"ativo":_iso["ativo"],
                                    "menu_janela": _menu_janela["aberto"],
                                    "estado": _menu_janela.get("estado"),

@@ -196,6 +196,19 @@ input[type="search"] {
   box-shadow: 0 0 0 3px #fff, 0 0 24px rgba(255,46,136,.95) !important;
 }
 
+/* 1.5.1: marca discreta prova que o tema entrou (Joao via
+   YouTube normal com Ajustes dizendo ligado). Foco generico
+   cobre classe obfuscada do Leanback. */
+body::after{content:"STARKOS";position:fixed;right:26px;bottom:20px;
+  z-index:2147483646;font:700 15px system-ui,sans-serif;
+  letter-spacing:3px;color:#fff;pointer-events:none;
+  background:linear-gradient(135deg,#ff2e88,#ff1744);
+  border-radius:999px;padding:7px 16px;
+  box-shadow:0 0 0 2px #fff,0 8px 28px rgba(255,46,136,.65)}
+:focus,[aria-selected="true"],[class*="focused" i]{
+  outline:3px solid #fff!important;outline-offset:2px;
+  box-shadow:0 0 34px rgba(255,46,136,.95)!important;
+  border-radius:24px!important}
 /* 11) Mao 7 (1.4.6): seletores robustos p/ o DOM real do Leanback
    (elementos ytlr-* e foco .focused/[tabindex], alem das classes
    genericas acima). O diagnostico conta quantos casaram; se der

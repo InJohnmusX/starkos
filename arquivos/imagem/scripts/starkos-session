@@ -65,7 +65,11 @@ export XCURSOR_SIZE=48
 export LIBSEAT_BACKEND=seatd
 export MOZ_ENABLE_WAYLAND=1
 export SDL_VIDEODRIVER=wayland
-mkdir -p "$HOME/.config/starkos/firefox-shell" "$HOME/.config/starkos/firefox-web" "$HOME/.config/starkos/firefox-youtube" "$HOME/Jogos/PS2" "$HOME/Jogos/ROMs" "$HOME/Imagens/Capturas" "$HOME/Capturas"
+# Item 27 (1.5.1): estrutura completa das pastas do jogador ja no
+# boot (antes so 4 pastas; Downloads/Saves/Backups/plataformas so
+# existiam se o build da imagem as tivesse criado). O backend
+# tambem garante ao abrir Arquivos (_garantir_estrutura_arquivos).
+mkdir -p "$HOME/.config/starkos/firefox-shell" "$HOME/.config/starkos/firefox-web" "$HOME/.config/starkos/firefox-youtube" "$HOME/Jogos/PS2" "$HOME/Jogos/PSP" "$HOME/Jogos/GameCube-Wii" "$HOME/Jogos/GBA" "$HOME/Jogos/SNES" "$HOME/Jogos/ROMs" "$HOME/Jogos/Saves" "$HOME/Jogos/Backups" "$HOME/Downloads" "$HOME/Imagens/Capturas" "$HOME/Capturas"
 # VM sem GPU (QEMU/bochs/virtio): renderer pixman + Firefox leve. No PC real
 # (RX 580) nada disto entra: GLES/WebRender normais.
 VM=0
