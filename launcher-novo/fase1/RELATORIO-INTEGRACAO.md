@@ -134,8 +134,17 @@ Só depois de copiar tudo e provar no PC dele: apagar o sistema,
 tirar a tela de escolha, recuperar os 100 GiB — com confirmação
 dele na hora. Nada disso foi feito.
 
-## Repositório
+## Repositório (feito, via conector GitHub)
 
-Ver seção de repo no resumo da entrega. Só texto/código da fase1
-(sem `node_modules`, sem binário/asset, sem chave) em ramo próprio
-p/ o Claude revisar + recado no `RECADOS.md` da `main`.
+O worktree local indicado foi sinalizado por checagem de segurança
+e não foi usado (sem git dentro dele); a rota foi o conector GitHub
+oficial, com aprovação nos cartões de escrita.
+
+- Ramo **`launcher-novo-fase1`** a partir da main `0f851b1`, commit
+  **`73395324e12b27b806f04361bc79680c02983a59`**: 40 arquivos só de
+  texto/código em `launcher-novo/fase1/` (sem `node_modules`, sem
+  binário/asset/prévia, sem chave).
+- Recado no `RECADOS.md` da **main**, commit
+  **`7405429cf790fb4f8f8ff3a87dc33fcc820fb71a`**: Fase 1 pronta p/
+  revisão do Claude + YouTube adiantado + o que segue "a testar".
+- Nenhuma release publicada.
