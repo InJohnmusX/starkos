@@ -1,0 +1,221 @@
+#!/bin/sh
+# starkos-acesso-remoto — helper privilegiado (root) do acesso remoto
+# do StarkOS (mao 3, 1.4.3): SSH + Tailscale, SO pela rede privada.
+# Chamado pelo backend via `sudo -n` (regra sudoers so p/ este arquivo
+# e so com as acoes fixas abaixo; ver sudoers-starkos-acesso-remoto).
+# O Joao nunca roda isto na mao e nunca abre porta no roteador: o
+# Tailscale disca p/ fora e o SSH so responde na interface tailscale0
+# (firewall nftables) e so com a chave do Muse (sem senha).
+# Destino na imagem: /usr/lib/starkos/starkos-acesso-remoto (0755)
+#
+# Acoes: preparar | ligar | desligar
+#   preparar  instala openssh-server/nftables/tailscale (repo oficial
+#             Debian), escreve configs endurecidas, instala a chave
+#             publica, liga tailscaled + firewall + ssh. Idempotente.
+#             NAO faz login no Tailscale (isso e do Joao, na tela).
+#   ligar     `tailscale up` (imprime o link de login e espera a
+#             aprovacao; o backend roda em segundo plano e mostra o
+#             link em Ajustes > Sistema > Acesso remoto).
+#   desligar  `tailscale down` (SSH some junto: sem tailscale0, o
+#             firewall barra a porta 22 em qualquer outra interface).
+#
+# Teste local (nunca via sudo: o sudo limpa o ambiente): com
+# STARKOS_ACESSO_RAIZ=/tmp/raiz e STARKOS_ACESSO_SEM_SISTEMA=1 ele so
+# escreve os arquivos na raiz falsa, sem apt/systemctl/nft.
+set -u
+ACAO="${1:-}"
+case "$ACAO" in preparar|ligar|desligar) ;; *)
+  echo "uso: starkos-acesso-remoto preparar|ligar|desligar" >&2; exit 2;;
+esac
+if [ "$#" != 1 ]; then echo "so uma acao fixa, sem argumentos livres" >&2; exit 2; fi
+RAIZ="${STARKOS_ACESSO_RAIZ:-}"
+SEM_SISTEMA="${STARKOS_ACESSO_SEM_SISTEMA:-}"
+if [ -z "$SEM_SISTEMA" ] && [ "$(id -u)" != 0 ]; then
+  echo "ACESSO_FALHOU rode como root (via sudo)"; exit 1
+fi
+USUARIO="${SUDO_USER:-joao}"
+case "$USUARIO" in *[!a-z0-9_-]*|"") USUARIO=joao;; esac
+export DEBIAN_FRONTEND=noninteractive
+
+falhar() { echo "ACESSO_FALHOU $1"; exit 1; }
+apt_limitado() {
+  if command -v timeout >/dev/null 2>&1; then timeout 300 apt-get "$@";
+  else apt-get "$@"; fi
+}
+
+ligar_tailscale() {
+  # --operator: depois do 1o login, o backend (usuario joao) consegue
+  # ligar/desligar/ler estado sem sudo. --accept-dns=false: nao mexer
+  # no DNS do NetworkManager. --ssh=false: SSH e o OpenSSH endurecido
+  # daqui, nao o SSH do Tailscale. Hostname fixo = nome na rede dele.
+  if [ -n "$SEM_SISTEMA" ]; then echo "ACESSO_OK ligar (teste)"; return 0; fi
+  command -v tailscale >/dev/null 2>&1 || falhar "tailscale nao instalado ainda"
+  systemctl start tailscaled >/dev/null 2>&1 || true
+  # teto de 15 min esperando a aprovacao no celular; o link continua
+  # valendo na tela (status) e "Ligar" de novo gera/renova o pedido.
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 900 tailscale up --hostname=starkos \
+      --operator="$USUARIO" --accept-dns=false --ssh=false
+  else
+    tailscale up --hostname=starkos --operator="$USUARIO" \
+      --accept-dns=false --ssh=false
+  fi
+  rc=$?
+  [ "$rc" = 0 ] && echo "ACESSO_OK ligar" || falhar "tailscale up saiu com $rc"
+}
+
+if [ "$ACAO" = ligar ]; then ligar_tailscale; exit $?; fi
+if [ "$ACAO" = desligar ]; then
+  if [ -n "$SEM_SISTEMA" ]; then echo "ACESSO_OK desligar (teste)"; exit 0; fi
+  command -v tailscale >/dev/null 2>&1 || falhar "tailscale nao instalado ainda"
+  tailscale down && echo "ACESSO_OK desligar" || falhar "tailscale down falhou"
+  exit $?
+fi
+
+# --- preparar -------------------------------------------------------
+if [ -z "$SEM_SISTEMA" ]; then
+  FALTAM=""
+  for pacote in openssh-server nftables curl ca-certificates; do
+    dpkg -s "$pacote" >/dev/null 2>&1 || FALTAM="$FALTAM $pacote"
+  done
+  if [ -n "$FALTAM" ]; then
+    apt_limitado update -qq \
+      && apt_limitado install -y --no-install-recommends $FALTAM \
+      || falhar "nao instalou:$FALTAM (sem internet?)"
+  fi
+  if ! command -v tailscale >/dev/null 2>&1; then
+    # Repositorio oficial do Tailscale p/ Debian (o pacote nao esta no
+    # Debian). Codename conferido: so suites que o StarkOS usa.
+    CODENAME=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null | tr -d '"')
+    case "$CODENAME" in trixie|bookworm) ;; *) CODENAME=trixie;; esac
+    mkdir -p /usr/share/keyrings /etc/apt/sources.list.d
+    curl -fsSL --max-time 60 \
+      "https://pkgs.tailscale.com/stable/debian/$CODENAME.noarmor.gpg" \
+      -o /usr/share/keyrings/tailscale-archive-keyring.gpg.tmp \
+      || falhar "nao baixou a chave do repositorio do Tailscale (sem internet?)"
+    curl -fsSL --max-time 60 \
+      "https://pkgs.tailscale.com/stable/debian/$CODENAME.tailscale-keyring.list" \
+      -o /etc/apt/sources.list.d/tailscale.list.tmp \
+      || falhar "nao baixou a lista do repositorio do Tailscale (sem internet?)"
+    # so aceita a lista oficial esperada (nada de repo trocado)
+    grep -q "pkgs.tailscale.com/stable/debian $CODENAME main" \
+      /etc/apt/sources.list.d/tailscale.list.tmp \
+      || falhar "lista do repositorio do Tailscale veio diferente do esperado"
+    mv /usr/share/keyrings/tailscale-archive-keyring.gpg.tmp \
+       /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mv /etc/apt/sources.list.d/tailscale.list.tmp \
+       /etc/apt/sources.list.d/tailscale.list
+    apt_limitado update -qq \
+      && apt_limitado install -y --no-install-recommends tailscale \
+      || falhar "nao instalou o tailscale (sem internet?)"
+  fi
+fi
+
+# SSH endurecido: so chave, so o usuario do StarkOS, sem root, sem
+# senha/teclado interativo. O bind e o firewall abaixo (ListenAddress
+# no IP do Tailscale quebraria o boot quando a interface ainda nao
+# existe; a regra nft barra a 22 em tudo que nao for tailscale0).
+mkdir -p "$RAIZ/etc/ssh/sshd_config.d"
+cat > "$RAIZ/etc/ssh/sshd_config.d/10-starkos-acesso-remoto.conf" <<'SSHD'
+# StarkOS acesso remoto (mao 3, 1.4.3): so chave, so via Tailscale.
+Port 22
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AllowUsers joao
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 60
+ClientAliveCountMax 3
+X11Forwarding no
+AllowAgentForwarding no
+PermitTunnel no
+SSHD
+chmod 644 "$RAIZ/etc/ssh/sshd_config.d/10-starkos-acesso-remoto.conf"
+
+# Firewall: porta 22 SO na tailscale0 (IPv4 e IPv6, tabela inet).
+# Sem Tailscale ligado, ninguem alcanca o SSH — nem na rede de casa,
+# nem com porta aberta no roteador (que nunca abrimos).
+mkdir -p "$RAIZ/etc/starkos"
+cat > "$RAIZ/etc/starkos/ssh-tailscale.nft" <<'NFT'
+# StarkOS: SSH somente pela interface do Tailscale (mao 3, 1.4.3).
+table inet starkos_ssh {
+	chain entrada {
+		type filter hook input priority -10; policy accept;
+		iifname "tailscale0" tcp dport 22 accept
+		tcp dport 22 drop
+	}
+}
+NFT
+chmod 644 "$RAIZ/etc/starkos/ssh-tailscale.nft"
+mkdir -p "$RAIZ/etc/systemd/system"
+cat > "$RAIZ/etc/systemd/system/starkos-firewall-ssh.service" <<'UNIT'
+[Unit]
+Description=StarkOS: SSH somente via Tailscale (firewall)
+Before=ssh.service ssh.socket
+After=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "/usr/sbin/nft delete table inet starkos_ssh 2>/dev/null; /usr/sbin/nft -f /etc/starkos/ssh-tailscale.nft"
+ExecStop=/usr/sbin/nft delete table inet starkos_ssh
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chmod 644 "$RAIZ/etc/systemd/system/starkos-firewall-ssh.service"
+
+# Chave publica do Muse (a mesma do Windows): entra no authorized_keys
+# do joao sem apagar outras chaves, sem duplicar. So a .pub viaja no
+# pacote; a privada nunca sai da VM do Muse.
+CHAVE_FONTE="$RAIZ/usr/lib/starkos/chave-muse.pub"
+[ -f "$CHAVE_FONTE" ] || CHAVE_FONTE="$(dirname "$0")/chave-muse.pub"
+[ -f "$CHAVE_FONTE" ] || falhar "chave publica do Muse nao encontrada no pacote"
+CHAVE=$(head -n 1 "$CHAVE_FONTE")
+case "$CHAVE" in
+  "ssh-ed25519 "*) ;;
+  *) falhar "chave publica fora do formato esperado (ssh-ed25519)";;
+esac
+BLOB=$(printf '%s' "$CHAVE" | cut -d' ' -f2)
+case "$BLOB" in *[!A-Za-z0-9+/=]*|"") falhar "chave publica invalida";; esac
+if [ -n "$RAIZ" ]; then HOME_USUARIO="$RAIZ/home/$USUARIO";
+else HOME_USUARIO=$(getent passwd "$USUARIO" | cut -d: -f6); fi
+[ -n "$HOME_USUARIO" ] || falhar "nao achei a pasta do usuario $USUARIO"
+mkdir -p "$HOME_USUARIO/.ssh"
+chmod 700 "$HOME_USUARIO/.ssh"
+touch "$HOME_USUARIO/.ssh/authorized_keys"
+if ! grep -q " $BLOB" "$HOME_USUARIO/.ssh/authorized_keys"; then
+  printf '%s\n' "$CHAVE" >> "$HOME_USUARIO/.ssh/authorized_keys"
+fi
+chmod 600 "$HOME_USUARIO/.ssh/authorized_keys"
+if [ -z "$SEM_SISTEMA" ]; then
+  chown -R "$USUARIO:$USUARIO" "$HOME_USUARIO/.ssh" || true
+fi
+
+if [ -z "$SEM_SISTEMA" ]; then
+  # config do sshd conferida ANTES de (re)ligar: errada, nao derruba nada
+  /usr/sbin/sshd -t || falhar "configuracao do SSH nao passou na conferencia (sshd -t)"
+  /usr/sbin/nft -c -f /etc/starkos/ssh-tailscale.nft \
+    || falhar "regra de firewall nao passou na conferencia (nft -c)"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable starkos-firewall-ssh.service tailscaled ssh \
+    >/dev/null 2>&1 || true
+  systemctl restart starkos-firewall-ssh.service \
+    || falhar "firewall do SSH nao subiu"
+  systemctl start tailscaled || falhar "servico do Tailscale nao subiu"
+  # ssh.socket (ativacao por socket do Debian) ou ssh.service: liga o
+  # que existir; restart p/ valer a config nova ja nesta sessao.
+  systemctl restart ssh.socket >/dev/null 2>&1 \
+    || systemctl restart ssh >/dev/null 2>&1 \
+    || falhar "servico SSH nao subiu"
+  # operador: backend liga/desliga sem sudo depois do 1o login. Antes
+  # do login pode recusar — sem problema, o "ligar" roda como root e
+  # passa --operator de novo.
+  tailscale set --operator="$USUARIO" >/dev/null 2>&1 || true
+fi
+echo "ACESSO_OK preparar"

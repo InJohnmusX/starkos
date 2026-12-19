@@ -1,0 +1,4 @@
+# StarkOS: o backend (usuario joao) pode pedir a montagem da pasta
+# compartilhada com o Windows, sem senha. So este helper, sem argumentos.
+# Destino: /etc/sudoers.d/starkos-compartilhada (0440).
+joao ALL=(root) NOPASSWD: /usr/lib/starkos/starkos-montar-compartilhada ""

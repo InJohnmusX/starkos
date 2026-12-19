@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+# starkos-reiniciar-windows — helper privilegiado (root) do botão
+# "Reiniciar no Windows 10" (mão 1, 1.4.3).
+#
+# Chamado pelo backend via `sudo -n` (regra sudoers SÓ p/ este arquivo,
+# sem argumentos; ver scripts/sudoers-starkos-windows). Ele NÃO reinicia:
+# só prepara o próximo boot com `grub-reboot "<entrada do Windows>"`
+# (boot único; o padrão continua o StarkOS). Quem reinicia é o backend,
+# e só se este helper sair 0 — se qualquer passo falhar, nada reinicia.
+#
+# Por que não é só rodar grub-reboot: o grub.cfg que o starkos-install
+# gera tem `set default=0` fixo e NENHUM load_env/next_entry, então o
+# grub-reboot (que grava next_entry no grubenv) seria ignorado no boot.
+# Este helper, na primeira vez, insere o bloco padrão que honra o
+# next_entry (com backup do grub.cfg original, escrita atômica e
+# conferência com grub-script-check quando ele existe). Nas próximas,
+# o bloco já está lá e nada é reescrito. O `set default` original nunca
+# é alterado: sem next_entry, o StarkOS continua o padrão.
+#
+# A entrada do Windows é descoberta LENDO o grub.cfg real (título exato
+# do instalador: "Windows 10", índice 1; mas título/ordem podem mudar),
+# exigindo "windows" no título E chainloader no corpo. Sem entrada
+# clara (nenhuma ou ambígua), falha sem preparar nada.
+#
+# Saída: uma linha JSON {"ok":bool, "entrada":..., "erro":...}.
+# Destino na imagem: /usr/lib/starkos/starkos-reiniciar-windows (0755)
+#
+# Teste local fora do PC (nunca vale sob sudo: o sudo limpa o ambiente
+# e, sem STARKOS_WINDOWS_TESTE=1, os caminhos abaixo são ignorados):
+#   STARKOS_WINDOWS_TESTE=1 STARKOS_GRUB_CFG=/tmp/.../grub.cfg \
+#   STARKOS_GRUB_REBOOT=/tmp/fake-grub-reboot \
+#     python3 starkos-reiniciar-windows
+import json, os, re, shutil, subprocess, sys
+
+MARCA = "# StarkOS boot unico (grub-reboot/next_entry)"
+BLOCO = MARCA + """
+# Sem next_entry vale o "set default" de cima (StarkOS). Com
+# next_entry (botao "Reiniciar no Windows 10"), so o proximo boot
+# muda e a marca e apagada aqui mesmo.
+if [ -s $prefix/grubenv ]; then
+  load_env
+fi
+if [ "${next_entry}" ]; then
+  set default="${next_entry}"
+  set timeout=5
+  set next_entry=
+  save_env next_entry
+fi
+"""
+
+
+def _erro(msg):
+    print(json.dumps({"ok": False, "erro": msg}, ensure_ascii=False))
+    return 1
+
+
+def entradas(texto):
+    """[(titulo, corpo)] de cada menuentry, na ordem do arquivo.
+    Aceita entrada de uma linha (a do instalador) e de várias."""
+    achadas = []
+    for m in re.finditer(
+            r"""(?m)^[ \t]*menuentry[ \t]+(?:"([^"]*)"|'([^']*)'|(\S+))""",
+            texto):
+        titulo = next(g for g in m.groups() if g is not None)
+        abre = texto.find("{", m.end())
+        if abre < 0:
+            achadas.append((titulo, ""))
+            continue
+        nivel, i = 0, abre
+        while i < len(texto):
+            if texto[i] == "{":
+                nivel += 1
+            elif texto[i] == "}":
+                nivel -= 1
+                if nivel == 0:
+                    break
+            i += 1
+        achadas.append((titulo, texto[abre:i + 1]))
+    return achadas
+
+
+def entrada_windows(texto):
+    """Título exato da entrada do Windows, ou None se não der p/ provar.
+    Exige windows no título + chainloader no corpo (não confunde com
+    uma entrada StarkOS que só mencione Windows)."""
+    cand = [t for t, corpo in entradas(texto)
+            if "windows" in t.casefold() and "chainloader" in corpo]
+    if "Windows 10" in cand:
+        return "Windows 10"
+    return cand[0] if len(cand) == 1 else None
+
+
+def garantir_next_entry(texto):
+    """(texto_novo, mudou). Idempotente; nunca mexe no set default."""
+    if MARCA in texto or ("next_entry" in texto and "load_env" in texto):
+        return texto, False
+    linhas = texto.splitlines(keepends=True)
+    pos = None
+    for i, linha in enumerate(linhas):
+        if re.match(r"\s*set\s+timeout\s*=", linha):
+            pos = i + 1
+            break
+    if pos is None:
+        for i, linha in enumerate(linhas):
+            if re.match(r"\s*set\s+default\s*=", linha):
+                pos = i + 1
+                break
+    bloco = BLOCO if BLOCO.endswith("\n") else BLOCO + "\n"
+    if pos is None:
+        return bloco + texto, True
+    return "".join(linhas[:pos]) + bloco + "".join(linhas[pos:]), True
+
+
+def _gravar_atomico(caminho, texto):
+    tmp = caminho + ".tmp-starkos"
+    modo = os.stat(caminho).st_mode & 0o777
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(texto)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, modo)
+    os.replace(tmp, caminho)
+
+
+def _limpar_next_entry(grubenv, editenv):
+    """Melhor esforço: falha no meio não deixa boot único pendurado."""
+    try:
+        if editenv and os.path.isfile(grubenv):
+            subprocess.run([editenv, grubenv, "unset", "next_entry"],
+                           capture_output=True, text=True, timeout=15)
+    except Exception:
+        pass
+
+
+def main():
+    if len(sys.argv) != 1:
+        return _erro("este helper não aceita argumentos.")
+    teste = os.environ.get("STARKOS_WINDOWS_TESTE") == "1"
+    if os.geteuid() != 0 and not teste:
+        return _erro("preciso de permissão do sistema para preparar o Windows.")
+    cfg = (os.environ.get("STARKOS_GRUB_CFG") if teste else None) \
+        or "/boot/grub/grub.cfg"
+    grub_reboot = (os.environ.get("STARKOS_GRUB_REBOOT") if teste else None) \
+        or shutil.which("grub-reboot") or "grub-reboot"
+    editenv = (os.environ.get("STARKOS_GRUB_EDITENV") if teste else None) \
+        or shutil.which("grub-editenv")
+    checker = (os.environ.get("STARKOS_GRUB_SCRIPT_CHECK") if teste
+               else None) or shutil.which("grub-script-check")
+    grubenv = os.path.join(os.path.dirname(cfg), "grubenv")
+
+    try:
+        texto = open(cfg, encoding="utf-8", errors="strict").read()
+    except Exception:
+        return _erro("não achei o menu de boot (grub.cfg). Nada foi reiniciado.")
+    titulo = entrada_windows(texto)
+    if not titulo:
+        return _erro("não achei a entrada do Windows 10 no menu de boot. "
+                     "Nada foi reiniciado.")
+
+    novo, mudou = garantir_next_entry(texto)
+    if mudou:
+        # confere a sintaxe ANTES de trocar o arquivo que decide o boot
+        if checker:
+            tmp_check = cfg + ".check-starkos"
+            try:
+                with open(tmp_check, "w", encoding="utf-8") as f:
+                    f.write(novo)
+                r = subprocess.run([checker, tmp_check],
+                                   capture_output=True, text=True, timeout=15)
+                if r.returncode != 0:
+                    return _erro("o menu de boot não passou na conferência. "
+                                 "Nada foi reiniciado.")
+            except Exception:
+                return _erro("não consegui conferir o menu de boot. "
+                             "Nada foi reiniciado.")
+            finally:
+                try:
+                    os.remove(tmp_check)
+                except OSError:
+                    pass
+        backup = cfg + ".antes-starkos-windows"
+        try:
+            if not os.path.exists(backup):
+                shutil.copyfile(cfg, backup)
+            _gravar_atomico(cfg, novo)
+        except Exception:
+            return _erro("não consegui ajustar o menu de boot. "
+                         "Nada foi reiniciado.")
+
+    # --boot-directory = pai da pasta grub/ (padrão /boot); derivado do
+    # caminho real do cfg, não presumido.
+    boot_dir = os.path.dirname(os.path.dirname(os.path.abspath(cfg))) or "/"
+    try:
+        r = subprocess.run([grub_reboot, "--boot-directory=" + boot_dir,
+                            titulo],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:
+        _limpar_next_entry(grubenv, editenv)
+        return _erro("não consegui preparar o Windows 10 (grub-reboot). "
+                     "Nada foi reiniciado.")
+    if r.returncode != 0:
+        _limpar_next_entry(grubenv, editenv)
+        return _erro("não consegui preparar o Windows 10 (grub-reboot). "
+                     "Nada foi reiniciado.")
+    # prova: o grubenv tem que guardar exatamente esta entrada
+    try:
+        gravado = open(grubenv, encoding="utf-8", errors="ignore").read()
+    except Exception:
+        gravado = ""
+    if not re.search(r"(?m)^next_entry=" + re.escape(titulo) + r"\s*$",
+                     gravado):
+        _limpar_next_entry(grubenv, editenv)
+        return _erro("o boot único não ficou gravado. Nada foi reiniciado.")
+    print(json.dumps({"ok": True, "entrada": titulo,
+                      "grub_cfg_ajustado": mudou}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

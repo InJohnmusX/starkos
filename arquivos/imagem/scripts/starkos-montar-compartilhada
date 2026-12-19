@@ -1,0 +1,566 @@
+#!/usr/bin/env python3
+# starkos-montar-compartilhada — monta a pasta compartilhada com o
+# Windows (C:\StarkOS) dentro do StarkOS, sem reparticionar nada.
+#
+# Como funciona (mao 2, 1.4.3, item 2 aprovado pelo Joao):
+#   1. Acha a particao do Windows de forma robusta: lsblk -> particoes
+#      NTFS grandes (>= 20 GiB, fora recovery/reservado), maior primeiro.
+#      Nada de /dev/sda2 fixo: se o disco mudar de ordem, continua certo.
+#   2. Monta SOMENTE LEITURA e confere que e o Windows de verdade
+#      (pasta Windows\System32 + Users). Nao e: desmonta e tenta a
+#      proxima candidata. Nunca monta escrita "no escuro".
+#   3. Confirmado o Windows, tenta escrita com ntfs-3g SEM force, SEM
+#      remove_hiberfile, SEM ntfsfix. Se o Windows foi desligado com
+#      Inicializacao Rapida/hibernacao (NTFS "sujo"), o ntfs-3g recusa
+#      a escrita — ai remonta SOMENTE LEITURA e grava o aviso em pt-BR
+#      (estado JSON + log). Forcar escrita nesse estado pode corromper
+#      o Windows; aqui isso nunca acontece.
+#   4. O C: inteiro fica montado em /run/starkos/windows (0700, root);
+#      so a pasta C:\StarkOS aparece para o Joao, via bind em
+#      ~/Compartilhada. Subpastas Downloads/ROMs/Midia/Backups sao
+#      criadas so quando ha escrita. Nada e apagado nem movido.
+#   5. Auto-instala a ponte que sobrevive a atualizacao: servico
+#      systemd (monta no boot) + regra sudoers so p/ este helper sem
+#      argumentos (backend pode pedir "tentar de novo"). Conteudo fixo
+#      neste arquivo, conferido com visudo antes de instalar. Isso e
+#      necessario porque o pacote 1.4.3 nao pode levar unit/sudoers
+#      novos: a 1.4.2 instalada recusaria destinos fora da lista dela.
+#      A primeira chamada vem pelo helper de atualizacao, que ja tem
+#      regra sudoers (subcomando fixo --montar-compartilhada).
+#
+# Uso: starkos-montar-compartilhada            (monta; root/systemd/sudo)
+#      starkos-montar-compartilhada --desmontar (so root de verdade,
+#                                                systemd no desligar)
+# Saida: JSON do estado em stdout. Estado tambem em
+# /run/starkos/compartilhada.json (0644, o backend le).
+import fcntl, json, os, pwd, shutil, subprocess, sys, time
+
+PASTA_WINDOWS = "StarkOS"                 # C:\StarkOS
+SUBPASTAS = ("Downloads", "ROMs", "Midia", "Backups")
+TAMANHO_MINIMO = 20 * 1024 ** 3           # recovery/reservado sao < isso
+ROTULOS_RECUSADOS = ("recovery", "recuperacao", "recuperação",
+                     "reservado", "system reserved", "winre", "efi")
+
+UNIT = """[Unit]
+Description=StarkOS - pasta compartilhada com o Windows (C:\\StarkOS)
+After=local-fs.target
+Before=starkos.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/starkos/starkos-montar-compartilhada
+ExecStop=/usr/lib/starkos/starkos-montar-compartilhada --desmontar
+TimeoutStartSec=120
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+"""
+SUDOERS = """# StarkOS: o backend (usuario joao) pode pedir a montagem da pasta
+# compartilhada com o Windows, sem senha. So este helper, sem argumentos.
+# Destino: /etc/sudoers.d/starkos-compartilhada (0440).
+joao ALL=(root) NOPASSWD: /usr/lib/starkos/starkos-montar-compartilhada ""
+"""
+SUDOERS_LINHA = ('joao ALL=(root) NOPASSWD: '
+                 '/usr/lib/starkos/starkos-montar-compartilhada ""')
+
+AVISO_SOMENTE_LEITURA = (
+    "A pasta compartilhada abriu só para leitura: o Windows desligou "
+    "com a Inicialização Rápida (ou hibernado) e o disco ficou "
+    "protegido. Dá para ver e copiar os arquivos, mas não salvar "
+    "nela. Para liberar a escrita: entre no Windows 10, desligue a "
+    "Inicialização Rápida (Painel de Controle > Opções de Energia > "
+    "Escolher a função dos botões de energia > desmarcar \"Ligar "
+    "inicialização rápida\") e desligue o PC de verdade. Depois volte "
+    "ao StarkOS — a pasta abre gravável sozinha.")
+AVISO_SEM_PASTA = (
+    "A pasta compartilhada está só para leitura e a pasta "
+    "C:\\StarkOS ainda não existe no Windows, então ela não abriu. "
+    "Desligue a Inicialização Rápida no Windows 10 (Painel de "
+    "Controle > Opções de Energia > Escolher a função dos botões de "
+    "energia > desmarcar \"Ligar inicialização rápida\"), desligue o "
+    "PC de verdade e volte ao StarkOS: a pasta é criada sozinha.")
+AVISO_SEM_WINDOWS = (
+    "Não encontrei a partição do Windows neste disco, então a pasta "
+    "compartilhada não abriu. O StarkOS continua normal, usando só o "
+    "espaço dele.")
+AVISO_ERRO = (
+    "Não consegui abrir a pasta compartilhada agora. O StarkOS "
+    "continua normal; tente de novo em Ajustes > Armazenamento.")
+
+
+def _executar(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=timeout)
+        return r.returncode, r.stdout or "", r.stderr or ""
+    except FileNotFoundError:
+        return 127, "", "nao-encontrado: " + cmd[0]
+    except subprocess.TimeoutExpired:
+        return 124, "", "tempo-esgotado: " + cmd[0]
+    except Exception as e:
+        return 1, "", str(e)
+
+
+class Compartilhada:
+    """Tudo injetavel p/ teste local com mocks (sem tocar em disco):
+    _run(cmd, timeout)->(rc,out,err); raiz prefixa /run, /etc e o
+    ponto interno; home/usuario fixos no teste."""
+
+    def __init__(self, raiz="/", usuario=None, home=None, _run=None,
+                 _mounts=None):
+        self.raiz = raiz
+        self._run = _run or _executar
+        self._mounts = _mounts  # texto tipo /proc/self/mounts (teste)
+        usuario = usuario or os.environ.get("SUDO_USER") or "joao"
+        try:
+            pw = pwd.getpwnam(usuario)
+            self.usuario, self.uid, self.gid = usuario, pw.pw_uid, pw.pw_gid
+            home_padrao = pw.pw_dir
+        except KeyError:
+            self.usuario, self.uid, self.gid = usuario, 1000, 1000
+            home_padrao = "/home/" + usuario
+        self.home = home or home_padrao
+        self.ponto_usuario = os.path.join(self.home, "Compartilhada")
+        self.dir_estado = os.path.join(raiz, "run/starkos")
+        self.interno = os.path.join(self.dir_estado, "windows")
+        self.arq_estado = os.path.join(self.dir_estado,
+                                       "compartilhada.json")
+        self.arq_log = os.path.join(self.dir_estado,
+                                    "compartilhada.log")
+
+    # ---------- utilidades ----------
+    def log(self, msg):
+        try:
+            os.makedirs(self.dir_estado, exist_ok=True)
+            with open(self.arq_log, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+        except Exception:
+            pass
+
+    def gravar_estado(self, estado):
+        estado.setdefault("quando", int(time.time()))
+        estado.setdefault("caminho", self.ponto_usuario)
+        estado.setdefault("pasta_windows", "C:\\" + PASTA_WINDOWS)
+        try:
+            os.makedirs(self.dir_estado, exist_ok=True)
+            tmp = self.arq_estado + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(estado, f, ensure_ascii=False, indent=1)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, self.arq_estado)
+        except Exception as e:
+            self.log("nao gravei estado: %s" % e)
+        self.log("estado=%s montada=%s ro=%s dev=%s %s" % (
+            estado.get("estado"), estado.get("montada"),
+            estado.get("somente_leitura"), estado.get("dispositivo"),
+            estado.get("detalhe", "")))
+        return estado
+
+    def montagens(self):
+        """{ponto: {fonte, tipo, opcoes}} de /proc/self/mounts."""
+        if self._mounts is not None:
+            texto = self._mounts() if callable(self._mounts) else self._mounts
+        else:
+            try:
+                texto = open("/proc/self/mounts", encoding="utf-8",
+                             errors="ignore").read()
+            except Exception:
+                texto = ""
+        achadas = {}
+        for linha in texto.splitlines():
+            campos = linha.split()
+            if len(campos) < 4:
+                continue
+            ponto = campos[1].replace("\\040", " ").replace("\\011", "\t")
+            achadas[ponto] = {"fonte": campos[0], "tipo": campos[2],
+                              "opcoes": campos[3].split(",")}
+        return achadas
+
+    def espaco(self, caminho):
+        try:
+            uso = shutil.disk_usage(caminho)
+            return uso.free, uso.total
+        except Exception:
+            return None, None
+
+    # ---------- ponte systemd + sudoers (sobrevive a atualizacao) --
+    def _instalar_arquivo(self, destino_rel, conteudo, modo):
+        destino = os.path.join(self.raiz, destino_rel)
+        try:
+            atual = open(destino, encoding="utf-8").read()
+        except Exception:
+            atual = None
+        if atual == conteudo:
+            return False
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        tmp = destino + ".tmp-starkos"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(conteudo)
+        os.chmod(tmp, modo)
+        if destino_rel.startswith("etc/sudoers.d/"):
+            rc, _o, err = self._run(["visudo", "-cf", tmp], 10)
+            if rc != 0:  # sudoers quebrado NUNCA entra
+                os.remove(tmp)
+                raise RuntimeError("visudo recusou: " + err.strip()[:200])
+        if atual is not None:  # guarda o que havia, nao apaga calado
+            shutil.copyfile(destino, destino + ".bak-"
+                            + time.strftime("%Y%m%d-%H%M%S"))
+        os.replace(tmp, destino)
+        os.chmod(destino, modo)
+        return True
+
+    def instalar_ponte(self):
+        """Unit + sudoers + enable. Idempotente; falha aqui nao impede
+        montar nesta sessao (o backend tenta de novo no proximo boot)."""
+        mudou = False
+        try:
+            mudou |= self._instalar_arquivo(
+                "etc/systemd/system/starkos-compartilhada.service",
+                UNIT, 0o644)
+            mudou |= self._instalar_arquivo(
+                "etc/sudoers.d/starkos-compartilhada", SUDOERS, 0o440)
+            wants = os.path.join(
+                self.raiz,
+                "etc/systemd/system/multi-user.target.wants")
+            link = os.path.join(wants, "starkos-compartilhada.service")
+            if not os.path.islink(link):
+                os.makedirs(wants, exist_ok=True)
+                if os.path.lexists(link):
+                    os.remove(link)
+                os.symlink("../starkos-compartilhada.service", link)
+                mudou = True
+            if mudou and self.raiz == "/":
+                self._run(["systemctl", "daemon-reload"], 15)
+            return {"ok": True, "mudou": mudou}
+        except Exception as e:
+            self.log("ponte systemd/sudoers falhou: %s" % e)
+            return {"ok": False, "erro": str(e)}
+
+    # ---------- deteccao da particao do Windows ----------
+    @staticmethod
+    def candidatas(lsblk_json):
+        """Particoes NTFS candidatas a C:, maior primeiro. Pura/testavel.
+        Recusa: nao-NTFS, disco inteiro, pequena (recovery/reservado),
+        rotulo de recovery/reservado, montada como raiz/home/boot."""
+        try:
+            dados = json.loads(lsblk_json)
+        except Exception:
+            return []
+        achadas = []
+
+        def anda(no):
+            for filho in no.get("children") or []:
+                anda(filho)
+            if no.get("type") != "part":
+                return
+            if str(no.get("fstype") or "").lower() not in ("ntfs", "ntfs3"):
+                return
+            try:
+                tamanho = int(no.get("size") or 0)
+            except Exception:
+                tamanho = 0
+            if tamanho < TAMANHO_MINIMO:
+                return
+            rotulo = " ".join(str(no.get(k) or "") for k in
+                              ("label", "partlabel")).lower()
+            if any(r in rotulo for r in ROTULOS_RECUSADOS):
+                return
+            pontos = [p for p in (no.get("mountpoints") or []) if p]
+            if any(p in ("/", "/home", "/boot", "/boot/efi")
+                   for p in pontos):
+                return
+            caminho = no.get("path") or ("/dev/" + str(no.get("name", "")))
+            if not caminho.startswith("/dev/"):
+                return
+            achadas.append({"dispositivo": caminho, "tamanho": tamanho,
+                            "rotulo": no.get("label") or "",
+                            "uuid": no.get("uuid") or "",
+                            "pontos": pontos})
+
+        for disco in dados.get("blockdevices") or []:
+            anda(disco)
+        achadas.sort(key=lambda c: -c["tamanho"])
+        return achadas
+
+    def _e_windows(self, ponto):
+        """Confere Windows de verdade (so leitura, antes de qualquer
+        escrita): pastas Windows\\System32 e Users, sem ligar p/ caixa."""
+        try:
+            entradas = {n.lower(): n for n in os.listdir(ponto)}
+        except Exception:
+            return False
+        win = entradas.get("windows")
+        if not win or "users" not in entradas:
+            return False
+        try:
+            dentro = {n.lower() for n in
+                      os.listdir(os.path.join(ponto, win))}
+        except Exception:
+            return False
+        return "system32" in dentro
+
+    def _pasta_compartilhada(self, ponto):
+        """Nome real da pasta StarkOS na raiz do C: (caixa do Windows
+        pode variar), ou None se ainda nao existe."""
+        try:
+            for nome in os.listdir(ponto):
+                if nome.lower() == PASTA_WINDOWS.lower():
+                    caminho = os.path.join(ponto, nome)
+                    return caminho if os.path.isdir(caminho) else ""
+        except Exception:
+            pass
+        return None
+
+    # ---------- montagem ----------
+    def _opcoes_ntfs(self, escrita):
+        base = ["uid=%d" % self.uid, "gid=%d" % self.gid,
+                "umask=0022", "windows_names", "nosuid", "nodev"]
+        if escrita:
+            base.append("big_writes")
+        return ",".join(base)
+
+    def _montar_ntfs(self, dispositivo, escrita):
+        # NUNCA force/remove_hiberfile: NTFS sujo/hibernado tem que
+        # recusar a escrita para cairmos no somente-leitura.
+        opcoes = ("rw," if escrita else "ro,") + self._opcoes_ntfs(escrita)
+        return self._run(["mount", "-t", "ntfs-3g", "-o", opcoes,
+                          dispositivo, self.interno], 60)
+
+    def _desmontar(self, ponto):
+        if ponto in self.montagens():
+            rc, _o, err = self._run(["umount", ponto], 30)
+            if rc != 0:
+                self.log("umount %s falhou: %s" % (ponto, err.strip()[:200]))
+            return rc == 0
+        return True
+
+    def _bind(self, origem, somente_leitura):
+        os.makedirs(self.ponto_usuario, exist_ok=True)
+        try:
+            os.chown(self.ponto_usuario, self.uid, self.gid)
+        except Exception:
+            pass
+        rc, _o, err = self._run(
+            ["mount", "--bind", origem, self.ponto_usuario], 30)
+        if rc != 0:
+            return False, err.strip()
+        opcoes = "remount,bind,nosuid,nodev" + (
+            ",ro" if somente_leitura else ",rw")
+        rc, _o, err = self._run(
+            ["mount", "-o", opcoes, self.ponto_usuario], 30)
+        if rc != 0 and somente_leitura:
+            # bind gravavel de NTFS somente-leitura nao grava (o fs
+            # manda), mas nao fingimos: desmonta e reporta.
+            self._desmontar(self.ponto_usuario)
+            return False, err.strip()
+        return True, ""
+
+    @staticmethod
+    def classificar_recusa(saida):
+        """Por que a escrita foi recusada (p/ aviso honesto)."""
+        t = (saida or "").lower()
+        if "hibernat" in t:
+            return "hibernacao"
+        if any(x in t for x in ("unclean", "dirty", "chkdsk",
+                                "scheduled for check", "unsafe state",
+                                "volume is dirty")):
+            return "ntfs-sujo"
+        if "permission" in t or "not permitted" in t:
+            return "sem-permissao"
+        return "outro"
+
+    def montar(self):
+        os.makedirs(self.dir_estado, exist_ok=True)
+        try:
+            os.chmod(self.dir_estado, 0o755)
+        except Exception:
+            pass
+        ponte = self.instalar_ponte()
+        # ja montada (servico no boot ou tentativa anterior): so confere
+        montagens = self.montagens()
+        atual = montagens.get(self.ponto_usuario)
+        if atual and atual["tipo"] in ("fuseblk", "ntfs", "ntfs3",
+                                      "fuse.ntfs-3g"):
+            ro = "ro" in atual["opcoes"]
+            livre, total = self.espaco(self.ponto_usuario)
+            return self.gravar_estado({
+                "estado": "somente-leitura" if ro else "pronta",
+                "montada": True, "somente_leitura": ro,
+                "dispositivo": atual["fonte"], "livre": livre,
+                "total": total, "ponte": ponte,
+                "aviso": AVISO_SOMENTE_LEITURA if ro else "",
+                "detalhe": "ja estava montada"})
+        # bind velho de outro fs (pasta local montada por engano): nao
+        # mexe — estado honesto em vez de desmontar coisa alheia.
+        if atual:
+            return self.gravar_estado({
+                "estado": "erro", "montada": False,
+                "somente_leitura": False, "ponte": ponte,
+                "aviso": AVISO_ERRO,
+                "detalhe": "ponto ocupado por %s (%s)"
+                           % (atual["fonte"], atual["tipo"])})
+        rc, out, err = self._run(
+            ["lsblk", "-J", "-b", "-o",
+             "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,PARTLABEL"],
+            15)
+        candidatas = self.candidatas(out) if rc == 0 else []
+        if not candidatas:
+            return self.gravar_estado({
+                "estado": "sem-windows", "montada": False,
+                "somente_leitura": False, "ponte": ponte,
+                "aviso": AVISO_SEM_WINDOWS,
+                "detalhe": "lsblk rc=%d sem candidata NTFS grande" % rc})
+        os.makedirs(self.interno, exist_ok=True)
+        try:
+            os.chmod(self.interno, 0o700)  # C: inteiro nao fica exposto
+        except Exception:
+            pass
+        ultimo_erro = ""
+        for cand in candidatas[:3]:
+            dev = cand["dispositivo"]
+            # candidata ja montada em outro lugar (ex.: usuario montou
+            # na mao): nao desmonta o que nao e nosso.
+            if cand["pontos"] and self.interno not in cand["pontos"]:
+                ultimo_erro = "%s ja montada em %s" % (dev, cand["pontos"])
+                continue
+            self._desmontar(self.interno)
+            rc, _o, err = self._montar_ntfs(dev, escrita=False)
+            if rc != 0:
+                ultimo_erro = "leitura de %s recusada: %s" % (
+                    dev, err.strip()[:300])
+                continue
+            if not self._e_windows(self.interno):
+                ultimo_erro = "%s nao e o Windows (sem Windows\\System32)" % dev
+                self._desmontar(self.interno)
+                continue
+            # Windows confirmado. Tenta escrita sem forcar nada.
+            self._desmontar(self.interno)
+            rc, _o, err = self._montar_ntfs(dev, escrita=True)
+            if rc == 0:
+                return self._montada_escrita(cand, ponte)
+            motivo = self.classificar_recusa(err)
+            self.log("escrita recusada em %s (%s): %s"
+                     % (dev, motivo, err.strip()[:300]))
+            rc, _o, err_ro = self._montar_ntfs(dev, escrita=False)
+            if rc != 0:
+                ultimo_erro = "nem leitura apos recusa: " + err_ro.strip()[:300]
+                continue
+            return self._montada_leitura(cand, ponte, motivo)
+        return self.gravar_estado({
+            "estado": "sem-windows", "montada": False,
+            "somente_leitura": False, "ponte": ponte,
+            "aviso": AVISO_SEM_WINDOWS, "detalhe": ultimo_erro})
+
+    def _montada_escrita(self, cand, ponte):
+        pasta = self._pasta_compartilhada(self.interno)
+        if pasta == "":  # existe um ARQUIVO chamado StarkOS: nao apaga
+            self._desmontar(self.interno)
+            return self.gravar_estado({
+                "estado": "erro", "montada": False,
+                "somente_leitura": False, "ponte": ponte,
+                "dispositivo": cand["dispositivo"],
+                "aviso": "Existe um arquivo chamado StarkOS na raiz do "
+                         "Windows (C:\\StarkOS) e a pasta compartilhada "
+                         "não abriu. Renomeie esse arquivo no Windows e "
+                         "tente de novo — nada foi apagado.",
+                "detalhe": "C:\\StarkOS e arquivo, nao pasta"})
+        try:
+            if pasta is None:
+                pasta = os.path.join(self.interno, PASTA_WINDOWS)
+                os.makedirs(pasta)
+            for sub in SUBPASTAS:
+                os.makedirs(os.path.join(pasta, sub), exist_ok=True)
+        except Exception as e:
+            self._desmontar(self.interno)
+            return self.gravar_estado({
+                "estado": "erro", "montada": False,
+                "somente_leitura": False, "ponte": ponte,
+                "dispositivo": cand["dispositivo"], "aviso": AVISO_ERRO,
+                "detalhe": "criar pastas falhou: %s" % e})
+        ok, err = self._bind(pasta, somente_leitura=False)
+        livre, total = self.espaco(self.interno)
+        if not ok:
+            self._desmontar(self.interno)
+            return self.gravar_estado({
+                "estado": "erro", "montada": False,
+                "somente_leitura": False, "ponte": ponte,
+                "dispositivo": cand["dispositivo"], "aviso": AVISO_ERRO,
+                "detalhe": "bind falhou: " + err[:300]})
+        return self.gravar_estado({
+            "estado": "pronta", "montada": True, "somente_leitura": False,
+            "dispositivo": cand["dispositivo"], "uuid": cand["uuid"],
+            "rotulo": cand["rotulo"], "livre": livre, "total": total,
+            "ponte": ponte, "aviso": "",
+            "detalhe": "C:\\StarkOS gravavel em ~/Compartilhada"})
+
+    def _montada_leitura(self, cand, ponte, motivo):
+        pasta = self._pasta_compartilhada(self.interno)
+        livre, total = self.espaco(self.interno)
+        base = {"estado": "somente-leitura", "somente_leitura": True,
+                "dispositivo": cand["dispositivo"], "uuid": cand["uuid"],
+                "rotulo": cand["rotulo"], "livre": livre, "total": total,
+                "ponte": ponte, "motivo": motivo}
+        if not pasta:  # sem pasta (ou e arquivo): nao expoe o C: inteiro
+            base.update(montada=False, aviso=AVISO_SEM_PASTA,
+                        detalhe="ro sem C:\\StarkOS (%s)" % motivo)
+            return self.gravar_estado(base)
+        ok, err = self._bind(pasta, somente_leitura=True)
+        if not ok:
+            base.update(montada=False, aviso=AVISO_SOMENTE_LEITURA,
+                        detalhe="bind ro falhou: " + err[:300])
+            return self.gravar_estado(base)
+        base.update(montada=True, aviso=AVISO_SOMENTE_LEITURA,
+                    detalhe="somente leitura (%s)" % motivo)
+        return self.gravar_estado(base)
+
+    def desmontar(self):
+        # so os NOSSOS pontos, nesta ordem (bind antes do NTFS)
+        ok1 = self._desmontar(self.ponto_usuario)
+        ok2 = self._desmontar(self.interno)
+        estado = self.gravar_estado({
+            "estado": "nao-montada", "montada": False,
+            "somente_leitura": False, "aviso": "",
+            "detalhe": "desmontada no desligar"})
+        estado["ok"] = bool(ok1 and ok2)
+        return estado
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv not in ([], ["--desmontar"]):
+        print(json.dumps({"ok": False, "erro": "uso: sem argumentos "
+                          "(montar) ou --desmontar (systemd)"},
+                         ensure_ascii=False))
+        return 2
+    if os.geteuid() != 0:
+        print(json.dumps({"ok": False, "erro": "precisa rodar como root "
+                          "(systemd ou sudo do backend)"},
+                         ensure_ascii=False))
+        return 1
+    if argv == ["--desmontar"] and os.environ.get("SUDO_USER"):
+        # desmontar e so do systemd no desligar; backend nao desmonta
+        print(json.dumps({"ok": False, "erro": "desmontar so pelo "
+                          "systemd"}, ensure_ascii=False))
+        return 2
+    comp = Compartilhada()
+    os.makedirs(comp.dir_estado, exist_ok=True)
+    # trava: servico no boot e backend podem chamar ao mesmo tempo
+    trava = open(os.path.join(comp.dir_estado, "compartilhada.lock"), "w")
+    fcntl.flock(trava, fcntl.LOCK_EX)
+    try:
+        estado = comp.desmontar() if argv else comp.montar()
+    except Exception as e:
+        estado = comp.gravar_estado({
+            "estado": "erro", "montada": False, "somente_leitura": False,
+            "aviso": AVISO_ERRO, "detalhe": "excecao: %s" % e})
+    estado = dict(estado)
+    estado["ok"] = estado.get("estado") in ("pronta", "somente-leitura",
+                                            "nao-montada")
+    print(json.dumps(estado, ensure_ascii=False))
+    return 0 if estado["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

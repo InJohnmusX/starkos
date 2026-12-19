@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+# starkos-desinstalar-sistema — helper privilegiado (root) do
+# "Desinstalar" do menu Start (Joao, 2026-12-19).
+#
+# App Flatpak instalado no escopo --system (ex.: Steam que veio na
+# imagem) so sai como root. O backend (usuario joao) chama este helper
+# via `sudo -n` (regra sudoers SO p/ este arquivo; ver
+# scripts/sudoers-starkos-desinstalar) com UM argumento: o id Flatpak.
+# Ele nao confia no chamador: valida o formato do id, recusa essencial
+# do StarkOS (Chrome = motor do YouTube; runtime nao e app), confere
+# que o app esta instalado no --system, desinstala SEM --delete-data
+# (dados/saves em ~/.var/app ficam) e confere que sumiu da lista.
+# Sem shell: lista de argumentos, id nunca vira comando.
+#
+# Saida: uma linha JSON {"ok":bool, "erro":...}. Detalhe cru do
+# flatpak vai p/ stderr (log), nunca p/ tela.
+# Destino na imagem: /usr/lib/starkos/starkos-desinstalar-sistema (0755)
+#
+# Teste local fora do PC (nunca vale sob sudo: o sudo limpa o ambiente
+# e, sem STARKOS_DESINSTALAR_TESTE=1, os caminhos abaixo sao
+# ignorados):
+#   STARKOS_DESINSTALAR_TESTE=1 STARKOS_FLATPAK_BIN=/tmp/fake-flatpak \
+#     python3 starkos-desinstalar-sistema com.valvesoftware.Steam
+import ctypes, json, os, re, shutil, subprocess, sys
+
+_ID_RE = re.compile(
+    r"^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*){2,}$")
+_ESSENCIAIS = {"com.google.Chrome"}  # motor do YouTube do StarkOS
+_PREFIXOS_RUNTIME = ("org.freedesktop.", "org.gtk.", "org.kde.")
+
+
+def _erro(msg):
+    print(json.dumps({"ok": False, "erro": msg}, ensure_ascii=False))
+    return 1
+
+
+def main():
+    if len(sys.argv) != 2:
+        return _erro("uso: starkos-desinstalar-sistema <id-flatpak>")
+    cid = sys.argv[1]
+    teste = os.environ.get("STARKOS_DESINSTALAR_TESTE") == "1"
+    if os.geteuid() != 0 and not teste:
+        return _erro("preciso de permissão do sistema para "
+                     "desinstalar.")
+    if not _ID_RE.match(cid):
+        return _erro("identificador de aplicativo inválido.")
+    if cid in _ESSENCIAIS or cid.startswith(_PREFIXOS_RUNTIME):
+        return _erro("esse aplicativo faz parte do StarkOS e não "
+                     "desinstala.")
+    flatpak = (os.environ.get("STARKOS_FLATPAK_BIN") if teste
+               else None) or shutil.which("flatpak") or "flatpak"
+
+    def _limpar_ambient():
+        # mao 6: ambient capability quebra bwrap/flatpak
+        # ("Unexpected capabilities but not setuid", SBX-CAP)
+        try:
+            ctypes.CDLL("libc.so.6").prctl(47, 4, 0, 0, 0)
+        except Exception:
+            pass
+
+    def rodar(args, timeout=900):
+        return subprocess.run([flatpak] + args, capture_output=True,
+                              text=True, timeout=timeout,
+                              preexec_fn=_limpar_ambient)
+
+    try:
+        r = rodar(["list", "--system", "--app",
+                   "--columns=application"], timeout=60)
+    except Exception as e:
+        print("starkos-desinstalar: list falhou: %r" % e,
+              file=sys.stderr)
+        return _erro("não consegui conferir os aplicativos do "
+                     "sistema.")
+    instalados = {l.strip() for l in (r.stdout or "").splitlines()
+                  if l.strip()}
+    if r.returncode != 0 or cid not in instalados:
+        return _erro("esse aplicativo não está instalado no sistema.")
+    try:
+        r = rodar(["uninstall", "--system", "-y", cid])
+    except Exception as e:
+        print("starkos-desinstalar: uninstall %s falhou: %r"
+              % (cid, e), file=sys.stderr)
+        return _erro("a desinstalação não terminou.")
+    if r.returncode != 0:
+        print("starkos-desinstalar: uninstall %s codigo %s: %s"
+              % (cid, r.returncode,
+                 (r.stderr or r.stdout or "")[-400:]),
+              file=sys.stderr)
+        return _erro("a desinstalação não terminou.")
+    try:
+        r = rodar(["list", "--system", "--app",
+                   "--columns=application"], timeout=60)
+        restantes = {l.strip() for l in (r.stdout or "").splitlines()
+                     if l.strip()}
+    except Exception:
+        restantes = set()
+    if cid in restantes:
+        return _erro("ele continua instalado no sistema.")
+    print(json.dumps({"ok": True, "id": cid}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

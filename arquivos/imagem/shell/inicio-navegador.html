@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Navegador — StarkOS</title>
+<style>
+  *{box-sizing:border-box;margin:0;font-family:"Segoe UI","DejaVu Sans",system-ui,sans-serif;
+    cursor:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="24" cy="24" r="17" fill="rgba(16,124,16,0.18)" stroke="white" stroke-width="3"/><circle cx="24" cy="24" r="4" fill="white" stroke="black"/></svg>') 24 24,auto}
+  /* area segura da TV: 4% (mao 11, pedido 3-5%) */
+  body{background:#101014;color:#fff;min-height:100vh;padding:4vh 4vw}
+  h1{font-size:52px;font-weight:300;margin-bottom:8px}
+  p{opacity:.75;font-size:19px;margin-bottom:5vh}
+  form{display:flex;gap:12px;margin-bottom:6vh}
+  input{flex:1;font-size:26px;padding:18px 22px;border:3px solid #333;border-radius:10px;
+        background:#1b1b22;color:#fff;outline:none}
+  input:focus{border-color:#107c10;box-shadow:0 0 0 3px #107c10}
+  button{font-size:22px;padding:18px 34px;border:3px solid transparent;border-radius:10px;
+         background:#107c10;color:#fff}
+  button:focus{border-color:#fff;outline:none}
+  .grade{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  a.bloco{display:block;height:20vh;padding:20px;border-radius:10px;color:#fff;
+          text-decoration:none;font-size:26px;font-weight:600;border:3px solid transparent;
+          display:flex;flex-direction:column;justify-content:flex-end}
+  a.bloco span{font-size:16px;font-weight:400;opacity:.85;margin-top:6px}
+  a.bloco:focus{border-color:#fff;outline:none}
+  .yt{background:#c80000}.gg{background:#1a56db}.wk{background:#333}.tw{background:#6441a5}
+  .dica{margin-top:6vh;font-size:19px;opacity:.85;line-height:1.6}
+  .dica b{background:#26262e;border:1px solid #444;border-bottom-width:3px;
+          border-radius:6px;padding:1px 9px}
+</style>
+</head>
+<body>
+  <h1>Navegador</h1>
+  <p>Busque ou abra um site. Sem atalhos patrocinados.</p>
+  <form action="https://www.google.com/search" method="get">
+    <input id="busca" name="q" type="search" placeholder="Buscar na internet…"
+           aria-label="Buscar na internet" autocomplete="off">
+    <button type="submit">Buscar</button>
+  </form>
+  <div class="grade">
+    <a class="bloco yt" href="https://www.youtube.com/?hl=pt-BR">YouTube<span>Vídeos (app de TV fica na tela inicial)</span></a>
+    <a class="bloco gg" href="https://www.google.com/?hl=pt-BR">Google<span>Busca</span></a>
+    <a class="bloco wk" href="https://pt.wikipedia.org/">Wikipédia<span>Em português</span></a>
+    <a class="bloco tw" href="https://www.twitch.tv/">Twitch<span>Lives de jogos</span></a>
+  </div>
+  <p class="dica"><b>Analógico esquerdo</b> move o cursor ·
+     <b>direito</b> rola a página · <b>cruzinha</b> pula entre links ·
+     <b>A</b> clica · <b>B</b> volta · <b>X</b> opções ·
+     <b>Y</b> endereço + teclado · <b>LB/RB</b> troca de aba ·
+     <b>LT</b> avança · <b>View</b> abas/favoritos/histórico ·
+     <b>Menu</b> atualizar/nova aba/config · <b>botão do meio</b> sai.
+     Clicar num campo de texto abre o teclado do StarkOS.</p>
+<script>
+  /* Item 4: clicar/focar a busca abre o teclado StarkOS (backend
+     abre a janela por cima e digita de volta aqui). Sem foco automatico:
+     entrar no Navegador nao pode jogar o teclado na cara. */
+  const busca=document.getElementById("busca");let ultimo=0;
+  function pedirTeclado(){const agora=Date.now();
+    if(agora-ultimo<1500)return;ultimo=agora;
+    fetch("/api/teclado-web",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({acao:"campo",valor:busca.value,
+        rotulo:"Buscar na internet"})}).catch(()=>{})}
+  busca.addEventListener("click",pedirTeclado);
+  busca.addEventListener("focus",pedirTeclado);
+</script>
+</body>
+</html>
