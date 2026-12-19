@@ -1999,8 +1999,30 @@ body.comSnapDividida #extras144{max-width:68vw}
 .ajustesPainel .gradeEscura{grid-template-columns:repeat(3,1fr)}
 .ajustesPainel .tileEscuro{min-height:104px}
 /* Detalhe da loja refeito */
-.detalheNovo{display:flex;flex-direction:column;gap:20px;padding:4px 4px 40px}
-.detTopo{display:grid;grid-template-columns:19vw 1fr;gap:2.2vw;align-items:start}
+/* Joao 2026-12-19 17:32: preencher TODO o espaco da tela, sem vao
+   embaixo e sem bloco cortado na primeira vista. Coluna esquerda:
+   capa quase quadrada + Detalhes embaixo dela; direita: titulo/
+   preco/botoes/fotos; Sobre ocupa a faixa de baixo inteira. */
+.detalheScroll{height:calc(100vh - 258px)}
+.detalheNovo{display:flex;flex-direction:column;gap:18px;padding:4px;height:100%;min-height:0;box-sizing:border-box}
+.detTopo{display:grid;grid-template-columns:23vw 1fr;gap:2vw;align-items:stretch;flex:1;min-height:0}
+.detColuna{display:flex;flex-direction:column;gap:18px;min-height:0}
+.detColuna .detSecao{flex:1;min-height:0}
+.detColuna .detMeta{grid-template-columns:1fr 1fr}
+.detInfo{justify-content:flex-start}
+.detSobre{flex:1;min-height:0;display:flex;flex-direction:column}
+.detSobre .detDesc{max-height:none;flex:1;min-height:0}
+/* compacto p/ caber inteiro em 1080p sem rolar a pagina */
+.detalheNovo .detInfo{gap:8px;min-height:0;overflow:hidden}
+.detalheNovo .detColuna{overflow:hidden}
+.detalheNovo .detDesc{font-size:16px;line-height:1.5}
+.detalheNovo .detTitulo{font-size:44px}
+.detalheNovo .detPreco{font-size:30px}
+.detalheNovo .detAcao{padding:14px 18px}
+.detalheNovo .detAcao.primaria{padding:16px 20px;font-size:22px}
+.detalheNovo .detFotos{grid-template-columns:repeat(3,minmax(0,296px));justify-content:space-between}
+.detalheNovo .detSecao{padding:18px 22px}
+.detalheNovo .detSecao h2{margin-bottom:8px;font-size:21px}
 /* Joao 2026-12-19 17:29: capa "quadrada, mas nao quadrada quadrada"
    (quase quadrada, levemente retangular 4/3) e o mesmo nas fotos.
    Arte INTEIRA (contain, sem cortar texto/logo) sobre a propria
@@ -4698,7 +4720,8 @@ function desenhaDetalhe(){const base=itemDetalhe;
   `<div class="FOC detAcao ${cls}">${esc(a.rotulo)}${a.desc?`<small>${esc(a.desc)}</small>`:""}</div>`,a);
  $("view").innerHTML=`<div class="detalheScroll"><div class="detalheNovo">
   <div class="detTopo">
-   <div class="detCapa">${!i.icone&&(i.capa_vertical||i.capa)?`<img class="capaFundoDet" alt="" aria-hidden="true" decoding="async" onerror="this.remove()" src="${esc(arteUrl(i.capa_vertical||i.capa))}">`:""}${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
+   <div class="detColuna"><div class="detCapa">${!i.icone&&(i.capa_vertical||i.capa)?`<img class="capaFundoDet" alt="" aria-hidden="true" decoding="async" onerror="this.remove()" src="${esc(arteUrl(i.capa_vertical||i.capa))}">`:""}${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
+   ${metaLinhas.length?`<div class="detSecao"><h2>Detalhes</h2><div class="detMeta">${metaLinhas.join("")}</div></div>`:""}</div>
    <div class="detInfo">
     <div class="sub">${ehJogo?"Jogo":"Stark Store"} · B volta</div>
     <div class="detTitulo">${esc(i.nome)}</div>
@@ -4709,11 +4732,10 @@ function desenhaDetalhe(){const base=itemDetalhe;
     ${fotos.length?`<div class="detFotos">${fotos.slice(0,6).map(f=>reg(
      `<div class="FOC tile fotoTile">${semCapaHtml(i.nome,"STARK STORE")}<img class="fotoFundo" alt="" aria-hidden="true" decoding="async" loading="lazy" onerror="this.remove()" src="${esc(arteUrl(f.thumb))}"><img class="fotoImg" alt="" decoding="async" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()" src="${esc(arteUrl(f.thumb))}"></div>`,
      {acao:()=>abrirMidia("img",arteUrl(f.full),i.nome),pin:"loja:"+i.id,nome:i.nome})).join("")}</div>`:""}
+    ${descricao||i.requisitos?reg(`<div class="FOC detSecao detSobre"><h2>Sobre o jogo</h2><div class="detDesc">${esc(descricao)}${i.requisitos?`\n\nRequisitos mínimos (Steam):\n${esc(i.requisitos)}`:""}</div><div class="dicaRola">Selecione e use ▲ ▼ para ler tudo</div></div>`,
+    {rolavel:true,nome:"Sobre o jogo",pin:"loja:"+i.id,acao:()=>{}}):""}
    </div>
   </div>
-  ${metaLinhas.length?`<div class="detSecao"><h2>Detalhes</h2><div class="detMeta">${metaLinhas.join("")}</div></div>`:""}
-  ${descricao||i.requisitos?reg(`<div class="FOC detSecao"><h2>Sobre o jogo</h2><div class="detDesc">${esc(descricao)}${i.requisitos?`\n\nRequisitos mínimos (Steam):\n${esc(i.requisitos)}`:""}</div><div class="dicaRola">Selecione e use ▲ ▼ para ler tudo</div></div>`,
-    {rolavel:true,nome:"Sobre o jogo",pin:"loja:"+i.id,acao:()=>{}}):""}
  </div></div>`}
 /* Mao 4 (1.4.6, trailer rapido). Causa do lento: trailer so-HLS da
    Steam (.m3u8) era tentado no <video> do Firefox ESR (sem HLS

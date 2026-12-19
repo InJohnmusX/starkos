@@ -167,9 +167,9 @@ Contra a integrada:
 
 ## Pacote local (sem publicar)
 
-- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.568.425 bytes,
+- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.568.398 bytes,
   33 arquivos (+pacote.json), com regra polkit, sem chave.
-- SHA-256: 094bb22066a0e3259fce3718e6498149b068c5225279960b60bb2890a98d4497
+- SHA-256: 4af6a6e9c9cb191301b47e55c75b7503537bc9f19fa1ab008f9ce86f1249498e
 - Manifest local em `pacote/starkos-manifest.json`
   (requer_reiniciar true) — NÃO foi para o repositório.
 - Simulação: raiz falsa com a 1.5.0 → aplicar 1.5.1 ok
@@ -182,8 +182,19 @@ Contra a integrada:
   (cf0ddb2). Em 19/12 20:30 (3f25f09) ele entregou a parte (a):
   deadlock `_dashboard_lock`×`_dl_lock` + 3 pares cruzados, patch
   em texto em `contribuicoes/claude/1.5.1-a-travamento.patch` —
-  recebido, ainda NÃO implantado nesta base; conferir e implantar
-  o que prestar sem apagar o trabalho dele antes de lançar.
+  recebido e CONFERIDO/IMPLANTADO em 19/12 17:32-17:36 com ok
+  explícito do João (checagem de segurança avisada): ele refez a
+  parte (a) sobre a base-1.5.1 (5ce73a7) — dashboard×downloads,
+  SIGCONT e zumbi já estavam resolvidos pelas mãos; restavam
+  _aovivo_lock×_lock (estado fora da trava) e pares via notificar
+  (_contas/_cfg/_conq × _lock; fila com thread entregadora quando o
+  _lock está com outra thread). Implantados os dois, sem o .pyc do
+  patch. Regressão local de deadlock 5/5, teste-backend
+  TESTES_130_OK, loja-mao2 0 falhas, integração headless 23/23.
+  Layout da página do jogo refeito no mesmo passo (João 17:32):
+  capa+Detalhes na coluna esquerda, título/preço/botões/fotos/
+  Sobre na direita, tela 1920×1080 preenchida sem vão e sem bloco
+  cortado (prévia 04 conferida visualmente).
 - Ramo/recado desta integração: ver seção final abaixo.
 
 ## A testar (só o PC do João prova)

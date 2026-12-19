@@ -463,7 +463,45 @@ def limpar_texto_notificacao(texto, nivel="info"):
     partes = [p for p in (inicio, fecho) if p]
     return " ".join(partes) or fecho or "Veja em Notificacoes."
 
-def notificar(titulo, texto="", silencioso=False, chave=None, nivel=None,
+# Claude (1.5.1): notificar pegava o _lock de dentro de outras travas
+# (_contas_lock em conta_acao, _cfg_lock em pin_acao e _conq_lock em
+# registrar_evento -> conquista -> notificar), enquanto lancar/fechar
+# seguram o _lock e pedem essas mesmas travas (_checkpoint_uso,
+# registrar_recente, _menu_app_subiu). Ordem cruzada = DEADLOCK. Agora,
+# se o _lock estiver com OUTRA thread, o aviso entra numa fila e uma
+# thread propria entrega logo depois (mesma ordem e conteudo).
+_notif_fila = []
+_notif_fila_lock = threading.Lock()
+_notif_fila_evt = threading.Event()
+_notif_fila_fio = [None]
+def _notif_entregador():
+    while True:
+        _notif_fila_evt.wait(); _notif_fila_evt.clear()
+        while True:
+            with _notif_fila_lock:
+                if not _notif_fila:
+                    break
+                a, k = _notif_fila.pop(0)
+            try:
+                _notificar_agora(*a, **k)
+            except Exception as e:
+                print("starkos: notificar adiado falhou: %r" % (e,),
+                      flush=True)
+def notificar(*a, **k):
+    if _lock.acquire(blocking=False):
+        try:
+            return _notificar_agora(*a, **k)
+        finally:
+            _lock.release()
+    with _notif_fila_lock:
+        _notif_fila.append((a, k))
+        if _notif_fila_fio[0] is None:
+            _notif_fila_fio[0] = threading.Thread(
+                target=_notif_entregador, daemon=True,
+                name="notif-entregador")
+            _notif_fila_fio[0].start()
+    _notif_fila_evt.set()
+def _notificar_agora(titulo, texto="", silencioso=False, chave=None, nivel=None,
               codigo=None, acao=None):
     # silencioso: entra no historico de Notificacoes, mas NAO vira toast
     # (quem chamou ja mostra o aviso na tela; sem isto o mesmo erro
@@ -21860,21 +21898,21 @@ def _aovivo_estado():
                 "erro": _aovivo["erro"],
                 "codigo_erro": _aovivo.get("codigo", ""),
                 "falhas": _aovivo["falhas"]}
-def aovivo_acao(data):
+def _aovivo_acao_travado(data):
     """Aviso da shell (frente/tras + heartbeat). seq+sessao: aviso velho
     fora de ordem (ThreadingHTTPServer) nao desfaz o aviso novo."""
     with _aovivo_lock:
         sessao = str(data.get("sessao", ""))[:64]
         if sessao and sessao != _aovivo["sessao"]:
             if sessao in _aovivo.get("sessoes_vistas", []):
-                return dict(_aovivo_estado(), ignorado=True)  # shell velha
+                return True  # shell velha
             _aovivo["sessoes_vistas"] = (
                 _aovivo.get("sessoes_vistas", []) + [sessao])[-8:]
             _aovivo["sessao"] = sessao; _aovivo["seq"] = -1
         seq = data.get("seq")
         if isinstance(seq, int) and not isinstance(seq, bool):
             if seq <= _aovivo["seq"]:
-                return dict(_aovivo_estado(), ignorado=True)
+                return True
             _aovivo["seq"] = seq
         _aovivo["ultimo_aviso"] = time.monotonic()
         if "pausado" in data:
@@ -21884,7 +21922,15 @@ def aovivo_acao(data):
             _aovivo["pausado"] = pausado
             if pausado: _aovivo["frente"] = "shell"
             elif _aovivo["frente"] == "shell": _aovivo["frente"] = "jogo"
-    return _aovivo_estado()
+    return False
+# Claude (1.5.1): DEADLOCK _aovivo_lock x _lock. aovivo_acao chamava
+# _aovivo_estado() DENTRO do _aovivo_lock quando o aviso era velho, e
+# ele pega o _lock (quick_resume); lancar/continuar seguram o _lock e
+# pedem o _aovivo_lock. Agora o estado e calculado depois de soltar.
+def aovivo_acao(data):
+    ignorado = _aovivo_acao_travado(data)
+    estado = _aovivo_estado()
+    return dict(estado, ignorado=True) if ignorado else estado
 
 # --- Instalador grafico (shell) sobre o starkos-install seguro ---
 _instalador = {"proc": None, "log": "", "alvo": ""}
