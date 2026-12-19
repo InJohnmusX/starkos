@@ -1,0 +1,149 @@
+#!/bin/bash
+# starkos-install — instala o StarkOS numa partição JÁ EXISTENTE e vazia.
+# Regras de segurança (nunca violar):
+#  - NÃO particiona disco nenhum (sem fdisk/parted/sfdisk). O espaço de 100 GB
+#    é preparado antes, com o João junto e backup feito.
+#  - Exige --target /dev/XXX explícito. Sem alvo, só lista e sai.
+#  - Recusa partição montada, NTFS/vFAT/exFAT (Windows/EFI), menor que 16 GiB,
+#    ou que seja o próprio pendrive/ISO live.
+#  - GRUB no MBR só com --boot-disk explícito, com backup do MBR antes.
+#  - Confirmação digitando o caminho exato da partição (ou --confirm-target igual).
+set -u
+TARGET=""; BOOT_DISK=""; CONFIRM=""; DRY=0
+while [ $# -gt 0 ]; do case "$1" in
+  --target) TARGET="$2"; shift 2;;
+  --boot-disk) BOOT_DISK="$2"; shift 2;;
+  --confirm-target) CONFIRM="$2"; shift 2;;
+  --dry-run) DRY=1; shift;;
+  -h|--help) sed -n '2,12p' "$0"; echo "Uso: sudo starkos-install --target /dev/sda5 --boot-disk /dev/sda [--dry-run]"; exit 0;;
+  *) echo "Opção desconhecida: $1"; exit 2;;
+esac; done
+
+echo "=== StarkOS — instalador seguro (dual boot) ==="
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS 2>/dev/null || lsblk
+if [ -z "$TARGET" ]; then
+  echo; echo "Nada foi alterado. Para instalar, escolha a partição vazia preparada (ex.: 100 GB)"
+  echo "e rode:  sudo starkos-install --target /dev/sdXN --boot-disk /dev/sdX --dry-run"
+  echo "Confira no --dry-run e só depois rode sem ele. Partição do Windows (NTFS) é recusada."
+  exit 0
+fi
+[ "$(id -u)" = 0 ] || { echo "ERRO: rode com sudo."; exit 1; }
+[ -b "$TARGET" ] || { echo "ERRO: $TARGET não é um dispositivo de bloco."; exit 1; }
+TYPE=$(lsblk -ndo TYPE "$TARGET" 2>/dev/null)
+[ "$TYPE" = "part" ] || { echo "ERRO: $TARGET é '$TYPE', não uma partição. Instalador nunca apaga disco inteiro."; exit 1; }
+FSTYPE=$(blkid -o value -s TYPE "$TARGET" 2>/dev/null || true)
+case "$FSTYPE" in
+  ntfs|vfat|exfat) echo "ERRO: $TARGET é $FSTYPE (Windows/EFI). Recusado — nunca tocamos no Windows."; exit 1;;
+esac
+if findmnt -rn -S "$TARGET" >/dev/null 2>&1; then
+  echo "ERRO: $TARGET está montada ($(findmnt -rno TARGET -S "$TARGET" | head -1)). Recusado."; exit 1
+fi
+SIZE=$(blockdev --getsize64 "$TARGET")
+[ "$SIZE" -ge 17179869184 ] || { echo "ERRO: $TARGET tem menos de 16 GiB. StarkOS precisa de espaço (plano: 100 GB)."; exit 1; }
+# Não instalar por cima do meio live
+LIVE_SRC=$(findmnt -rno SOURCE /run/live/medium 2>/dev/null || true)
+[ -n "$LIVE_SRC" ] && [ "$(readlink -f "$LIVE_SRC")" = "$(readlink -f "$TARGET")" ] && {
+  echo "ERRO: $TARGET é o próprio meio de instalação. Recusado."; exit 1; }
+if [ -n "$BOOT_DISK" ]; then
+  [ -b "$BOOT_DISK" ] && [ "$(lsblk -ndo TYPE "$BOOT_DISK")" = "disk" ] || {
+    echo "ERRO: --boot-disk $BOOT_DISK não é um disco inteiro."; exit 1; }
+fi
+echo; echo "PLANO:"
+echo "  Formatar (ext4, apaga só ela): $TARGET  ($(numfmt --to=iec "$SIZE" 2>/dev/null || echo "$SIZE bytes"), atual: ${FSTYPE:-sem sistema de arquivos})"
+echo "  Copiar StarkOS para:          $TARGET"
+if [ -n "$BOOT_DISK" ]; then
+  echo "  GRUB (menu StarkOS/Windows):  MBR de $BOOT_DISK (backup do MBR salvo antes)"
+else
+  echo "  GRUB:                         NÃO instalar (sem --boot-disk)"
+fi
+echo "  Windows e outras partições:   intocados"
+if [ "$DRY" = 1 ]; then echo; echo "--dry-run: nada foi alterado."; exit 0; fi
+if [ -z "$CONFIRM" ]; then
+  echo; echo "Para confirmar, digite exatamente o caminho da partição que será APAGADA:"
+  read -r CONFIRM
+fi
+[ "$CONFIRM" = "$TARGET" ] || { echo "Confirmação não confere. Nada foi alterado."; exit 1; }
+
+MNT=/mnt/starkos-target
+mkdir -p "$MNT"
+echo "Formatando $TARGET (ext4, rótulo STARKOS)…"
+mkfs.ext4 -F -L STARKOS "$TARGET" || exit 1
+mount "$TARGET" "$MNT" || exit 1
+trap 'umount -R "$MNT" 2>/dev/null || true' EXIT
+echo "Copiando o sistema (pode levar minutos)…"
+rsync -aAXH --info=progress2 \
+  --exclude=/proc --exclude=/sys --exclude=/dev --exclude=/run --exclude=/tmp \
+  --exclude=/mnt --exclude=/media --exclude=/run/live \
+  --exclude=/home/joao/.cache --exclude=/var/cache/apt/archives \
+  / "$MNT"/ || exit 1
+mkdir -p "$MNT"/{proc,sys,dev,run,tmp,mnt,media}
+chmod 1777 "$MNT/tmp"
+UUID=$(blkid -o value -s UUID "$TARGET")
+echo "UUID=$UUID / ext4 defaults,noatime 0 1" > "$MNT/etc/fstab"
+echo "starkos" > "$MNT/etc/hostname"
+rm -f "$MNT/etc/sudoers.d/live" "$MNT/etc/sudoers.d/joao-live" 2>/dev/null || true
+# Ajustes dentro do sistema instalado (sem rede): tirar live, senha, initramfs
+for d in proc sys dev dev/pts run; do mount --bind "/$d" "$MNT/$d" 2>/dev/null || true; done
+chroot "$MNT" /bin/bash -c '
+  export DEBIAN_FRONTEND=noninteractive
+  dpkg --purge live-config live-boot live-tools 2>/dev/null || true
+  rm -rf /etc/live
+  echo "joao:starkos" | chpasswd
+  systemctl enable starkos.service NetworkManager bluetooth seatd 2>/dev/null || true
+  update-initramfs -u 2>/dev/null || true
+' || echo "AVISO: ajustes no chroot tiveram erro; confira antes de reiniciar."
+for d in run dev/pts dev sys proc; do umount "$MNT/$d" 2>/dev/null || true; done
+
+if [ -n "$BOOT_DISK" ]; then
+  echo "Backup do MBR atual de $BOOT_DISK…"
+  dd if="$BOOT_DISK" of="$MNT/boot/starkos-mbr-backup.bin" bs=512 count=2048 status=none
+  echo "Instalando GRUB (BIOS/MBR) em $BOOT_DISK…"
+  grub-install --target=i386-pc --boot-directory="$MNT/boot" --recheck "$BOOT_DISK" || exit 1
+  KVER=$(ls "$MNT/boot" | sed -n 's/^vmlinuz-//p' | sort -V | tail -1)
+  # Windows: só detectar (leitura) partição NTFS com bootmgr p/ entrada chainloader
+  WIN_LINE=""
+  for p in $(lsblk -lnpo NAME,TYPE "$BOOT_DISK" | awk '$2=="part"{print $1}'); do
+    [ "$(blkid -o value -s TYPE "$p" 2>/dev/null)" = "ntfs" ] || continue
+    mkdir -p /mnt/starkos-win-check
+    if mount -o ro "$p" /mnt/starkos-win-check 2>/dev/null; then
+      if [ -e /mnt/starkos-win-check/bootmgr ] || [ -e /mnt/starkos-win-check/Boot/BCD ] || [ -e /mnt/starkos-win-check/boot/BCD ]; then
+        WIN_PART="$p"; umount /mnt/starkos-win-check; break
+      fi
+      umount /mnt/starkos-win-check
+    fi
+  done
+  if [ -n "${WIN_PART:-}" ]; then
+    WUUID=$(blkid -o value -s UUID "$WIN_PART")
+    WIN_LINE="menuentry \"Windows 10\" { insmod part_msdos; insmod ntfs; search --fs-uuid --set=root $WUUID; chainloader +1 }"
+    echo "Windows detectado em $WIN_PART — entrada no menu (sem tocar nele)."
+  fi
+  cat > "$MNT/boot/grub/grub.cfg" <<GRUBCFG
+set default=0
+set timeout=20
+# StarkOS boot unico (grub-reboot/next_entry)
+# Sem next_entry vale o "set default" de cima (StarkOS). Com
+# next_entry (botao "Reiniciar no Windows 10"), so o proximo boot
+# muda e a marca e apagada aqui mesmo.
+if [ -s \$prefix/grubenv ]; then
+  load_env
+fi
+if [ "\${next_entry}" ]; then
+  set default="\${next_entry}"
+  set timeout=5
+  set next_entry=
+  save_env next_entry
+fi
+insmod part_msdos
+insmod ext2
+menuentry "StarkOS" {
+  search --fs-uuid --set=root $UUID
+  linux /boot/vmlinuz-$KVER root=UUID=$UUID ro quiet loglevel=3
+  initrd /boot/initrd.img-$KVER
+}
+$WIN_LINE
+GRUBCFG
+fi
+sync
+echo; echo "STARKOS_INSTALL_OK alvo=$TARGET boot=${BOOT_DISK:-nenhum}"
+echo "Pronto. Reinicie e escolha StarkOS no menu. Login: joao / senha inicial: starkos (troque depois)."
+echo "Desfazer: apagar a partição do StarkOS e restaurar o MBR do backup em /boot/starkos-mbr-backup.bin."

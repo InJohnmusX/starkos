@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+# starkos-aplicar-atualizacao — parte privilegiada da atualização.
+# Roda como root via sudo (regra só p/ este arquivo) porque os arquivos
+# do StarkOS em /usr/lib/starkos são do root e o backend roda como joao.
+# Ele NÃO confia no pacote: revalida cada destino contra a mesma lista
+# permitida do backend, faz backup antes, copia arquivo a arquivo
+# (atômico), grava a versão por último e desfaz tudo se falhar no meio.
+# Uso:
+#   starkos-aplicar-atualizacao --staging DIR --backup DIR --versao X.Y.Z [--raiz /]
+#   starkos-aplicar-atualizacao --restaurar DIR_BACKUP [--raiz /]
+#   starkos-aplicar-atualizacao --instalar-sudoers-windows [--raiz /]
+#   starkos-aplicar-atualizacao --corrigir-fuso [--raiz /]
+#   starkos-aplicar-atualizacao --instalar-polkit-reiniciar [--raiz /]
+import argparse, calendar, json, os, shutil, subprocess, sys, time
+
+EXATOS = {"usr/bin/starkos-session", "usr/bin/starkos-install",
+          "etc/systemd/system/starkos.service",
+          "etc/udev/rules.d/99-starkos-uinput.rules",
+          "etc/modules-load.d/starkos-uinput.conf",
+          "etc/sudoers.d/starkos-sandbox",
+          "etc/sudoers.d/starkos-atualizacao",
+          # boot unico no Windows 10 (mao 1, 1.4.3). ATENCAO bootstrap:
+          # o helper/backend 1.4.2 NAO conhecem este destino, entao o
+          # pacote 1.4.3 nao pode leva-lo (a atualizacao inteira seria
+          # recusada). Na 1.4.3 a regra entra pelo modo
+          # --instalar-sudoers-windows abaixo, na 1a utilizacao do
+          # botao; destino direto no pacote so a partir da 1.4.4.
+          "etc/sudoers.d/starkos-windows",
+          # pasta compartilhada (mao 2, 1.4.3): liberado p/ pacotes
+          # futuros; o pacote 1.4.3 nao leva unit/sudoers (a 1.4.2
+          # instalada recusaria) -- quem instala e o helper de
+          # montagem, via --montar-compartilhada abaixo.
+          "etc/sudoers.d/starkos-compartilhada",
+          "etc/systemd/system/starkos-compartilhada.service",
+          # acesso remoto (mao 3, 1.4.3): regra instalada pelo backend
+          # no 1o boot via mini-pacote (bootstrap) e por pacotes futuros
+          "etc/sudoers.d/starkos-acesso-remoto",
+          # desinstalar Flatpak --system pelo Start (2026-12-19):
+          # liberado p/ pacotes futuros; o pacote 1.4.4 nao leva a
+          # regra (o helper 1.4.3 nao conhece o destino) -- entra no
+          # 1o uso pelo modo --instalar-sudoers-desinstalar abaixo.
+          "etc/sudoers.d/starkos-desinstalar",
+          # polkit reiniciar/desligar sem senha p/ joao (mao 2, 1.4.7):
+          # liberado p/ pacotes futuros; o pacote 1.4.7 NAO leva a
+          # regra (backend/helper 1.4.6 instalados nao conhecem este
+          # destino e recusariam a atualizacao inteira) -- ela entra
+          # no 1o boot da 1.4.7 pelo modo --instalar-polkit-reiniciar
+          # abaixo (conteudo FIXO). Pacote so a partir da 1.4.8.
+          "etc/polkit-1/rules.d/10-starkos-reiniciar.rules"}
+PREFIXO = "usr/lib/starkos/"
+MODOS = {"0644", "0755", "0600", "0440"}  # 0440 = sudoers
+
+def destino_ok(d):
+    if not d or d.startswith("/") or ".." in d.split("/") or "\\" in d:
+        return False
+    return d in EXATOS or (d.startswith(PREFIXO) and len(d) > len(PREFIXO))
+
+def copiar_atomico(origem, destino, modo):
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    tmp = destino + ".tmp-starkos"
+    with open(origem, "rb") as fi, open(tmp, "wb") as fo:
+        shutil.copyfileobj(fi, fo); fo.flush(); os.fsync(fo.fileno())
+    os.chmod(tmp, int(modo, 8))
+    os.replace(tmp, destino)
+
+def gravar_versao(raiz, versao):
+    alvo = os.path.join(raiz, "usr/lib/starkos/versao")
+    os.makedirs(os.path.dirname(alvo), exist_ok=True)
+    with open(alvo + ".tmp-starkos", "w") as f:
+        f.write(versao + "\n"); f.flush(); os.fsync(f.fileno())
+    os.chmod(alvo + ".tmp-starkos", 0o644)
+    os.replace(alvo + ".tmp-starkos", alvo)
+
+def ler_versao(raiz):
+    try:
+        return open(os.path.join(raiz, "usr/lib/starkos/versao")).read().strip()
+    except Exception:
+        return "desconhecida"
+
+def restaurar(pasta_backup, raiz):
+    dados = json.load(open(os.path.join(pasta_backup, "backup.json")))
+    for item in dados.get("arquivos", []):
+        if not destino_ok(item["destino"]):
+            raise ValueError("destino recusado no backup: " + item["destino"])
+        destino = os.path.join(raiz, item["destino"])
+        if item.get("existia"):
+            copiar_atomico(os.path.join(pasta_backup, "arquivos",
+                                        item["destino"]), destino,
+                           (item.get("modo") or "0o644").replace("0o", "0"))
+        elif os.path.isfile(destino):
+            os.remove(destino)
+    if dados.get("versao"):
+        gravar_versao(raiz, str(dados["versao"]))
+
+def instalar(staging, pasta_backup, versao, raiz):
+    pacote = json.load(open(os.path.join(staging, "pacote.json"),
+                            encoding="utf-8")) \
+        if os.path.isfile(os.path.join(staging, "pacote.json")) else None
+    # pacote.json fica no tar; o backend extrai só os arquivos listados
+    # p/ staging e grava a lista conferida em staging/lista.json.
+    lista_file = os.path.join(staging, "lista.json")
+    if os.path.isfile(lista_file):
+        arquivos = json.load(open(lista_file, encoding="utf-8"))
+    elif pacote:
+        arquivos = pacote.get("arquivos", [])
+    else:
+        raise ValueError("staging sem lista.json")
+    if not arquivos or len(arquivos) > 300:
+        raise ValueError("lista de arquivos inválida")
+    for a in arquivos:
+        origem, destino, modo = (str(a.get("origem", "")),
+                                 str(a.get("destino", "")),
+                                 str(a.get("modo", "0644")))
+        if (not origem or origem.startswith("/") or ".." in origem.split("/")
+                or not destino_ok(destino) or modo not in MODOS
+                or not os.path.isfile(os.path.join(staging, origem))):
+            raise ValueError("arquivo recusado: " + (destino or origem))
+        _sudoers_esperado = {
+            "etc/sudoers.d/starkos-atualizacao":
+                "joao ALL=(root) NOPASSWD: "
+                "/usr/lib/starkos/starkos-aplicar-atualizacao",
+            "etc/sudoers.d/starkos-sandbox":
+                'joao ALL=(root) NOPASSWD: '
+                '/usr/lib/starkos/starkos-corrigir-sandbox ""',
+            "etc/sudoers.d/starkos-windows":
+                'joao ALL=(root) NOPASSWD: '
+                '/usr/lib/starkos/starkos-reiniciar-windows ""',
+
+            "etc/sudoers.d/starkos-compartilhada":
+                'joao ALL=(root) NOPASSWD: '
+                '/usr/lib/starkos/starkos-montar-compartilhada ""',
+
+            "etc/sudoers.d/starkos-acesso-remoto":
+                "joao ALL=(root) NOPASSWD: "
+                "/usr/lib/starkos/starkos-acesso-remoto preparar, "
+                "/usr/lib/starkos/starkos-acesso-remoto ligar, "
+                "/usr/lib/starkos/starkos-acesso-remoto desligar",
+            "etc/sudoers.d/starkos-desinstalar":
+                "joao ALL=(root) NOPASSWD: "
+                "/usr/lib/starkos/starkos-desinstalar-sistema *",
+        }.get(destino)
+        if destino == "etc/polkit-1/rules.d/10-starkos-reiniciar.rules":
+            # so a regra conhecida entra; pacote nao vira polkit livre
+            if open(os.path.join(staging, origem), encoding="utf-8",
+                    errors="ignore").read() != REGRA_POLKIT_REINICIAR:
+                raise ValueError("regra polkit fora do esperado; recusada")
+        if _sudoers_esperado:
+            # so a regra conhecida entra; pacote nao vira sudo livre
+            linhas = [l.strip() for l in open(
+                os.path.join(staging, origem), encoding="utf-8",
+                errors="ignore").read().splitlines()
+                if l.strip() and not l.strip().startswith("#")]
+            if linhas != [_sudoers_esperado]:
+                raise ValueError("regra de sudoers fora do esperado; recusada")
+    # backup do que existe hoje
+    itens = []
+    for a in arquivos:
+        destino = os.path.join(raiz, a["destino"])
+        existia = os.path.isfile(destino)
+        itens.append({"destino": a["destino"], "existia": existia,
+                      "modo": oct(os.stat(destino).st_mode & 0o777)
+                      if existia else None})
+        if existia:
+            copia = os.path.join(pasta_backup, "arquivos", a["destino"])
+            os.makedirs(os.path.dirname(copia), exist_ok=True)
+            shutil.copyfile(destino, copia)
+    os.makedirs(pasta_backup, exist_ok=True)
+    with open(os.path.join(pasta_backup, "backup.json"), "w") as f:
+        json.dump({"versao": ler_versao(raiz), "quando": int(time.time()),
+                   "arquivos": itens}, f, ensure_ascii=False, indent=1)
+    try:
+        for a in arquivos:
+            if a["destino"] == "usr/lib/starkos/versao":
+                continue
+            copiar_atomico(os.path.join(staging, a["origem"]),
+                           os.path.join(raiz, a["destino"]),
+                           str(a.get("modo", "0644")))
+        gravar_versao(raiz, versao)  # por último: selo de instalou inteiro
+        # mao 2 (1.4.7): ja como root, garante a regra polkit de
+        # reiniciar/desligar ANTES do backend pedir o reboot da
+        # atualizacao (bootstrap do 1o boot e a via da 1.4.7; isto
+        # cobre regra apagada/bootstrap que falhou, da 1.4.8 em
+        # diante). Melhor esforco: versao ja selada, falha aqui nao
+        # desfaz a atualizacao -- o backend tenta de novo no boot.
+        try:
+            instalar_polkit_reiniciar(raiz)
+        except Exception:
+            pass
+    except Exception as ex:
+        restaurar(pasta_backup, raiz)  # rollback automático
+        raise RuntimeError("instalação falhou e foi desfeita: " + str(ex))
+
+REGRA_WINDOWS = ('joao ALL=(root) NOPASSWD: '
+                 '/usr/lib/starkos/starkos-reiniciar-windows ""')
+
+REGRA_DESINSTALAR = ("joao ALL=(root) NOPASSWD: "
+                     "/usr/lib/starkos/starkos-desinstalar-sistema *")
+
+def _instalar_sudoers(raiz, nome_arquivo, regra, comentario):
+    destino = os.path.join(raiz, "etc/sudoers.d", nome_arquivo)
+    conteudo = comentario + regra + "\n"
+    if os.path.isfile(destino):
+        linhas = [l.strip() for l in open(
+            destino, encoding="utf-8", errors="ignore").read().splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+        if linhas == [regra] and \
+                (os.stat(destino).st_mode & 0o777) == 0o440:
+            return
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    tmp = destino + ".tmp-starkos"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(conteudo); f.flush(); os.fsync(f.fileno())
+    os.chmod(tmp, 0o440)
+    import subprocess
+    visudo = shutil.which("visudo")
+    if visudo:
+        r = subprocess.run([visudo, "-cf", tmp],
+                           capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            os.remove(tmp)
+            raise ValueError("visudo recusou a regra; nada foi instalado")
+    if os.path.isfile(destino):
+        shutil.copyfile(destino, destino + ".antes-"
+                        + time.strftime("%Y%m%d-%H%M%S"))
+    os.replace(tmp, destino)
+    if raiz == "/":
+        os.chown(destino, 0, 0)
+
+def instalar_sudoers_desinstalar(raiz):
+    """Bootstrap da regra do Desinstalar --system (2026-12-19), mesmo
+    padrao do windows: conteudo FIXO, idempotente, visudo confere."""
+    _instalar_sudoers(
+        raiz, "starkos-desinstalar", REGRA_DESINSTALAR,
+        "# StarkOS: desinstalar app do sistema pelo menu Start so "
+        "pelo helper (id validado dentro dele).\n")
+
+def instalar_sudoers_windows(raiz):
+    """Bootstrap da regra do botao "Reiniciar no Windows 10" (1.4.3).
+
+    O pacote 1.4.3 nao pode levar etc/sudoers.d/starkos-windows: quem
+    instala e o backend/helper 1.4.2, que recusam destino desconhecido.
+    Entao, na 1a utilizacao do botao, o backend chama este modo (a
+    regra sudoers da atualizacao ja existe e nao restringe argumentos)
+    e a regra entra com conteudo FIXO -- nada vindo do chamador.
+    Idempotente; visudo confere antes de instalar (sudoers quebrado
+    tranca o sudo inteiro); arquivo diferente ganha copia com data."""
+    import subprocess
+    destino = os.path.join(raiz, "etc/sudoers.d/starkos-windows")
+    conteudo = ("# StarkOS: boot unico no Windows 10 (grub-reboot) so "
+                "pelo helper, sem argumentos.\n" + REGRA_WINDOWS + "\n")
+    if os.path.isfile(destino):
+        linhas = [l.strip() for l in open(
+            destino, encoding="utf-8", errors="ignore").read().splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+        if linhas == [REGRA_WINDOWS] and \
+                (os.stat(destino).st_mode & 0o777) == 0o440:
+            return  # ja esta certa: nada a fazer
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    tmp = destino + ".tmp-starkos"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(conteudo); f.flush(); os.fsync(f.fileno())
+    os.chmod(tmp, 0o440)
+    visudo = shutil.which("visudo")
+    if visudo:
+        r = subprocess.run([visudo, "-cf", tmp],
+                           capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            os.remove(tmp)
+            raise ValueError("visudo recusou a regra; nada foi instalado")
+    if os.path.isfile(destino):
+        shutil.copyfile(destino, destino + ".antes-"
+                        + time.strftime("%Y%m%d-%H%M%S"))
+    os.replace(tmp, destino)
+    if raiz == "/":
+        os.chown(destino, 0, 0)
+
+# Regra polkit (mao 2, 1.4.7): fonte unica e imagem/polkit/
+# 10-starkos-reiniciar.rules; esta copia FIXA tem que ser identica
+# (teste-mao2-polkit.py confere byte a byte, inclusive com a copia
+# do backend). Nada vindo do chamador entra no arquivo.
+REGRA_POLKIT_REINICIAR = '// StarkOS: reiniciar/desligar sem senha, so p/ o usuario joao.\n// Sem esta regra o polkit padrao so libera reboot/power-off sem\n// autenticacao p/ sessao local ativa; backend religado fora da\n// sessao do seat (ex.: SSH) recebia "Interactive authentication\n// required" e o PC nao reiniciava apos atualizar (bug 1.4.6).\n// Escopo minimo: so as acoes que o StarkOS usa (systemctl reboot/\n// poweroff). Halt/suspend/hibernate NAO entram: o StarkOS nao usa\n// (descanso e proprio; suspend e recusado no backend).\n// Qualquer outro usuario: undefined = segue o padrao do sistema.\npolkit.addRule(function(action, subject) {\n    if (subject.user !== "joao") {\n        return undefined;\n    }\n    if (action.id === "org.freedesktop.login1.reboot" ||\n        action.id === "org.freedesktop.login1.reboot-multiple-sessions" ||\n        action.id === "org.freedesktop.login1.reboot-ignore-inhibit" ||\n        action.id === "org.freedesktop.login1.power-off" ||\n        action.id === "org.freedesktop.login1.power-off-multiple-sessions" ||\n        action.id === "org.freedesktop.login1.power-off-ignore-inhibit") {\n        return polkit.Result.YES;\n    }\n    return undefined;\n});\n'
+
+def instalar_polkit_reiniciar(raiz):
+    """Bootstrap da regra polkit reiniciar/desligar (mao 2, 1.4.7).
+
+    Bug provado na 1.4.6: backend religado fora da sessao local
+    (SSH, sem seat) pediu systemctl reboot apos atualizar e o
+    logind/polkit recusou ("Interactive authentication required")
+    -- o padrao so libera sem senha p/ sessao local ativa. A regra
+    libera reboot/power-off (e variantes multiple-sessions/
+    ignore-inhibit) SO p/ o usuario joao, de qualquer sessao dele.
+    O pacote 1.4.7 nao pode levar etc/polkit-1/rules.d/... (o
+    backend/helper 1.4.6 recusariam o destino novo e a atualizacao
+    inteira), entao o backend novo pede este modo FIXO no 1o boot
+    e antes de cada reiniciar/desligar -- mesmo padrao do
+    --corrigir-fuso/--instalar-sudoers-windows. Idempotente;
+    arquivo diferente ganha copia com data; 0644 root:root (o
+    polkit ignora regra que nao seja do root)."""
+    destino = os.path.join(
+        raiz, "etc/polkit-1/rules.d/10-starkos-reiniciar.rules")
+    if os.path.isfile(destino):
+        atual = open(destino, encoding="utf-8", errors="ignore").read()
+        if atual == REGRA_POLKIT_REINICIAR and \
+                (os.stat(destino).st_mode & 0o777) == 0o644:
+            return {"polkit_reiniciar": "ja-certo"}
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    tmp = destino + ".tmp-starkos"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(REGRA_POLKIT_REINICIAR); f.flush(); os.fsync(f.fileno())
+    os.chmod(tmp, 0o644)
+    if os.path.isfile(destino):
+        shutil.copyfile(destino, destino + ".antes-"
+                        + time.strftime("%Y%m%d-%H%M%S"))
+    os.replace(tmp, destino)
+    if raiz == "/":
+        os.chown(destino, 0, 0)
+    return {"polkit_reiniciar": "instalado"}
+
+FUSO_STARKOS = "America/Sao_Paulo"
+
+# --- Relogio dual boot (mao 3, 1.4.7): RTC em hora LOCAL ---
+# Prova no PC do Joao: com o fuso America/Sao_Paulo aplicado (1.4.6)
+# o relogio marcou 00:37 -03 quando eram 03:37. Conta: o RTC guarda
+# os NUMEROS da hora local de Sao Paulo (03:37), como o Windows 10
+# espera; o Linux lia o RTC como UTC (adjtime UTC/ausente), entao o
+# epoch nascia 03:37 UTC -- em UTC os numeros pareciam certos, em
+# -03 viram 00:37. A 1.4.6 nao tocou RTC/adjtime de proposito, mas
+# so o fuso nao basta: falta dizer ao Linux que o RTC e hora local.
+# Correcao padrao de dual boot: timedatectl set-local-rtc 1 (grava
+# LOCAL no /etc/adjtime; kernel/timedated passam a ler o RTC como
+# hora local, igual ao Windows). Os numeros do RTC NAO sao
+# reescritos em UTC em nenhum caminho: voltar ao Windows mantem a
+# hora certa. NTP sozinho nao resolve: sem rede no boot o relogio
+# volta errado, e sincronizar o RTC em UTC deslocaria o Windows.
+# --adjust-system-clock so quando o relogio do sistema esta
+# comprovadamente derivado do RTC-como-UTC (caso do Joao): ai o
+# sistema e relido do RTC como local (+3h no epoch, numeros do RTC
+# intocados). Se o epoch ja esta certo (NTP chegou antes), ajustar
+# pularia o relogio; sem --adjust o timedated grava no RTC a hora
+# local do sistema, que sao os mesmos numeros. Se nada bate e nao
+# ha NTP, nao se adivinha: so o adjtime vira LOCAL (RTC intocado) e
+# o proximo boot ja nasce certo. Falha total levanta erro com
+# codigo curto: o backend loga, o boot nao trava e tenta de novo
+# no proximo boot (adjtime continua UTC = sistema nao-certo).
+_RTC_TOL_S = 900  # sistema x RTC: os dois andam juntos desde o boot
+
+def _adjtime_modo(raiz):
+    """'LOCAL'/'UTC' da 3a linha do /etc/adjtime, ou None."""
+    try:
+        linhas = open(os.path.join(raiz, "etc/adjtime"),
+                      encoding="utf-8", errors="ignore").read().splitlines()
+    except OSError:
+        return None
+    modo = linhas[2].strip().upper() if len(linhas) > 2 else ""
+    return modo if modo in ("LOCAL", "UTC") else None
+
+def _gravar_adjtime_local(raiz):
+    """Reserva sem timedated: 3a linha LOCAL preservando o drift
+    (linhas 1-2). Nao escreve no RTC nem mexe no relogio."""
+    etc = os.path.join(raiz, "etc"); os.makedirs(etc, exist_ok=True)
+    alvo = os.path.join(etc, "adjtime")
+    linhas = []
+    try:
+        linhas = open(alvo, encoding="utf-8",
+                      errors="ignore").read().splitlines()
+    except OSError:
+        pass
+    if len(linhas) > 2 and linhas[2].strip().upper() == "LOCAL":
+        return
+    while len(linhas) < 2:
+        linhas.append("0.0 0 0.0" if not linhas else "0")
+    conteudo = "\n".join([linhas[0], linhas[1], "LOCAL"]) + "\n"
+    if os.path.isfile(alvo):
+        shutil.copyfile(alvo, alvo + ".antes-"
+                        + time.strftime("%Y%m%d-%H%M%S"))
+    tmp = alvo + ".tmp-starkos"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(conteudo); f.flush(); os.fsync(f.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, alvo)
+    if raiz == "/":
+        os.chown(alvo, 0, 0)
+
+def _ler_rtc_numeros():
+    """Numeros crus do RTC (sem interpretacao UTC/local) via sysfs."""
+    try:
+        data = open("/sys/class/rtc/rtc0/date").read().strip()
+        hora = open("/sys/class/rtc/rtc0/time").read().strip()
+        a, m, d = (int(x) for x in data.split("-"))
+        hh, mm, ss = (int(x) for x in hora.split(":"))
+        return (a, m, d, hh, mm, ss)
+    except Exception:
+        return None
+
+def _rtc_epochs(numeros):
+    """(epoch se numeros forem UTC, epoch se forem hora local SP)."""
+    a, m, d, hh, mm, ss = numeros
+    como_utc = calendar.timegm((a, m, d, hh, mm, ss, 0, 0, 0))
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        como_local = datetime(a, m, d, hh, mm, ss,
+                              tzinfo=ZoneInfo(FUSO_STARKOS)).timestamp()
+    except Exception:
+        como_local = como_utc + 3 * 3600  # SP atual: UTC-3, sem verao
+    return como_utc, como_local
+
+def _rodar(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          timeout=20)
+
+def _ntp_sincronizado(_runner):
+    try:
+        r = _runner(["timedatectl", "show", "-p", "NTPSynchronized",
+                     "--value"])
+        return (getattr(r, "stdout", "") or "").strip() == "yes"
+    except Exception:
+        return False
+
+def _rtc_local(raiz, _runner=None, _agora=None, _ler_rtc=None,
+               _ntp_sync=None):
+    """Faz o Linux tratar o RTC como hora local (igual Windows).
+    Devolve dict com codigo curto; levanta so se o adjtime nao
+    virar LOCAL (ai o proximo boot tenta de novo)."""
+    if _adjtime_modo(raiz) == "LOCAL":
+        return {"rtc": "local", "codigo": "RTC-LOCAL-JA-CERTO"}
+    if raiz != "/" and _runner is None:
+        # Instalacao offline/raiz de teste: sem relogio p/ ajustar;
+        # o 1o boot ja le o RTC como local. RTC intocado.
+        _gravar_adjtime_local(raiz)
+        return {"rtc": "local", "codigo": "RTC-LOCAL-OFFLINE"}
+    runner = _runner or _rodar
+    agora = _agora if _agora is not None else time.time()
+    numeros = (_ler_rtc or _ler_rtc_numeros)()
+    caso, codigo = "ambiguo", "RTC-LOCAL-PROXIMO-BOOT"
+    if numeros:
+        como_utc, como_local = _rtc_epochs(numeros)
+        if abs(agora - como_utc) <= _RTC_TOL_S:
+            caso, codigo = "ajustar", "RTC-LOCAL-AJUSTADO"
+        elif abs(agora - como_local) <= _RTC_TOL_S:
+            caso, codigo = "sem-ajuste", "RTC-LOCAL-SEM-AJUSTE"
+    if caso == "ambiguo":
+        sincronizado = _ntp_sync if _ntp_sync is not None \
+            else _ntp_sincronizado(runner)
+        if sincronizado:
+            # Sistema confiavel (NTP): gravar a hora local certa no
+            # RTC conserta ate um RTC velho, sem pular o relogio.
+            caso, codigo = "sem-ajuste", "RTC-LOCAL-NTP"
+    if caso == "ambiguo":
+        # Sem prova, nao escrever no RTC nem pular o relogio: so o
+        # adjtime muda e o proximo boot nasce certo.
+        _gravar_adjtime_local(raiz)
+        return {"rtc": "local", "codigo": codigo}
+    cmd = ["timedatectl", "--no-ask-password", "set-local-rtc", "1"]
+    if caso == "ajustar":
+        cmd.append("--adjust-system-clock")
+    try:
+        r = runner(cmd)
+        ok = getattr(r, "returncode", 1) == 0
+        detalhe = ((getattr(r, "stdout", "") or "")
+                   + (getattr(r, "stderr", "") or "")).strip()[-200:]
+    except Exception as e:
+        ok, detalhe = False, str(e)[:200]
+    if ok and _adjtime_modo(raiz) != "LOCAL":
+        _gravar_adjtime_local(raiz)  # timedated nao gravou: garante
+    if not ok:
+        # Reserva root sem polkit/dbus: adjtime LOCAL na mao e, no
+        # caso ajustar, reler o RTC como local (hwclock so LE o RTC
+        # com --hctosys; nunca --systohc aqui).
+        _gravar_adjtime_local(raiz)
+        if caso == "ajustar":
+            try:
+                r = runner(["hwclock", "--hctosys", "--localtime"])
+                if getattr(r, "returncode", 1) != 0:
+                    codigo = "RTC-LOCAL-PROXIMO-BOOT"
+            except Exception:
+                codigo = "RTC-LOCAL-PROXIMO-BOOT"
+        codigo += "-RESERVA" if codigo != "RTC-LOCAL-PROXIMO-BOOT" \
+            else ""
+        return {"rtc": "local", "codigo": codigo,
+                "detalhe": detalhe}
+    return {"rtc": "local", "codigo": codigo}
+
+def corrigir_fuso(raiz, _runner=None, _agora=None, _ler_rtc=None,
+                  _ntp_sync=None):
+    """Bootstrap do fuso (mao 6, 1.4.6) + RTC local (mao 3, 1.4.7).
+    O pacote de atualizacao nao pode levar etc/localtime (allowlist
+    antiga recusaria tudo), entao o backend pede este modo FIXO no
+    boot -- mesmo padrao do --instalar-sudoers-windows. Aponta
+    /etc/localtime p/ America/Sao_Paulo, grava /etc/timezone e faz
+    o Linux tratar o RTC como hora local (ver _rtc_local: dual boot
+    com Windows 10, numeros do RTC nunca reescritos em UTC).
+    Idempotente; arquivo regular diferente ganha copia com data."""
+    zoneinfo = os.path.join(raiz, "usr/share/zoneinfo", FUSO_STARKOS)
+    if not os.path.isfile(zoneinfo):
+        raise ValueError("tzdata sem " + FUSO_STARKOS + "; fuso nao mexido")
+    etc = os.path.join(raiz, "etc")
+    os.makedirs(etc, exist_ok=True)
+    localtime = os.path.join(etc, "localtime")
+    alvo = "/usr/share/zoneinfo/" + FUSO_STARKOS
+    atual = None
+    try:
+        atual = os.readlink(localtime)
+    except OSError:
+        atual = None
+    if atual != alvo:
+        if os.path.isfile(localtime) and not os.path.islink(localtime):
+            shutil.copyfile(localtime, localtime + ".antes-"
+                            + time.strftime("%Y%m%d-%H%M%S"))
+        tmp = localtime + ".tmp-starkos"
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        os.symlink(alvo, tmp)
+        os.replace(tmp, localtime)
+    timezone = os.path.join(etc, "timezone")
+    conteudo = FUSO_STARKOS + "\n"
+    try:
+        ja = open(timezone, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        ja = None
+    if ja != conteudo:
+        tmp = timezone + ".tmp-starkos"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(conteudo); f.flush(); os.fsync(f.fileno())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, timezone)
+    resultado = {"fuso": FUSO_STARKOS}
+    resultado.update(_rtc_local(raiz, _runner=_runner,
+                                _agora=_agora, _ler_rtc=_ler_rtc,
+                                _ntp_sync=_ntp_sync))
+    if _adjtime_modo(raiz) != "LOCAL":
+        raise ValueError("RTC-LOCAL-FALHOU: adjtime nao virou LOCAL")
+    return resultado
+
+def montar_compartilhada():
+    """Subcomando fixo (mao 2, 1.4.3): a regra sudoers deste helper ja
+    existia na 1.4.2, entao o backend consegue pedir a PRIMEIRA
+    montagem da pasta compartilhada por aqui. O helper de montagem
+    instala sozinho o servico systemd + sudoers dele; da 1.4.4 em
+    diante o pacote tambem pode levar unit/sudoers direto (destinos
+    ja liberados acima). Sem argumento livre: caminho fixo, exec direto."""
+    alvo = "/usr/lib/starkos/starkos-montar-compartilhada"
+    if not os.path.isfile(alvo):
+        print(json.dumps({"ok": False,
+                          "erro": "helper de montagem nao instalado"},
+                         ensure_ascii=False))
+        return 1
+    os.execv(alvo, [alvo])  # nao volta; SUDO_USER vai no ambiente
+    return 1
+
+def main():
+    if sys.argv[1:] == ["--montar-compartilhada"]:
+        return montar_compartilhada()
+    p = argparse.ArgumentParser()
+    p.add_argument("--staging"); p.add_argument("--backup")
+    p.add_argument("--versao"); p.add_argument("--restaurar")
+    p.add_argument("--instalar-sudoers-windows", action="store_true")
+    p.add_argument("--instalar-sudoers-desinstalar",
+                   action="store_true")
+    p.add_argument("--corrigir-fuso", action="store_true")
+    p.add_argument("--instalar-polkit-reiniciar", action="store_true")
+    p.add_argument("--raiz", default="/")
+    a = p.parse_args()
+    # staging/backup só dentro da pasta de atualização do usuário que
+    # chamou via sudo (não aceita caminho solto de qualquer lugar).
+    dono = os.environ.get("SUDO_USER", "")
+    if dono and a.raiz == "/":
+        base = os.path.join("/home", dono, ".local/share/starkos/atualizacao")
+        for caminho in (a.staging, a.backup, a.restaurar):
+            if caminho and os.path.commonpath(
+                    [os.path.abspath(caminho), base]) != base:
+                print(json.dumps({"ok": False,
+                                  "erro": "caminho fora da pasta de atualização"}))
+                return 2
+    try:
+        if a.instalar_sudoers_windows:
+            instalar_sudoers_windows(a.raiz)
+        elif a.instalar_sudoers_desinstalar:
+            instalar_sudoers_desinstalar(a.raiz)
+        elif a.corrigir_fuso:
+            resultado = corrigir_fuso(a.raiz)
+            print(json.dumps({"ok": True,
+                              "versao": ler_versao(a.raiz),
+                              **resultado}, ensure_ascii=False))
+            return 0
+        elif a.instalar_polkit_reiniciar:
+            instalar_polkit_reiniciar(a.raiz)
+        elif a.restaurar:
+            restaurar(a.restaurar, a.raiz)
+        else:
+            if not (a.staging and a.backup and a.versao):
+                raise ValueError("faltou --staging/--backup/--versao")
+            instalar(a.staging, a.backup, a.versao, a.raiz)
+    except Exception as ex:
+        print(json.dumps({"ok": False, "erro": str(ex)}, ensure_ascii=False))
+        return 1
+    print(json.dumps({"ok": True, "versao": ler_versao(a.raiz)}))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

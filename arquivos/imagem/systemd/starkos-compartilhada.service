@@ -1,0 +1,15 @@
+[Unit]
+Description=StarkOS - pasta compartilhada com o Windows (C:\StarkOS)
+After=local-fs.target
+Before=starkos.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/starkos/starkos-montar-compartilhada
+ExecStop=/usr/lib/starkos/starkos-montar-compartilhada --desmontar
+TimeoutStartSec=120
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

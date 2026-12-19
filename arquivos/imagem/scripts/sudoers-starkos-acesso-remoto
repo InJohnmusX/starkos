@@ -1,0 +1,7 @@
+# StarkOS: o backend (usuário joao) prepara/liga/desliga o acesso
+# remoto sozinho, sem senha e sem o João rodar script. Só este helper
+# e só as três ações fixas. Destino: /etc/sudoers.d/starkos-acesso-remoto
+# (0440). Na 1.4.3 quem instala esta regra é o backend no 1º boot, pelo
+# starkos-aplicar-atualizacao novo (o pacote não pode levá-la: o
+# backend/helper da 1.4.2 no PC recusam destino novo — bootstrap).
+joao ALL=(root) NOPASSWD: /usr/lib/starkos/starkos-acesso-remoto preparar, /usr/lib/starkos/starkos-acesso-remoto ligar, /usr/lib/starkos/starkos-acesso-remoto desligar

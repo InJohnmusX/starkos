@@ -1,0 +1,4 @@
+# StarkOS: o backend (usuário joao) pode corrigir sozinho o sandbox do
+# Flatpak/Steam, sem senha e sem o João rodar script. Só este helper,
+# sem argumentos. Destino: /etc/sudoers.d/starkos-sandbox (0440).
+joao ALL=(root) NOPASSWD: /usr/lib/starkos/starkos-corrigir-sandbox ""

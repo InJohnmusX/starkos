@@ -1,0 +1,5 @@
+# StarkOS: o backend (usuário joao) pode preparar o boot único no
+# Windows 10 (grub-reboot) sem senha, só por este helper, sem
+# argumentos. O helper não reinicia; quem reinicia é o backend depois
+# da confirmação na tela. Destino: /etc/sudoers.d/starkos-windows (0440).
+joao ALL=(root) NOPASSWD: /usr/lib/starkos/starkos-reiniciar-windows ""

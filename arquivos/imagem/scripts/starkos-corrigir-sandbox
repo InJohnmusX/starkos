@@ -1,0 +1,224 @@
+#!/bin/sh
+# starkos-corrigir-sandbox — helper privilegiado (root) da correção
+# automática do sandbox do Flatpak/Steam (mão 5, item 35; mão 6
+# 1.4.5: ambient capabilities + diagnóstico detalhado).
+# Chamado pelo backend via `sudo -n` (regra sudoers só p/ este arquivo,
+# sem argumentos) quando o bwrap está bloqueado p/ o usuário. O João
+# nunca roda isto na mão. Sem argumentos aceitos, sem entrada do usuário:
+# só os passos fixos abaixo, idempotentes.
+# Destino na imagem: /usr/lib/starkos/starkos-corrigir-sandbox (0755)
+# Regra mão 6: erro NÃO é engolido em silêncio — passo que falha
+# imprime AVISO + saída real e a prova final diz o código curto
+# (SBX-CAP/SBX-USERNS/SBX-AA/SBX-BWRAP) p/ casar com a tela/log.
+set -u
+if [ "$#" != 0 ]; then echo "sem argumentos" >&2; exit 2; fi
+if [ "$(id -u)" != 0 ]; then echo "rode como root (via sudo)" >&2; exit 1; fi
+USUARIO="${SUDO_USER:-joao}"
+case "$USUARIO" in *[!a-z0-9_-]*|"") USUARIO=joao;; esac
+export DEBIAN_FRONTEND=noninteractive
+
+diag_sysctls() {
+  echo "DIAG userns_clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo ausente) apparmor_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo ausente) max_user_ns=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo ausente) dmesg_restrict=$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null || echo ausente)"
+  echo "DIAG bwrap=$(command -v bwrap || echo ausente) flatpak=$(command -v flatpak || echo ausente) perfil_apparmor_bwrap=$([ -e /etc/apparmor.d/bwrap ] && echo existe || echo ausente)"
+  if command -v capsh >/dev/null 2>&1; then
+    echo "DIAG capsh root: $(capsh --print 2>/dev/null | grep -E '^(Current|Bounding|Ambient)' | tr '\n' ' ')"
+  else
+    echo "DIAG capsh ausente (libcap2-bin nao instalado); CapAmb root=$(grep '^CapAmb:' /proc/self/status 2>/dev/null | awk '{print $2}')"
+  fi
+}
+diag_apparmor_denied() {
+  # DENIED recentes: dmesg (root le) e, se vazio/indisponivel,
+  # journal do kernel. Indisponibilidade e dita, nao fingida.
+  DENIED=""
+  if command -v dmesg >/dev/null 2>&1; then
+    DENIED=$(dmesg 2>/tmp/starkos-dmesg-erro.log | grep -i 'apparmor.*denied' | tail -8)
+    if [ -s /tmp/starkos-dmesg-erro.log ]; then
+      echo "AVISO: dmesg nao leu: $(tail -2 /tmp/starkos-dmesg-erro.log)"
+    fi
+  fi
+  if [ -z "$DENIED" ] && command -v journalctl >/dev/null 2>&1; then
+    DENIED=$(journalctl -k --since -15min --no-pager -o cat 2>/tmp/starkos-journal-erro.log | grep -i 'apparmor.*denied' | tail -8)
+    if [ -s /tmp/starkos-journal-erro.log ]; then
+      echo "AVISO: journalctl -k nao leu: $(tail -2 /tmp/starkos-journal-erro.log)"
+    fi
+  fi
+  if [ -n "$DENIED" ]; then
+    echo "DIAG apparmor DENIED recentes:"
+    echo "$DENIED"
+  else
+    echo "DIAG apparmor DENIED recentes: nenhum encontrado (ou log indisponivel, ver AVISO acima)"
+  fi
+}
+# Prova como o usuário COM ambient limpo (prctl via python3, igual
+# ao preexec do backend): ambient capability faz o bwrap recusar
+# com "Unexpected capabilities but not setuid" (SBX-CAP) mesmo com
+# userns/AppArmor certos. Imprime CapAmb antes/depois p/ o log.
+prova_bwrap() {
+  runuser -u "$USUARIO" -- python3 -c '
+import ctypes, os, sys
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+def capamb():
+    for linha in open("/proc/self/status"):
+        if linha.startswith("CapAmb:"):
+            return linha.split()[1]
+    return "?"
+print("DIAG prova CapAmb antes=%s uid=%s" % (capamb(), os.getuid()),
+      file=sys.stderr)
+rc = libc.prctl(47, 4, 0, 0, 0)  # PR_CAP_AMBIENT_CLEAR_ALL
+print("DIAG prova prctl limpar ambient rc=%s errno=%s CapAmb depois=%s"
+      % (rc, ctypes.get_errno(), capamb()), file=sys.stderr)
+os.execvp("bwrap", ["bwrap", "--unshare-user", "--ro-bind", "/", "/",
+                    "--proc", "/proc", "--dev", "/dev", "/usr/bin/true"])
+' 2>/tmp/starkos-bwrap-diag.log
+}
+codigo_da_prova() {
+  if grep -qi 'unexpected capabilities' /tmp/starkos-bwrap-diag.log 2>/dev/null; then
+    echo SBX-CAP
+  elif grep -qi 'apparmor.*denied' /tmp/starkos-bwrap-diag.log 2>/dev/null; then
+    echo SBX-AA
+  elif grep -qiE 'creating new namespace|no permissions to create|setting up uid map' /tmp/starkos-bwrap-diag.log 2>/dev/null; then
+    echo SBX-USERNS
+  elif grep -qiE "can't mount proc|cannot mount proc" /tmp/starkos-bwrap-diag.log 2>/dev/null; then
+    echo SBX-PROC
+  else
+    echo SBX-BWRAP
+  fi
+}
+
+diag_sysctls
+# apt com teto: sem rede, apt-get update pendurado segurava o
+# "Abrindo Steam" por minutos (item 6). Pacote ja esta na imagem;
+# isto e so rede de seguranca. DPkg::Lock::Timeout: no 1o boot o apt
+# do acesso remoto pode estar com a trava; sem esperar, este apt
+# falhava na hora, a correcao nao aplicava e o Chrome caia no
+# apply_extra (2026-12-19). Espera a trava dentro do mesmo teto.
+apt_limitado() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 120 apt-get -o DPkg::Lock::Timeout=90 "$@"
+  else
+    apt-get -o DPkg::Lock::Timeout=90 "$@"
+  fi
+}
+
+# Pacotes que o sandbox/portal precisam (só instala o que falta).
+FALTAM=""
+for pacote in flatpak bubblewrap dbus-user-session xdg-desktop-portal; do
+  dpkg -s "$pacote" >/dev/null 2>&1 || FALTAM="$FALTAM $pacote"
+done
+if [ -n "$FALTAM" ]; then
+  echo "DIAG instalando pacotes que faltam:$FALTAM"
+  if ! apt_limitado update -qq; then
+    echo "AVISO: apt-get update falhou (sem rede?); tentando instalar mesmo assim"
+  fi
+  # shellcheck disable=SC2086
+  if ! apt_limitado install -y --no-install-recommends $FALTAM; then
+    echo "AVISO: nao instalou:$FALTAM (saida do apt acima)"
+  fi
+fi
+if ! dpkg -s xdg-desktop-portal-wlr >/dev/null 2>&1; then
+  if ! apt_limitado install -y --no-install-recommends xdg-desktop-portal-wlr \
+      >/tmp/starkos-apt-portal.log 2>&1; then
+    echo "AVISO: xdg-desktop-portal-wlr nao instalou:"
+    tail -5 /tmp/starkos-apt-portal.log
+  fi
+fi
+
+# User namespace sem privilégio: requisito do bwrap/flatpak.
+# NUNCA chmod u+s no bwrap (quebra o userns aninhado da Steam/Proton).
+mkdir -p /etc/sysctl.d
+# mantem a linha do max se uma correcao anterior ja a tinha gravado
+MAX_ANTES=0
+grep -qs "max_user_namespaces" /etc/sysctl.d/99-starkos-userns.conf && MAX_ANTES=1
+: > /etc/sysctl.d/99-starkos-userns.conf
+if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+  echo "kernel.unprivileged_userns_clone=1" \
+    >> /etc/sysctl.d/99-starkos-userns.conf
+  if ! sysctl -w kernel.unprivileged_userns_clone=1; then
+    echo "AVISO: sysctl unprivileged_userns_clone=1 recusado agora (vale no boot pelo arquivo)"
+  fi
+fi
+# max_user_namespaces=0 tambem bloqueia o bwrap mesmo com clone=1
+if [ -e /proc/sys/user/max_user_namespaces ] && \
+   { [ "$(cat /proc/sys/user/max_user_namespaces)" = 0 ] || [ "$MAX_ANTES" = 1 ]; }; then
+  echo "user.max_user_namespaces=15000" \
+    >> /etc/sysctl.d/99-starkos-userns.conf
+  if ! sysctl -w user.max_user_namespaces=15000; then
+    echo "AVISO: sysctl max_user_namespaces=15000 recusado agora (vale no boot pelo arquivo)"
+  fi
+fi
+# Restrição AppArmor de userns (se existir e estiver ligada): perfil
+# mínimo só p/ o bwrap, sem desligar a restrição p/ o resto.
+if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && \
+   [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ]; then
+  if ! grep -qs "userns" /etc/apparmor.d/bwrap; then
+    # perfil ausente OU existente sem a permissao: (re)escreve o minimo
+    mkdir -p /etc/apparmor.d/local
+    cat > /etc/apparmor.d/bwrap <<'PERFIL'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+PERFIL
+    echo "DIAG perfil AppArmor do bwrap (re)escrito"
+  fi
+  # Recarrega SEMPRE (nao so quando escreveu): se a 1a recarga falhou
+  # ou o perfil entrou por atualizacao sem recarregar, o arquivo no
+  # disco nao vale nada e o bwrap segue bloqueado -- antes o grep
+  # acima pulava a recarga p/ sempre (2026-12-19). Falha e dita.
+  if apparmor_parser -r /etc/apparmor.d/bwrap 2>/tmp/starkos-apparmor-erro.log; then
+    echo "DIAG perfil AppArmor do bwrap recarregado"
+  else
+    echo "AVISO: apparmor_parser recusou o perfil:"
+    tail -5 /tmp/starkos-apparmor-erro.log
+    if systemctl reload apparmor 2>/tmp/starkos-apparmor-erro2.log; then
+      echo "DIAG apparmor recarregado via systemctl"
+    else
+      echo "AVISO: systemctl reload apparmor tambem falhou:"
+      tail -5 /tmp/starkos-apparmor-erro2.log
+    fi
+  fi
+fi
+# Sessão do usuário no boot (bus/portal/runtime dir).
+if ! loginctl enable-linger "$USUARIO" 2>/tmp/starkos-linger-erro.log; then
+  echo "AVISO: loginctl enable-linger $USUARIO falhou: $(tail -2 /tmp/starkos-linger-erro.log)"
+fi
+UID_USUARIO=$(id -u "$USUARIO" 2>/dev/null || echo "")
+if [ -n "$UID_USUARIO" ] && [ ! -d "/run/user/$UID_USUARIO" ]; then
+  mkdir -p "/run/user/$UID_USUARIO" || echo "AVISO: nao criei /run/user/$UID_USUARIO"
+  chown "$USUARIO:$USUARIO" "/run/user/$UID_USUARIO" || echo "AVISO: chown /run/user/$UID_USUARIO falhou"
+  chmod 700 "/run/user/$UID_USUARIO" || echo "AVISO: chmod 700 /run/user/$UID_USUARIO falhou"
+fi
+# Pastas do flatpak do usuário não podem ser do root -- nem so o topo:
+# arquivo de root DENTRO (instalacao uma vez como root) trava o
+# lancamento --user igual. So mexe no que nao e do usuario.
+for d in "/home/$USUARIO/.local/share/flatpak" "/home/$USUARIO/.var/app"; do
+  if [ -d "$d" ]; then
+    if ! find "$d" -xdev \( ! -user "$USUARIO" -o ! -group "$USUARIO" \) \
+        -exec chown -h "$USUARIO:$USUARIO" {} + 2>/tmp/starkos-chown-erro.log; then
+      echo "AVISO: chown em $d falhou em parte:"
+      tail -5 /tmp/starkos-chown-erro.log
+    fi
+  fi
+done
+# Remote da Loja no escopo do sistema (o do usuário o backend garante).
+if ! flatpak remote-add --if-not-exists --system flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo \
+    >/tmp/starkos-remote-erro.log 2>&1; then
+  echo "AVISO: flatpak remote-add --system falhou:"
+  tail -5 /tmp/starkos-remote-erro.log
+fi
+
+diag_sysctls
+# Prova como o usuário (root mascararia o bloqueio), ambient limpo.
+if prova_bwrap; then
+  cat /tmp/starkos-bwrap-diag.log
+  echo "SANDBOX_OK bwrap funciona como $USUARIO (ambient limpo)"
+  exit 0
+fi
+CODIGO=$(codigo_da_prova)
+echo "SANDBOX_FALHOU bwrap ainda bloqueado como $USUARIO (codigo $CODIGO):"
+cat /tmp/starkos-bwrap-diag.log
+diag_apparmor_denied
+exit 1

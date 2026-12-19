@@ -1,0 +1,23 @@
+// StarkOS: reiniciar/desligar sem senha, so p/ o usuario joao.
+// Sem esta regra o polkit padrao so libera reboot/power-off sem
+// autenticacao p/ sessao local ativa; backend religado fora da
+// sessao do seat (ex.: SSH) recebia "Interactive authentication
+// required" e o PC nao reiniciava apos atualizar (bug 1.4.6).
+// Escopo minimo: so as acoes que o StarkOS usa (systemctl reboot/
+// poweroff). Halt/suspend/hibernate NAO entram: o StarkOS nao usa
+// (descanso e proprio; suspend e recusado no backend).
+// Qualquer outro usuario: undefined = segue o padrao do sistema.
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "joao") {
+        return undefined;
+    }
+    if (action.id === "org.freedesktop.login1.reboot" ||
+        action.id === "org.freedesktop.login1.reboot-multiple-sessions" ||
+        action.id === "org.freedesktop.login1.reboot-ignore-inhibit" ||
+        action.id === "org.freedesktop.login1.power-off" ||
+        action.id === "org.freedesktop.login1.power-off-multiple-sessions" ||
+        action.id === "org.freedesktop.login1.power-off-ignore-inhibit") {
+        return polkit.Result.YES;
+    }
+    return undefined;
+});

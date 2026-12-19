@@ -1,0 +1,425 @@
+#!/bin/sh
+# Sessao StarkOS: abertura (no shell) -> home em tela cheia. Sem desktop.
+# Boot rapido: nada aqui espera rede/servicos; perfil roda em background e o
+# Firefox so abre depois que o backend responde HTTP (antes era "sleep 1":
+# em VM lenta o Firefox pegava connection-refused, mostrava pagina branca de
+# erro e nunca recarregava sozinho).
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+# Mao 1 (1.4.2, item 7): se a sessao comecava antes de o gerenciador do
+# usuario criar /run/user/<uid>, o reserva /tmp abaixo era exportado p/
+# sempre e os sockets do PipeWire/Pulse (que moram em /run/user/<uid>)
+# ficavam invisiveis p/ Firefox/backend/apps = tudo mudo. Espera ate 10 s
+# o runtime de verdade antes de cogitar o reserva.
+case "$XDG_RUNTIME_DIR" in
+  /run/user/*)
+    _i=0
+    while [ $_i -lt 20 ] && [ ! -d "$XDG_RUNTIME_DIR" ]; do
+      _i=$((_i+1)); sleep 0.5
+    done ;;
+esac
+# Runtime dir tem que EXISTIR e ser do usuario (cage/flatpak/portal
+# criam socket nele). Servico de sistema sem sessao logind pode nao
+# ter criado /run/user/<uid>: tenta criar; se /run/user nao deixa,
+# cai p/ pasta privada em /tmp em vez de apontar p/ o vazio.
+if [ ! -d "$XDG_RUNTIME_DIR" ]; then
+  mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null && chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null
+fi
+if [ ! -d "$XDG_RUNTIME_DIR" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
+  XDG_RUNTIME_DIR="/tmp/starkos-runtime-$(id -u)"
+  mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+  export XDG_RUNTIME_DIR
+fi
+# Barramento de sessao do usuario (flatpak/Steam/portal precisam dele;
+# sem isto o flatpak pode morrer em silencio atras da dashboard).
+# Sem bus do systemd --user, o cage sobe sob dbus-run-session (bus
+# privado herdado por backend/Steam) em vez de sessao sem barramento.
+DBUS_PREFIX=""
+if [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+elif command -v dbus-run-session >/dev/null 2>&1; then
+  DBUS_PREFIX="dbus-run-session --"
+fi
+# Diagnostico da Steam/flatpak no log da sessao (sem segredo): o botao
+# que bloqueia o sandbox do flatpak e o userns sem privilegio.
+echo "userns_clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo ausente) apparmor_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo ausente) max_user_ns=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo ausente) CapAmb=$(grep '^CapAmb:' /proc/self/status 2>/dev/null | awk '{print $2}') CapInh=$(grep '^CapInh:' /proc/self/status 2>/dev/null | awk '{print $2}') runtime=$XDG_RUNTIME_DIR dbus=${DBUS_SESSION_BUS_ADDRESS:-privado}" >> /tmp/starkos-session.log
+# mao 6: CapAmb != 0 aqui = origem do bloqueio SBX-CAP do
+# bwrap/flatpak (backend limpa no filho via preexec; a sessao em
+# si nao e alterada sem provar de onde o ambient vem).
+# mao 2 (1.4.6): gamescope e pacote opcional do build; o backend so
+# usa p/ Steam tamanho certo se ele existir. Log prova se veio.
+echo "gamescope=$(command -v gamescope 2>/dev/null || echo ausente)" >> /tmp/starkos-session.log
+export LANG=pt_BR.UTF-8
+# Mao 6 (1.4.6): fuso local de verdade. A instalacao existente ficou
+# em UTC (relogio/saudacao ~3h adiantados); TZ aqui e herdado por
+# cage/backend/Firefox da shell (relogio da home) e pelos apps
+# (Steam/YouTube). O backend tambem fixa TZ e migra /etc/localtime
+# + RTC hora local via bootstrap fixo (dual boot Windows, 1.4.7).
+export TZ="${STARKOS_TZ:-America/Sao_Paulo}"
+echo "fuso: TZ=$TZ hora_local=$(date '+%Y-%m-%d %H:%M %Z')" >> /tmp/starkos-session.log
+# Teclado ABNT2 de verdade no cage (item 4): sem isto o wlroots usa
+# layout US e acento/ç do teclado fisico e do teclado web (uinput)
+# saem errados. /etc/default/keyboard ja dizia br; faltava o env.
+export XKB_DEFAULT_LAYOUT=br
+# Cursor grande p/ TV (item 20): padrao 24 some a 3 metros.
+export XCURSOR_SIZE=48
+export LIBSEAT_BACKEND=seatd
+export MOZ_ENABLE_WAYLAND=1
+export SDL_VIDEODRIVER=wayland
+mkdir -p "$HOME/.config/starkos/firefox-shell" "$HOME/.config/starkos/firefox-web" "$HOME/.config/starkos/firefox-youtube" "$HOME/Jogos/PS2" "$HOME/Jogos/ROMs" "$HOME/Imagens/Capturas" "$HOME/Capturas"
+# VM sem GPU (QEMU/bochs/virtio): renderer pixman + Firefox leve. No PC real
+# (RX 580) nada disto entra: GLES/WebRender normais.
+VM=0
+lspci 2>/dev/null | grep -qiE "virtio|bochs|qemu" && VM=1
+for p in firefox-shell firefox-web firefox-youtube; do
+  cat > "$HOME/.config/starkos/$p/user.js" <<'PREFS'
+// Som de navegacao + abertura: input de controle NAO e gesto do
+// usuario p/ a politica de autoplay do Firefox, entao o autoplay
+// precisa estar liberado de verdade aqui (0 = permitir audio e
+// video) e o WebAudio ligado. Comentario em user.js e //, nao #.
+user_pref("media.autoplay.default", 0);
+user_pref("media.autoplay.blocking_policy", 0);
+user_pref("dom.webaudio.enabled", true);
+user_pref("media.default_volume", 1.0);
+user_pref("media.autoplay.allow-muted", true);
+user_pref("media.block-autoplay-until-in-foreground", false);
+user_pref("media.eme.enabled", true);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutConfig.showWarning", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.sessionstore.resume_session_once", false);
+user_pref("dom.gamepad.enabled", true);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.firstRunURL", "");
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("browser.rights.3.shown", true);
+user_pref("intl.accept_languages", "pt-BR,pt,en");
+user_pref("intl.locale.requested", "pt-BR");
+user_pref("browser.newtabpage.activity-stream.showSponsored", false);
+user_pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+user_pref("browser.newtabpage.activity-stream.feeds.topsites", false);
+user_pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
+user_pref("browser.in-content.dark-mode", true);
+user_pref("ui.systemUsesDarkTheme", 1);
+user_pref("layout.css.prefers-color-scheme.content-override", 0);
+user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+// DRM ligado de verdade (item 16: barra em ingles "You must enable
+// DRM..." no topo do YouTube). Sem EME/Widevine nas prefs o Firefox
+// pede p/ ativar na mao, em ingles, e o video protegido nao toca.
+user_pref("media.eme.enabled", true);
+user_pref("media.gmp-widevinecdm.enabled", true);
+user_pref("media.gmp-widevinecdm.visible", true);
+user_pref("media.gmp-provider.enabled", true);
+user_pref("media.gmp-manager.updateEnabled", true);
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+PREFS
+  # Firefox cru escondido nos apps de video/navegador (item 20):
+  # barra de avisos, abas, toolbar e o status em ingles no rodape
+  # ("Waiting for www.google.com...") nao sao interface do StarkOS.
+  # O Navegador tambem roda --kiosk (backend); isto e a segunda trava.
+  if [ "$p" = firefox-youtube ] || [ "$p" = firefox-web ]; then
+    mkdir -p "$HOME/.config/starkos/$p/chrome"
+    cat > "$HOME/.config/starkos/$p/chrome/userChrome.css" <<'CSS'
+#notificationbox, .notificationbox-stack,
+#high-priority-global-notificationbox,
+#TabsToolbar, #nav-bar, #PersonalToolbar, #statuspanel,
+#sidebar-box, #sidebar-splitter { display: none !important; }
+CSS
+  fi
+  # YouTube TV: sem user-agent de Smart TV o youtube.com/tv responde
+  # "You are being directed to youtube.com" e cai no site de PC
+  # (provado no video de 2026-12-18). Perfil dedicado = UA so aqui.
+  # Item 1 (1.4.2): UA real dos modelos Samsung 2026 (Tizen 10.0,
+  # SamsungBrowser 9.0, Chromium 130, doc. Samsung Developer); o
+  # antigo era Tizen 9.0/Chrome 120 (modelos 2025) e o YouTube
+  # avisava "dispositivo nao e mais totalmente compativel". Manter
+  # atualizado a cada versao do StarkOS. Mao 6: o Joao mandou trocar
+  # o navegador do YouTube p/ familia Chrome de qualquer jeito, alem
+  # do cracha -- o Chrome Flatpak usa o MESMO UA (UA_YOUTUBE_TV no
+  # backend; se mudar aqui, mudar la tambem). Este perfil Firefox
+  # virou a reserva enquanto o Chrome baixa ou se ele falhar.
+  if [ "$p" = firefox-youtube ]; then
+    cat >> "$HOME/.config/starkos/$p/user.js" <<'PREFS'
+user_pref("general.useragent.override", "Mozilla/5.0 (SMART-TV; Linux; Tizen 10.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/9.0 Chrome/130.0.6723.116 TV Safari/537.36");
+user_pref("general.useragent.override.www.youtube.com", "Mozilla/5.0 (SMART-TV; Linux; Tizen 10.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/9.0 Chrome/130.0.6723.116 TV Safari/537.36");
+user_pref("general.useragent.override.youtube.com", "Mozilla/5.0 (SMART-TV; Linux; Tizen 10.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/9.0 Chrome/130.0.6723.116 TV Safari/537.36");
+user_pref("media.autoplay.default", 0);
+user_pref("browser.fullscreen.autohide", true);
+// Mao 7: extensao reporter de comentarios (comentarios@starkos.xpi,
+// gerada pelo backend neste perfil) nasce ligada, igual ao teclado
+// do Navegador; sem isto a reserva Firefox nao reporta o video.
+user_pref("xpinstall.signatures.required", false);
+user_pref("extensions.autoDisableScopes", 0);
+user_pref("extensions.enabledScopes", 15);
+PREFS
+  fi
+  # Shell: a janela do menu rapido (botao do meio sobre app/jogo) precisa
+  # fechar a si mesma p/ voltar exatamente p/ onde estava.
+  # Mao 3 (1.4.5): primeiro quadro PRETO, nunca cinza. A janela nova do
+  # Guide nasce vazia enquanto recarrega a shell (375 KB) e o Firefox
+  # pintava o fundo padrao cinza por ~1 s. background_color e a cor do
+  # canvas antes de qualquer CSS da pagina; a variante .dark cobre o
+  # ESR que separa claro/escuro (pref inexistente = ignorada). So no
+  # perfil da shell: Navegador/YouTube mantem o fundo deles.
+  if [ "$p" = firefox-shell ]; then
+    cat >> "$HOME/.config/starkos/$p/user.js" <<'PREFS'
+user_pref("dom.allow_scripts_to_close_windows", true);
+user_pref("browser.display.background_color", "#000000");
+user_pref("browser.display.background_color.dark", "#000000");
+PREFS
+    # Mao 15 (Claude item 4): o quadro ANTES do documento e a janela
+    # do Firefox (cinza do tema compact-dark); background_color cobre
+    # o canvas, userChrome cobre janela/aba. #101014 = fim do degrade
+    # da shell (mao 5), nao cinza nem preto pelado; a foto do app ja
+    # vem no HTML (?gf= do backend) no 1o quadro do documento.
+    mkdir -p "$HOME/.config/starkos/$p/chrome"
+    cat > "$HOME/.config/starkos/$p/chrome/userChrome.css" <<'CSS'
+:root, #main-window, #browser, #appcontent, #tabbrowser-tabbox,
+#tabbrowser-tabpanels, .browserStack, .browserContainer, browser {
+  background-color: #101014 !important;
+  --tabpanel-background-color: #101014 !important;
+  --toolbox-bgcolor: #101014 !important;
+}
+CSS
+  fi
+  # Navegador: inicial propria escura pt-BR, sem atalhos patrocinados.
+  if [ "$p" = firefox-web ]; then
+    cat >> "$HOME/.config/starkos/$p/user.js" <<'PREFS'
+user_pref("browser.startup.homepage", "http://127.0.0.1:8765/inicio-navegador.html");
+user_pref("browser.startup.page", 1);
+user_pref("browser.newtab.url", "http://127.0.0.1:8765/inicio-navegador.html");
+user_pref("browser.search.region", "BR");
+user_pref("browser.search.isUS", false);
+// Item 20: escala de TV (conteudo e cursor maiores, menos layout PC)
+user_pref("layout.css.devPixelsPerPx", "1.25");
+// Item 4: extensao local do teclado StarkOS (gerada pelo backend no
+// perfil). ESR aceita desligar a exigencia de assinatura; escopos
+// abertos p/ extensao do perfil nascer ligada, sem clique manual.
+user_pref("xpinstall.signatures.required", false);
+user_pref("extensions.autoDisableScopes", 0);
+user_pref("extensions.enabledScopes", 15);
+user_pref("browser.tabs.warnOnClose", false);
+PREFS
+  fi
+  if [ "$VM" = 1 ]; then
+    cat >> "$HOME/.config/starkos/$p/user.js" <<'PREFS'
+user_pref("layers.acceleration.disabled", true);
+user_pref("webgl.disabled", true);
+user_pref("media.hardware-video-decoding.enabled", false);
+user_pref("dom.ipc.processCount", 1);
+user_pref("toolkit.cosmeticAnimations.enabled", false);
+user_pref("browser.fullscreen.animate", false);
+user_pref("ui.prefersReducedMotion", 1);
+PREFS
+  fi
+done
+if [ "$VM" = 1 ]; then
+  export MOZ_WEBRENDER=0
+  export LIBGL_ALWAYS_SOFTWARE=1
+fi
+python3 /usr/lib/starkos/detectar-perfil.py > /tmp/starkos-perfil.json 2>/dev/null &
+# Cursor (uinput): sessao roda como joao, sem root; permissao vem da
+# regra udev (grupo input). So registra o estado p/ diagnostico.
+if [ -w /dev/uinput ]; then echo "uinput: acessivel" >> /tmp/starkos-session.log;
+else echo "uinput: SEM permissao (Cursor vai avisar; ver 99-starkos-uinput.rules)" >> /tmp/starkos-session.log; fi
+# Audio (mao 1, 1.4.2; item 7 da 1.4.1: sem som em tudo): o vigia antigo
+# so ESPERAVA o wpctl responder por 60 s e desistia -- nunca subia a pilha
+# (pipewire/wireplumber/pipewire-pulse), e quebrava no 1o wpctl OK mesmo
+# com o pipewire-pulse caido (Firefox/apps SDL precisam do socket
+# pulse/native; sem ele caem no ALSA analogico mudo). O --global enable e
+# o linger do build.sh nao chegam pela atualizacao (so copia arquivos), e
+# o PC instalado veio da ISO 1.3.0. Agora: sobe a pilha aqui (systemctl
+# --user, reserva spawn direto), espera os sockets ANTES do Firefox (o
+# AudioContext da shell nasce no load e pode ficar preso num backend
+# morto a sessao inteira), escolhe HDMI/desmuta/piso ate ficar saudavel e
+# guarda a sessao inteira contra queda da pilha. A guarda profunda
+# (perfil HDMI, mixer ALSA, som de navegacao) mora no backend.
+audio_log() { echo "audio: $*" >> /tmp/starkos-session.log; }
+audio_sockets_ok() {
+  [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ -S "$XDG_RUNTIME_DIR/pulse/native" ]
+}
+audio_subir_pilha() {
+  if command -v systemctl >/dev/null 2>&1 && \
+     timeout 15 systemctl --user start pipewire.socket pipewire.service \
+       wireplumber.service pipewire-pulse.socket pipewire-pulse.service \
+       >> /tmp/starkos-session.log 2>&1; then
+    return 0
+  fi
+  # reserva: spawn direto (sessao sem gerenciador do usuario)
+  for daemon in pipewire wireplumber pipewire-pulse; do
+    command -v "$daemon" >/dev/null 2>&1 || continue
+    case "$daemon" in
+      pipewire) [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && continue ;;
+      pipewire-pulse) [ -S "$XDG_RUNTIME_DIR/pulse/native" ] && continue ;;
+      wireplumber)
+        if command -v wpctl >/dev/null 2>&1 && \
+           wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+          continue
+        fi ;;
+    esac
+    if command -v pgrep >/dev/null 2>&1 && pgrep -x "$daemon" >/dev/null 2>&1; then
+      continue
+    fi
+    nohup "$daemon" >> /tmp/starkos-audio-daemon.log 2>&1 &
+    audio_log "spawn direto: $daemon"
+  done
+}
+# ALSA -> PipeWire so se o plugin existir na imagem: sem plugin, um
+# asoundrc apontando p/ pipewire quebraria o ALSA inteiro.
+if ls /usr/lib/*/alsa-lib/libasound_module_pcm_pipewire.so >/dev/null 2>&1 \
+   && [ ! -e "$HOME/.asoundrc" ]; then
+  printf 'pcm.!default { type pipewire }\nctl.!default { type pipewire }\n' \
+    > "$HOME/.asoundrc"
+  audio_log "asoundrc pipewire criado (plugin ALSA presente)"
+fi
+audio_subir_pilha
+_i=0
+while [ $_i -lt 20 ] && ! audio_sockets_ok; do _i=$((_i+1)); sleep 0.5; done
+if audio_sockets_ok; then
+  export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+  audio_log "sockets pipewire+pulse ok (runtime=$XDG_RUNTIME_DIR)"
+else
+  audio_log "sockets nao apareceram em 10s; guarda segue tentando"
+fi
+# Abertura: registra se o mp4/logo existem no sistema instalado --
+# se o pacote de atualizacao nao os trouxer, o log prova na hora.
+for f in /usr/lib/starkos/shell/abertura-oficial.mp4 /usr/lib/starkos/shell/logo-oficial-transparente.png; do
+  if [ -s "$f" ]; then echo "abertura asset ok: $f ($(wc -c < "$f") bytes)" >> /tmp/starkos-session.log
+  else echo "abertura asset FALTANDO: $f (incluir no pacote: destino usr/lib/starkos/shell/, modo 0644)" >> /tmp/starkos-session.log; fi
+done
+(
+  saudavel=0
+  while :; do
+    if ! audio_sockets_ok; then
+      saudavel=0
+      audio_subir_pilha
+      sleep 5
+      continue
+    fi
+    if [ "$saudavel" = 0 ] && command -v wpctl >/dev/null 2>&1 && \
+       wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+      nome=$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node.name = "\([^"]*\)".*/\1/p' | head -1)
+      case "$nome" in
+        *hdmi*|*HDMI*) : ;; # ja e a TV
+        *)
+          hdmi=$(wpctl status 2>/dev/null | sed -n '/Sinks:/,/Sources:/p' | grep -i hdmi | sed -n 's/[^0-9]*\([0-9][0-9]*\)\..*/\1/p' | head -1)
+          if [ -n "$hdmi" ]; then
+            wpctl set-default "$hdmi" >> /tmp/starkos-session.log 2>&1 || true
+            audio_log "saida padrao era '$nome', troquei p/ HDMI (id $hdmi)"
+            nome="hdmi"
+          else
+            if [ "$nome" != "${ultimo_sem_hdmi:-}" ]; then
+              ultimo_sem_hdmi="$nome"
+              audio_log "sem sink HDMI (padrao='$nome'); backend tenta perfil"
+            fi
+          fi ;;
+      esac
+      case "$nome" in
+        *hdmi*|*HDMI*)
+          wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >> /tmp/starkos-session.log 2>&1 || true
+          vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{print $2}')
+          baixo=$(awk -v v="$vol" 'BEGIN{print (v!="" && v+0<0.70)?1:0}')
+          if [ "$baixo" = 1 ]; then
+            wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.85 >> /tmp/starkos-session.log 2>&1 || true
+            audio_log "volume estava $vol, subi p/ 0.85 (piso audivel)"
+          fi
+          audio_log "sink final: $(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node.name = "\([^"]*\)".*/\1/p' | head -1) $(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)"
+          saudavel=1 ;;
+      esac
+    fi
+    sleep 15
+  done
+) &
+echo "STARKOS_SESSION_START $(date -Is) vm=$VM" >> /tmp/starkos-session.log
+echo "STARKOS_SESSION_START" > /dev/ttyS0 2>/dev/null || true
+# cage (kiosk wlroots): tenta GLES (RX 580), cai para pixman (VM sem GPU)
+RENDERERS="gles2 pixman"
+[ "$VM" = 1 ] && RENDERERS="pixman gles2"
+# Mao 5 (1.4.6): supervisor da interface. Antes o cage rodava uma
+# vez so (exec firefox) e, se o Firefox/backend caisse ou a cor
+# ficasse lavada pos-Steam, nao havia caminho de volta pelo
+# controle sem reiniciar o PC -- e o backend orfao segurava a porta
+# 8765 p/ a proxima sessao. Agora: backend e Firefox sao filhos
+# vigiados (um cai, o outro e encerrado e a interface relanca), e
+# o backend pede reciclo gravando $STARKOS_RECICLAR_FLAG e
+# encerrando o Firefox da shell; aqui a flag e consumida e cage+
+# backend+Firefox nascem de novo na home, sem reiniciar o PC e sem
+# tocar em Windows/dual boot. Queda repetida em sequencia espera
+# cada vez mais (nunca loop apertado queimando CPU/tela piscando).
+export STARKOS_RECICLAR_FLAG="/tmp/starkos-reiniciar-interface"
+rm -f "$STARKOS_RECICLAR_FLAG"
+quedas_rapidas=0
+while :; do
+  inicio=$(date +%s)
+  rc=1
+  for renderer in $RENDERERS; do
+    echo "cage renderer=$renderer" >> /tmp/starkos-session.log
+    echo "STARKOS_CAGE_TRY $renderer" > /dev/ttyS0 2>/dev/null || true
+    WLR_RENDERER=$renderer $DBUS_PREFIX cage -d -- sh -c '
+      echo "cage env: DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-} DBUS=${DBUS_SESSION_BUS_ADDRESS:-}" >> /tmp/starkos-session.log
+      python3 /usr/lib/starkos/starkos-backend.py >>/tmp/starkos-backend.log 2>&1 &
+      BPID=$!
+      # Espera o backend responder de verdade (ate 90s) antes do Firefox.
+      if python3 -c "
+import sys, time, urllib.request
+t0 = time.time()
+while time.time() - t0 < 90:
+    try:
+        urllib.request.urlopen(\"http://127.0.0.1:8765/\", timeout=2).read(64)
+        sys.exit(0)
+    except Exception:
+        time.sleep(0.5)
+sys.exit(1)
+" >>/tmp/starkos-session.log 2>&1; then
+        echo STARKOS_BACKEND_OK > /dev/ttyS0 2>/dev/null || true
+      else
+        echo STARKOS_BACKEND_TIMEOUT > /dev/ttyS0 2>/dev/null || true
+      fi
+      echo STARKOS_FIREFOX_START > /dev/ttyS0 2>/dev/null || true
+      firefox-esr --kiosk --profile "$HOME/.config/starkos/firefox-shell" http://127.0.0.1:8765/ &
+      FPID=$!
+      # Vigia os dois: Firefox morto = reciclo/queda da interface;
+      # backend morto = shell sem cerebro. Nos dois casos encerra o
+      # sobrevivente (backend orfao segurando a 8765 nunca mais) e
+      # devolve o controle ao supervisor, que relanca tudo.
+      while kill -0 "$FPID" 2>/dev/null && kill -0 "$BPID" 2>/dev/null; do
+        sleep 0.5
+      done
+      if kill -0 "$FPID" 2>/dev/null; then
+        echo "backend morreu; encerrando Firefox da shell p/ relancar" >> /tmp/starkos-session.log
+        kill "$FPID" 2>/dev/null
+      fi
+      kill "$BPID" 2>/dev/null
+      wait "$FPID" 2>/dev/null; rc=$?
+      wait "$BPID" 2>/dev/null
+      exit $rc
+    ' >> /tmp/starkos-session.log 2>&1
+    rc=$?
+    # reciclo pedido pelo backend: nao tenta outro renderer, relanca
+    [ -f "$STARKOS_RECICLAR_FLAG" ] && break
+    [ "$rc" = 0 ] && break
+    sleep 2
+  done
+  duracao=$(( $(date +%s) - inicio ))
+  if [ -f "$STARKOS_RECICLAR_FLAG" ]; then
+    echo "interface reciclando ($(cat "$STARKOS_RECICLAR_FLAG" 2>/dev/null))" >> /tmp/starkos-session.log
+    rm -f "$STARKOS_RECICLAR_FLAG"
+    quedas_rapidas=0
+    sleep 0.5
+    continue
+  fi
+  # Sem pedido de reciclo: cage/Firefox/backend caiu. Relanca a
+  # interface (tela preta sem saida pelo controle nunca), com
+  # espera crescente se cair em sequencia.
+  if [ "$duracao" -lt 15 ]; then
+    quedas_rapidas=$((quedas_rapidas+1))
+  else
+    quedas_rapidas=0
+  fi
+  espera=2
+  [ "$quedas_rapidas" -ge 3 ] && espera=10
+  [ "$quedas_rapidas" -ge 6 ] && espera=30
+  echo "interface caiu rc=$rc duracao=${duracao}s quedas=$quedas_rapidas; relancando em ${espera}s" >> /tmp/starkos-session.log
+  sleep "$espera"
+done

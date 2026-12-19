@@ -1,0 +1,226 @@
+/* StarkOS YouTube TV (sem fundo + tema) — reserva Firefox.
+   Destino: perfil firefox-youtube/chrome/userContent.css
+   (o backend grava/remove sozinho conforme o kill switch;
+   requer toolkit.legacyUserProfileCustomizations.stylesheets=true,
+   que a starkos-session ja liga). So youtube.com/tv*. */
+@-moz-document url-prefix("https://www.youtube.com/tv") {
+/* StarkOS — YouTube TV com cara de StarkOS (1.4.5): SEM fundo
+   atrás de títulos e botões + tema rosa/vermelho (regras 5-10).
+   Pedido do João (2026-12-19): tirar TOTALMENTE o quadrado preto —
+   nada de transparente parcial nem degradê. Fundo = rgba(0,0,0,0);
+   legibilidade vem da sombra no texto/ícones.
+   NÃO é bloqueador: nenhum anúncio é escondido (sem display:none,
+   sem visibility, sem tirar elemento do layout/foco do controle).
+   Só background/box-shadow/text-shadow mudam.
+   ATENÇÃO: seletores genéricos ainda NÃO validados no DOM real do
+   Leanback (youtube.com/tv). Cobertura por superfície: home
+   (cartões/prateleiras), busca, vídeo (controles/título) e cartão
+   patrocinado. Validar no PC: home/busca/vídeo/patrocinado, foco do
+   controle, vídeo claro e escuro, login intacto. Pior caso se o
+   YouTube mudar as classes: o fundo preto volta (kill switch em
+   Ajustes/config youtube_cara_starkos ou STARKOS_YOUTUBE_CARA_STARKOS=0). */
+
+/* 1) Véus/degradês que escurecem atrás do texto (home, vídeo, busca).
+   Pseudo-elementos inclusos: o degradê do Leanback mora neles. */
+[class*="scrim" i],
+[class*="gradient" i],
+[class*="scrim" i]::before, [class*="scrim" i]::after,
+[class*="gradient" i]::before, [class*="gradient" i]::after,
+.ytp-gradient-top, .ytp-gradient-bottom,
+.ytp-gradient-top::before, .ytp-gradient-bottom::before {
+  background-color: rgba(0,0,0,0) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* 2a) Cartões/prateleiras/painéis/patrocinado: sai só a COR de
+   fundo. A imagem de fundo fica: num tile ela pode ser a capa do
+   vídeo, e apagar capa não é o pedido. O cartão patrocinado
+   continua visível e clicável. */
+[class*="ytlr" i][class*="card" i],
+[class*="ytlr" i][class*="tile" i],
+[class*="ytlr" i][class*="shelf" i],
+[class*="ytlr" i][class*="panel" i],
+[class*="sponsored" i],
+[class*="advert" i],
+[class*="search" i][class*="panel" i] {
+  background-color: rgba(0,0,0,0) !important;
+  box-shadow: none !important;
+}
+
+/* 2b) Overlays/controles sobre o vídeo: cor E imagem de fundo
+   saem (aqui o fundo é véu/degradê, não capa). */
+[class*="ytlr" i][class*="overlay" i],
+[class*="ytlr" i][class*="controls" i],
+[class*="search" i][class*="overlay" i],
+[class*="watch" i][class*="overlay" i],
+[class*="player" i][class*="overlay" i],
+.ytp-chrome-top, .ytp-chrome-bottom {
+  background-color: rgba(0,0,0,0) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* 3) Título/metadados/botões: fundo nenhum. Elemento focado/
+   selecionado fica de fora — o preenchimento dele é o indicador de
+   foco do controle, não o quadrado preto. */
+[class*="ytlr" i][class*="title" i],
+[class*="ytlr" i][class*="metadata" i],
+[class*="ytlr" i][class*="subtitle" i],
+[class*="ytlr" i][class*="description" i],
+[class*="ytlr" i][class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),
+[class*="sponsored" i] [class*="title" i],
+[class*="sponsored" i] [class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),
+.ytp-title, .ytp-button {
+  background-color: rgba(0,0,0,0) !important;
+  box-shadow: none !important;
+}
+
+/* 4) Legibilidade sem fundo: sombra forte no texto e nos ícones.
+   Focado/selecionado sem sombra (texto sobre o preenchimento de
+   foco precisa continuar limpo). */
+ytlr-app,
+[class*="ytlr" i],
+[class*="sponsored" i],
+.ytp-title, .ytp-chrome-top, .ytp-chrome-bottom {
+  text-shadow: 0 2px 10px rgba(0,0,0,.9), 0 0 3px rgba(0,0,0,.95),
+               0 1px 2px rgba(0,0,0,1) !important;
+}
+[class*="ytlr" i] svg,
+[class*="sponsored" i] svg {
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,.9)) !important;
+}
+[class*="ytlr" i][class*="focus" i],
+[class*="ytlr" i][aria-selected="true"],
+[class*="ytlr" i][class*="focus" i] svg,
+[class*="ytlr" i][aria-selected="true"] svg {
+  text-shadow: none !important;
+  filter: none !important;
+}
+
+/* ===== Tema StarkOS (prévia aprovada pelo João, 2026-12-19) =====
+   Rosa/vermelho #ff2e88 -> #ff1744, foco com anel branco + brilho
+   rosa, vidro translúcido com blur nas barras laterais e na busca,
+   cantos arredondados, progresso e botão principal em gradiente.
+   Botão comum continua SEM fundo (regra acima); vidro é só barra
+   lateral/busca, igual à prévia. Sem transform de escala: o
+   Leanback posiciona o foco por conta própria e sobrescrever o
+   transform dele pode desalinhar a navegação. */
+
+/* 5) Barra lateral/guia: vidro escuro translúcido com blur. */
+[class*="ytlr" i][class*="nav" i],
+[class*="ytlr" i][class*="guide" i],
+[class*="ytlr" i][class*="sidebar" i],
+[class*="ytlr" i][class*="rail" i],
+[class*="ytlr" i][class*="drawer" i] {
+  background-color: rgba(20,8,24,.38) !important;
+  background-image: none !important;
+  backdrop-filter: blur(18px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
+  border: 1px solid rgba(255,255,255,.18) !important;
+  border-radius: 34px !important;
+  box-shadow: 0 18px 50px rgba(0,0,0,.35) !important;
+}
+
+/* 6) Busca: pílula de vidro. */
+[class*="search" i][class*="input" i],
+[class*="search" i][class*="box" i],
+[class*="search" i][class*="bar" i],
+[class*="search" i][class*="field" i],
+input[type="search"] {
+  background-color: rgba(20,8,24,.34) !important;
+  background-image: none !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  border: 1px solid rgba(255,255,255,.20) !important;
+  border-radius: 999px !important;
+  color: #fff !important;
+}
+
+/* 7) Cantos arredondados em cartões/capas (avatar fica de fora). */
+[class*="ytlr" i][class*="card" i],
+[class*="ytlr" i][class*="tile" i],
+[class*="thumbnail" i],
+[class*="thumb" i]:not([class*="avatar" i]) {
+  border-radius: 24px !important;
+}
+[class*="ytlr" i] img:not([class*="avatar" i]) {
+  border-radius: 24px !important;
+}
+
+/* 8) Foco do controle: anel branco + brilho rosa (o indicador que
+   o João aprovou na prévia). */
+[class*="ytlr" i][class*="focus" i],
+[class*="ytlr" i][aria-selected="true"] {
+  box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,46,136,.95) !important;
+  border-radius: 24px !important;
+}
+
+/* 9) Botão principal/focado e item selecionado da barra lateral:
+   gradiente rosa->vermelho, pílula, anel + brilho. */
+[class*="ytlr" i][class*="button" i][class*="focus" i],
+[class*="ytlr" i][class*="button" i][aria-selected="true"],
+[class*="primary" i][class*="button" i],
+[class*="sponsored" i] [class*="button" i][class*="focus" i],
+[class*="ytlr" i][class*="nav" i] [class*="focus" i],
+[class*="ytlr" i][class*="guide" i] [class*="focus" i],
+[class*="ytlr" i][class*="nav" i] [aria-selected="true"],
+[class*="ytlr" i][class*="guide" i] [aria-selected="true"] {
+  background-color: rgba(0,0,0,0) !important;
+  background-image: linear-gradient(135deg, #ff2e88, #ff1744) !important;
+  color: #fff !important;
+  border-radius: 999px !important;
+  box-shadow: 0 0 0 3px #fff, 0 0 36px rgba(255,46,136,.95) !important;
+  text-shadow: none !important;
+}
+
+/* 10) Barra de progresso do vídeo: trilho claro translúcido,
+   preenchimento em gradiente rosa com brilho, bolinha branca. */
+.ytp-progress-bar,
+[class*="progress" i][class*="track" i] {
+  background-color: rgba(255,255,255,.32) !important;
+  background-image: none !important;
+  border-radius: 999px !important;
+}
+.ytp-play-progress,
+.ytp-swatch-background-color,
+[class*="progress" i][class*="fill" i],
+[class*="progress" i][class*="played" i],
+[class*="progressbar" i] > * {
+  background-color: rgba(0,0,0,0) !important;
+  background-image: linear-gradient(90deg, #ff2e88, #ff1744) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 0 18px rgba(255,46,136,.9) !important;
+}
+.ytp-scrubber-button,
+[class*="scrubber" i],
+[class*="progress" i][class*="knob" i],
+[class*="progress" i][class*="handle" i] {
+  background-color: #fff !important;
+  background-image: none !important;
+  border-radius: 999px !important;
+  box-shadow: 0 0 0 3px #fff, 0 0 24px rgba(255,46,136,.95) !important;
+}
+
+/* 11) Mao 7 (1.4.6): seletores robustos p/ o DOM real do Leanback
+   (elementos ytlr-* e foco .focused/[tabindex], alem das classes
+   genericas acima). O diagnostico conta quantos casaram; se der
+   zero, Ajustes diz que o YouTube mudou as classes em vez de
+   fingir que o tema aplicou. */
+ytlr-app [class*="title" i],
+ytlr-app [class*="metadata" i],
+ytlr-app [class*="button" i]:not([class*="focus" i]):not([aria-selected="true"]),
+ytlr-watch [class*="title" i],
+ytlr-browse [class*="title" i],
+ytlr-search [class*="title" i] {
+  background-color: rgba(0,0,0,0) !important;
+  box-shadow: none !important;
+}
+[class*="ytlr" i][class*="focused" i],
+ytlr-app [class*="focused" i],
+ytlr-app .focused {
+  box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,46,136,.95) !important;
+  border-radius: 24px !important;
+  text-shadow: none !important;
+}
+}

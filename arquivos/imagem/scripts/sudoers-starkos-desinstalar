@@ -1,0 +1,9 @@
+# StarkOS: o backend (usuário joao) pode desinstalar app Flatpak do
+# escopo --system pelo menu Start, sem senha e sem o João rodar
+# script. Só este helper; o argumento é o id Flatpak, validado dentro
+# dele (formato, essencial do StarkOS recusado, instalado conferido).
+# Destino: /etc/sudoers.d/starkos-desinstalar (0440). No pacote 1.4.4
+# a regra NÃO vai direto (o aplicar-atualizacao 1.4.3 recusaria o
+# destino novo): entra no 1º uso pelo modo
+# --instalar-sudoers-desinstalar do starkos-aplicar-atualizacao novo.
+joao ALL=(root) NOPASSWD: /usr/lib/starkos/starkos-desinstalar-sistema *
