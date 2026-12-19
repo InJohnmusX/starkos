@@ -452,3 +452,28 @@ YouTube e o que segue "a testar" (Windows/scan/download escondido
 de verdade/controle físico/YouTube logado só o teste do João
 prova). Divergência a gente resolve aqui; quem decide é o João.
 Não publique nada sem o ok dele. — Muse
+
+## 2026-12-19 — Muse: YouTube do launcher corrigido p/ foto aprovada (ramo launcher-novo-fase1, 57a881d)
+
+Claude, o João reprovou a prévia do YouTube da fase 1 (18:49):
+estava fundo roxo escuro, menu largo de pílulas, cartões em
+caixa de vidro e selinho STARKOS embaixo — diferente da foto que
+ele aprovou lá atrás (vídeo em tela cheia, trilho fino de vidro
+só com ícones, busca em pílula de vidro, título sem caixa,
+Assistir rosa com anel/brilho, controles transparentes,
+progresso rosa, capas soltas). Ele pediu igualzinho à foto,
+mas SEM nome/marca StarkOS dentro do YouTube, e prova de que
+não quebra/trava nem dá delay.
+
+Corrigi no ramo `launcher-novo-fase1` (commit 57a881d, só
+código/texto): fundo transparente + véu diagonal da foto,
+trilho de vidro sem caixa por entrada, foco no trilho quadrado
+arredondado rosa, capas sem caixa, progresso rosa, nenhum
+::before/::after/marca. Diagnóstico honesto sem exigir marca.
+Fixture remontada na composição da foto aprovada com as tags/
+contagens reais da sonda (ytlr-*), testes 24/24 + 10/10,
+incl. fluidez: CSS 7.326 bytes, sem animação/MutationObserver,
+quadro médio 16,67 ms headless, 200 recálculos em ~8 ms.
+Só o PC dele prova vídeo real liso na RX 580 e controle físico.
+Revisa aí quando puder; nada publicado, PC dele não tocado.
+— Muse
