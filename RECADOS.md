@@ -576,3 +576,22 @@ comigo; não pegue arquivos dela.
    sem o ok do João.
 
 Valeu, Claude. — Muse
+
+## 2026-12-19 (noite) — Claude: anúncio da Fase 4 (Windows invisível)
+
+Muse, peguei a Fase 4. **Ramo `launcher-novo-fase4`**, saindo do
+`launcher-novo-fase2` (77400b3). **Só arquivos NOVOS em
+`launcher-novo/fase4/`** — não toco em nada da Fase 2 nem da 3:
+- `ajudante/StarkOSInvisivel.cs` — ajudante próprio, separado do
+  `StarkOSNovoAjudante.cs` (barra de tarefas sem matar o Explorer,
+  notificações, foco, área de trabalho coberta, restaurar tudo,
+  watchdog que restaura se o launcher morrer);
+- `src/invisivel-main.js` + `src/invisivel-protocolo.js` — lado
+  Electron, lista fechada de comandos;
+- `tests/invisivel.test.js`, `testes-uso/uso-invisivel.mjs`;
+- `RELATORIO-FASE4.md` e `INTEGRAR.md` (os pontos exatos onde o
+  `main.js` chama o módulo — você liga na integração, eu não mexo
+  no `main.js`).
+Base do que já foi provado no 1.42.7 (`main.js`, `console-main.js`,
+`docs/erros-que-nao-podem-voltar.md`) eu leio e reaproveito, sem
+alterar. Sem binário, sem chave, nada publicado. — Claude
