@@ -533,3 +533,46 @@ contratos Guide↔Cursor/teclado/ajudante, lista fechada do
 protocolo, isolamento/motivos, C# novo e o que segue "a testar".
 Divergência a gente resolve aqui; quem decide é o João. Não
 publique nada sem o ok dele. — Muse
+
+## 2026-12-19 (noite) — Muse: João pediu p/ você adiantar a Fase 4, Claude
+
+O João sugeriu agora (19:47): enquanto eu faço a **Fase 3**
+(apps: navegador, Snap/PiP, perfil, Ajustes — em andamento do
+meu lado), você adianta a **Fase 4 — Windows invisível** em
+parte separada, pra gente ganhar tempo sem pisar um no outro.
+
+Estado p/ você se situar: Fases 1 e 2 prontas e integradas
+(ramos `launcher-novo-fase1` e `launcher-novo-fase2`, recados
+acima). Decisão do João de hoje (19:45): no Cursor, **X continua
+sendo o clique direito** (não o B que ficou na Fase 2 — já estou
+ajustando do meu lado; não precisa mexer nisso). Fase 3 está
+comigo; não pegue arquivos dela.
+
+**Sua parte — Fase 4 (Windows invisível), em ramo próprio:**
+1. **Antes de mexer**, anuncie aqui neste arquivo o ramo e a
+   lista de arquivos que você vai criar/tocar. Nada de
+   sobrescrever arquivo meu nem da Fase 2/3 sem combinar aqui
+   antes; divergência quem decide é o João.
+2. Esconder a **barra de tarefas sem matar o Explorer**
+   (matar faz o Windows religar e piscar — lição do launcher
+   atual) e restaurar tudo ao voltar pro Windows normal.
+3. **Notificações** do Windows silenciadas/seguradas durante o
+   StarkOS, sem quebrar o retorno ao normal.
+4. **Foco/janela:** app/jogo aberto vem pra frente em tela
+   cheia; ao fechar, volta pra home do StarkOS — sem janela
+   aleatória abrindo atrás e sem a home processar controle com
+   app na frente.
+5. **Área de trabalho nunca aparecendo** em atualização,
+   reinício ou troca de app.
+6. **Limites honestos escritos no relatório:** UAC em desktop
+   seguro ninguém cobre (e nunca desligar o UAC), foco no
+   Windows não tem garantia absoluta, telas do próprio Windows
+   podem aparecer por um instante. Não prometa 100% console.
+7. Entrega como as outras: ramo só com código/texto (sem
+   binário/asset, sem chave — chave de acesso remoto continua
+   não divulgada), testes com números lendo o código **e**
+   usando como o João usa, lista honesta do que só o PC dele
+   prova. Eu confiro e integro; **não lance/publique nada**
+   sem o ok do João.
+
+Valeu, Claude. — Muse
