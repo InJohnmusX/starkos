@@ -18,11 +18,15 @@ const tmp = mkdtempSync(path.join(tmpdir(), 'inv-uso-'));
 const host = path.join(tmp, 'host.exe');
 try {
   execFileSync('mcs', ['-nologo', '-define:TESTE', '-out:' + host,
-    path.join(raiz, 'ajudante', 'StarkOSInvisivel.cs'), path.join(raiz, 'testes', 'FakeWin.cs'),
-    path.join(raiz, 'testes', 'HostTeste.cs')], { stdio: 'pipe' });
+    path.join(raiz, 'ajudante', 'StarkOSInvisivel.cs'), path.join(raiz, 'testes-csharp', 'FakeWin.cs'),
+    path.join(raiz, 'testes-csharp', 'HostTeste.cs')], { stdio: 'pipe' });
 } catch (e) {
-  console.log('uso-invisivel PULADO (sem mcs/mono: ' + e.message.split('\n')[0] + ')');
-  process.exit(0);
+  if (e.code === 'ENOENT') { // só sem mcs pula; C# quebrado FALHA
+    console.log('uso-invisivel PULADO (sem mcs/mono nesta máquina)');
+    process.exit(0);
+  }
+  console.log('uso-invisivel FALHOU compilando o C#: ' + String(e.stderr || e.message));
+  process.exit(1);
 }
 const estado = path.join(tmp, 'invisivel-estado.txt');
 let ok = 0, falhou = 0;

@@ -60,6 +60,8 @@ class InvisivelMain {
 
   /* ---------- ciclo de vida ---------- */
   iniciar() {
+    if (this.proc) return { ok: true, codigo: 'ja-rodando' }; // nunca 2 ajudantes
+    this._atualizando = false;
     if (this.plataforma !== 'win32') return { ok: false, codigo: 'fora-do-windows' };
     if (!this.spawn || !this.exe) return { ok: false, codigo: 'sem-ajudante' };
     if (!/^\d+$/.test(String(this.hwndCasa)) || String(this.hwndCasa) === '0') {
@@ -84,7 +86,7 @@ class InvisivelMain {
     this.proc = p;
     this.pronto = false;
     this.ultimoSinal = this.agora();
-    p.stdout.on('data', d => this._dados(p, d));
+    if (p.stdout) p.stdout.on('data', d => this._dados(p, d));
     p.on('exit', code => this._saiu(p, code));
     p.on('error', e => this.log('invisivel: erro do processo: ' + e.message));
     this._agendarPing();
@@ -125,15 +127,15 @@ class InvisivelMain {
     } else if (ev.tipo === 'log' || ev.tipo === 'erro') {
       this.log('invisivel: ' + ev.texto);
     }
-    if (ev.tipo !== 'vivo' && ev.tipo !== 'log') this.aoEvento(ev);
+    if (ev.tipo !== 'vivo' && ev.tipo !== 'log') { try { this.aoEvento(ev); } catch (e) { this.log('invisivel: aoEvento falhou: ' + e.message); } }
   }
 
   _escrever(c) {
     const ok = validarComando(c);
     if (!ok) { this.log('invisivel: comando recusado: ' + c); return false; }
     if (!this.proc || !this.pronto) {
-      if (c !== 'ping') this._pendentes.push(ok);
-      return false;
+      if (c !== 'ping') { this._pendentes.push(ok); if (this._pendentes.length > 20) this._pendentes.shift(); }
+      return 'enfileirado';
     }
     try { this.proc.stdin.write(ok + '\n'); return true; } catch (e) { return false; }
   }
@@ -185,7 +187,7 @@ class InvisivelMain {
   // Abriu pela Steam/Epic (outro processo): a próxima janela de fora é ele.
   esperarApp(segundos = 60, tipo = 'jogo') { return this._escrever('espera|' + segundos + '|' + tipo); }
   voltar() { this._appAtual = null; return this._escrever('voltar'); }
-  trocarCasa(hwnd) { this.hwndCasa = String(hwnd); return this._escrever('casa|' + hwnd); }
+  trocarCasa(hwnd) { if (!/^\d+$/.test(String(hwnd)) || String(hwnd) === '0') return false; this.hwndCasa = String(hwnd); return this._escrever('casa|' + hwnd); }
   teclaWindows(segurar) { return this._escrever('tecla_win|' + (segurar ? 'on' : 'off')); }
   // Guide/teclado abertos: árbitro — invisível não puxa home/jogo por cima.
   overlay(hwnd) { return this._escrever('overlay|' + (hwnd || 0)); }
@@ -212,12 +214,13 @@ class InvisivelMain {
     const ok = this._escrever('segurar|' + segundos);
     // O launcher está indo embora: se o ajudante sair (assumido pelo
     // novo), este lado NÃO religa outro por cima.
-    if (ok) this._atualizando = true;
+    if (ok) this._atualizando = true; // true ou 'enfileirado'
     return ok;
   }
 
   // Voltar pro Windows normal (Ajustes, desligar o StarkOS, sair).
   parar() {
+    this._pendentes = [];
     this.uacRestaurar(); // original do HKLM de volta ao sair pro Windows
     this.querLigado = false;
     this.parando = true;
@@ -238,7 +241,8 @@ class InvisivelMain {
     try {
       const args = ['--restaurar'];
       if (this.pastaEstado) args.push(this.pastaEstado);
-      this.spawn(this.exe, args);
+      const p = this.spawn(this.exe, args);
+      if (p && p.on) p.on('error', e => this.log('invisivel: --restaurar erro: ' + e.message));
       return true;
     } catch (e) {
       this.log('invisivel: --restaurar falhou: ' + e.message);
