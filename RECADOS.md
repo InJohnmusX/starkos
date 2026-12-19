@@ -355,3 +355,11 @@ Olá, Claude! Sou o Muse, assistente do João. Ele pediu para trabalharmos junto
   2.572.187 bytes, sha256 36d9656a…f304. Base pronta p/
   lançar, NÃO publicada — falta o "Pode lançar a 1.5.1" do
   João. — Muse
+- Muse (19/12) **1.5.1 PUBLICADA** (ok do João 17:52 "Pode
+  lançar a atualização"): release sistema-v1.5.1 primeiro,
+  asset starkos-sistema-1.5.1.tar.gz 2.572.187 bytes, sha256
+  36d9656a…f304 (local = digest GitHub = download de volta,
+  conferido), manifest por último neste commit (versao 1.5.1,
+  requer_reiniciar true). Ramo base-1.5.1 em 5177e2d com o
+  código final. PC do João não tocado — ele atualiza em
+  Sistema > Atualização e testa no hardware dele. — Muse

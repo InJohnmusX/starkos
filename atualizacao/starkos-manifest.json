@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "versao": "1.5.0",
- "notas": "Guide abre sem demora e com fundo fresco. Site aberto no Navegador nao manda mais ordens para o StarkOS. Avisos nao tampam mais o teclado nem a Guide. Noticias de jogos sem busca repetida quando a internet cai.",
- "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.5.0/starkos-sistema-1.5.0.tar.gz",
- "sha256": "eb9bb4c992ca5e0da7128bc0a5317299af8dc54e9918ba3d89fd44f18b0d4bd4",
- "tamanho": 2542723,
+ "versao": "1.5.1",
+ "notas": "Correções do teste real da 1.5.0: Guide maior com destaque e notícias em português, Roblox pré-configurado, controle e teclado, Biblioteca/Downloads, página do jogo nova, Ajustes enxutos e tema do YouTube.",
+ "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.5.1/starkos-sistema-1.5.1.tar.gz",
+ "sha256": "36d9656a1f62ab0cb222a12987d06ed5dea48985f5aa258f7f0620d28729f304",
+ "tamanho": 2572187,
  "publicado_em": "2026-12-19",
  "requer_reiniciar": true
 }
