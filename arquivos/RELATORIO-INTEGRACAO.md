@@ -46,9 +46,11 @@ destaque e página do jogo nova precisam do ok dele nas prévias
     400 ms após fechar é recusado; fechar limpa fila de apertos.
 12. Página do jogo refeita + **correção do João 17:10** (ele não
     aprovou a primeira prévia): sem espaço vazio enorme — botões
-    logo embaixo do preço/aviso, fotos do jogo retangulares
-    16/9 preenchendo (cover, sem faixa preta) logo abaixo dos
-    botões; removidos "Já comprei: baixar" e "Abrir a Steam"
+    logo embaixo do preço/aviso, fotos logo abaixo dos botões;
+    **ajuste do João 17:29:** capa e fotos "quadradas, mas não
+    quadradas quadradas" — quase quadradas 4/3, arte inteira
+    (contain, sem cortar texto/logo) sobre a própria arte
+    desfocada preenchendo o bloco, sem faixa preta; removidos "Já comprei: baixar" e "Abrir a Steam"
     (também na variante Steam). Quem já comprou (prova local:
     compras/adquiridos) vê "Baixar jogo" direto; sem prova, vê
     "Comprar na Steam". Limite: jogo só da conta Steam sem
@@ -149,7 +151,7 @@ Contra a integrada:
   Downloads/página do jogo/Ajustes/perfil/Snap, shell real):
   22/22, zero erro de página. Inclui checks novos da página:
   botões logo abaixo do preço, sem Já comprei/Abrir a Steam,
-  fotos retangulares sob os botões.
+  fotos quase quadradas 4/3 sob os botões + capa 4/3 contain (23/23 após o ajuste 17:29).
 - Existentes: teste-backend TESTES_130_OK; loja-mao2 0 falhas;
   mao2-steam-fechar TUDO OK; mao5-guide 0; guide-sem-cinza 0;
   sala-fixados 14/14; notificações 25/25 e 32/32; desinstalar
@@ -165,9 +167,9 @@ Contra a integrada:
 
 ## Pacote local (sem publicar)
 
-- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.568.180 bytes,
+- `pacote/starkos-sistema-1.5.1.tar.gz`: 2.568.425 bytes,
   33 arquivos (+pacote.json), com regra polkit, sem chave.
-- SHA-256: 7a67d0f99e3f293772f3fbe55e49b1088a0cf6e98e9215603e548cc92da36ac6
+- SHA-256: 094bb22066a0e3259fce3718e6498149b068c5225279960b60bb2890a98d4497
 - Manifest local em `pacote/starkos-manifest.json`
   (requer_reiniciar true) — NÃO foi para o repositório.
 - Simulação: raiz falsa com a 1.5.0 → aplicar 1.5.1 ok
@@ -176,9 +178,12 @@ Contra a integrada:
 
 ## Claude
 
-- Recado dele até a integração: só o anúncio das partes (a)–(d)
-  (cf0ddb2); nenhum patch dele ainda. Quando responder, conferir
-  e implantar o que prestar sem apagar o trabalho dele.
+- Recado dele até a integração: anúncio das partes (a)–(d)
+  (cf0ddb2). Em 19/12 20:30 (3f25f09) ele entregou a parte (a):
+  deadlock `_dashboard_lock`×`_dl_lock` + 3 pares cruzados, patch
+  em texto em `contribuicoes/claude/1.5.1-a-travamento.patch` —
+  recebido, ainda NÃO implantado nesta base; conferir e implantar
+  o que prestar sem apagar o trabalho dele antes de lançar.
 - Ramo/recado desta integração: ver seção final abaixo.
 
 ## A testar (só o PC do João prova)
@@ -204,4 +209,6 @@ Contra a integrada:
 
 ## Commits
 
-(preencher após subir ramo base-1.5.1 e recado na main)
+- Ramo `base-1.5.1`: 330f647 (texto em `arquivos/`, sem chave/manifest/release).
+- Recado na main: f990499 (só RECADOS.md).
+- Repo local da integrada: merges bc07959/52647d0/91316af + correções de integração.

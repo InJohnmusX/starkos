@@ -2001,8 +2001,14 @@ body.comSnapDividida #extras144{max-width:68vw}
 /* Detalhe da loja refeito */
 .detalheNovo{display:flex;flex-direction:column;gap:20px;padding:4px 4px 40px}
 .detTopo{display:grid;grid-template-columns:19vw 1fr;gap:2.2vw;align-items:start}
-.detCapa{height:52vh;border-radius:var(--raioG);overflow:hidden;position:relative;background:var(--superficie);box-shadow:var(--sombra)}
-.detCapa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+/* Joao 2026-12-19 17:29: capa "quadrada, mas nao quadrada quadrada"
+   (quase quadrada, levemente retangular 4/3) e o mesmo nas fotos.
+   Arte INTEIRA (contain, sem cortar texto/logo) sobre a propria
+   arte desfocada preenchendo o bloco -- sem faixa preta. */
+.detCapa{height:auto;aspect-ratio:4/3;border-radius:var(--raioG);overflow:hidden;position:relative;background:var(--superficie);box-shadow:var(--sombra)}
+.detCapa img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 50%}
+.detCapa img.capaFundoDet,.detFotos img.fotoFundo{object-fit:cover;filter:blur(24px) brightness(.55) saturate(1.2);transform:scale(1.18)}
+.detCapa:has(>img.capa.ok)>.semCapa{opacity:0}
 .detCapa img.icone{object-fit:contain;padding:12%}
 .detInfo{display:flex;flex-direction:column;gap:14px;min-width:0}
 .detTitulo{font-size:52px;font-weight:750;letter-spacing:-.8px;line-height:1.05}
@@ -2022,8 +2028,9 @@ body.comSnapDividida #extras144{max-width:68vw}
 .detMeta b{color:rgba(255,255,255,.62);font-weight:650;display:block;font-size:13.5px;letter-spacing:1.4px;text-transform:uppercase}
 .detDesc{font-size:17.5px;line-height:1.65;white-space:pre-wrap;max-height:34vh;overflow-y:auto;scrollbar-width:none}
 .detFotos{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.detFotos .tile{height:auto;aspect-ratio:16/9}
-.detFotos .fotoImg{object-fit:cover;width:100%;height:100%}
+.detFotos .tile{height:auto;aspect-ratio:4/3}
+.detFotos .fotoImg{object-fit:contain;object-position:50% 50%;width:100%;height:100%;position:absolute;inset:0}
+.detFotos img.fotoFundo{position:absolute;inset:0;width:100%;height:100%}
 /* Perfil: personagem inteiro, sem corte estranho */
 .gamerpicGigante img.foto,#perfilFoto img.fotoInteira{object-fit:contain!important;object-position:50% 50%!important;height:72%;bottom:auto}
 .gamerpicGigante:has(>img.foto) img.fotoFundo,#perfilFoto:has(>img.fotoInteira) img.fotoFundo{display:block!important}
@@ -4691,7 +4698,7 @@ function desenhaDetalhe(){const base=itemDetalhe;
   `<div class="FOC detAcao ${cls}">${esc(a.rotulo)}${a.desc?`<small>${esc(a.desc)}</small>`:""}</div>`,a);
  $("view").innerHTML=`<div class="detalheScroll"><div class="detalheNovo">
   <div class="detTopo">
-   <div class="detCapa">${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
+   <div class="detCapa">${!i.icone&&(i.capa_vertical||i.capa)?`<img class="capaFundoDet" alt="" aria-hidden="true" decoding="async" onerror="this.remove()" src="${esc(arteUrl(i.capa_vertical||i.capa))}">`:""}${capaHtml({nome:i.nome,id:i.id,capa:i.capa,capas_reserva:i.capas_reserva,capa_vertical:i.capa_vertical,hero:i.hero,steam_id:i.steam_id,formato:"vertical",icone:!!i.icone,eyebrow:"STARK STORE"},false)}</div>
    <div class="detInfo">
     <div class="sub">${ehJogo?"Jogo":"Stark Store"} · B volta</div>
     <div class="detTitulo">${esc(i.nome)}</div>
@@ -4700,7 +4707,7 @@ function desenhaDetalhe(){const base=itemDetalhe;
     ${avisos.map(a=>`<div class="rodaInfo pesado">${esc(a)}</div>`).join("")}
     <div class="detAcoes">${principal?acaoHtml(principal,"primaria"):""}${secundarias.map(a=>acaoHtml(a,"")).join("")}</div>
     ${fotos.length?`<div class="detFotos">${fotos.slice(0,6).map(f=>reg(
-     `<div class="FOC tile fotoTile">${semCapaHtml(i.nome,"STARK STORE")}<img class="fotoImg" alt="" decoding="async" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()" src="${esc(arteUrl(f.thumb))}"></div>`,
+     `<div class="FOC tile fotoTile">${semCapaHtml(i.nome,"STARK STORE")}<img class="fotoFundo" alt="" aria-hidden="true" decoding="async" loading="lazy" onerror="this.remove()" src="${esc(arteUrl(f.thumb))}"><img class="fotoImg" alt="" decoding="async" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()" src="${esc(arteUrl(f.thumb))}"></div>`,
      {acao:()=>abrirMidia("img",arteUrl(f.full),i.nome),pin:"loja:"+i.id,nome:i.nome})).join("")}</div>`:""}
    </div>
   </div>
