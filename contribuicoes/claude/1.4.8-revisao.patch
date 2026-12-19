@@ -1,0 +1,123 @@
+Binary files a/imagem/scripts/__pycache__/starkos-backend.cpython-313.pyc and b/imagem/scripts/__pycache__/starkos-backend.cpython-313.pyc differ
+diff -ruN a/imagem/scripts/starkos-backend.py b/imagem/scripts/starkos-backend.py
+--- a/imagem/scripts/starkos-backend.py	2026-12-19 13:59:27.452775957 -0300
++++ b/imagem/scripts/starkos-backend.py	2026-12-19 13:59:27.512511196 -0300
+@@ -2248,6 +2248,13 @@
+         self._pids = list(pids)
+         self._cache = (time.monotonic(), list(pids))
+         self.returncode = None
++        # Claude (revisao 1.4.8): pid+inicio de cada instancia. O poll()
++        # roda DENTRO do _lock global (_externos_vivos, ~15 chamadores,
++        # polling da home); `flatpak ps` ali (ate 6 s de timeout) segura
++        # o backend inteiro. poll() agora so le /proc; o flatpak ps
++        # fica no fechar (_sinal/_fechar_flatpak_orfao), fora do _lock.
++        self._vivos_ini = [(p, (_proc_info(p) or (None,) * 4)[3])
++                           for p in pids]
+     def _instancias(self):
+         quando, pids = self._cache
+         if time.monotonic() - quando < 2.0:
+@@ -2262,8 +2269,8 @@
+     def poll(self):
+         if self.returncode is not None:
+             return self.returncode
+-        if self._instancias():
+-            return None
++        if any(_pid_vivo(p, ini) for p, ini in self._vivos_ini):
++            return None  # so /proc: nunca subprocesso dentro do _lock
+         self.returncode = 0
+         return 0
+     def _sinal(self, sinal):
+@@ -2280,7 +2287,9 @@
+     def send_signal(self, sinal):
+         self._sinal(sinal)
+     def wait(self, timeout=None):
+-        fim = time.monotonic() + (timeout or 0)
++        # Claude (revisao 1.4.8): timeout None = sem limite, como o
++        # Popen (antes levantava TimeoutExpired na hora)
++        fim = time.monotonic() + (1e9 if timeout is None else timeout)
+         while time.monotonic() < fim:
+             if self.poll() is not None:
+                 return self.returncode
+@@ -2361,7 +2370,9 @@
+     def send_signal(self, sinal):
+         self._sinal(sinal)
+     def wait(self, timeout=None):
+-        fim = time.monotonic() + (timeout or 0)
++        # Claude (revisao 1.4.8): timeout None = sem limite, como o
++        # Popen (antes levantava TimeoutExpired na hora)
++        fim = time.monotonic() + (1e9 if timeout is None else timeout)
+         while time.monotonic() < fim:
+             if self.poll() is not None:
+                 return self.returncode
+@@ -4401,7 +4412,7 @@
+             _pip14_estado["volume"] = v
+     return {"ok": True, "pip": dict(_pip14_estado)}
+ _guide14 = {"desceu": None, "segurou": False, "pendente_curto": None,
+-            "cancelado": False}
++            "cancelado": False, "abriu_no_aperto": False}
+ def _guide14_reset():
+     _guide14.update(desceu=None, segurou=False, pendente_curto=None,
+                     cancelado=False)
+@@ -4428,10 +4439,20 @@
+     agora = time.monotonic() if agora is None else agora
+     if _guide14["desceu"] is not None:
+         return None  # mesmo aperto, outra fonte (monitor+grab)
+-    _guide14.update(desceu=agora, segurou=False, cancelado=False)
++    _guide14.update(desceu=agora, segurou=False, cancelado=False,
++                    abriu_no_aperto=False)
+     if _timer:  # segurar dispara ainda segurando, igual console
+         threading.Timer(GUIDE14_SEGURAR_S + 0.02,
+                         _guide14_tick).start()
++    # Claude (revisao 1.4.8): sem PiP aberto nao existe duplo, entao o
++    # curto nao precisa esperar o soltar -- a Guide abre/fecha no
++    # aperto, como na 1.4.7 (antes: +80..150 ms do dedo no botao).
++    # Segurar continua virando home (a janela que acabou de abrir vira
++    # home pelo evento guide-home). Com PiP aberto fica como estava
++    # (espera o duplo).
++    if not _pip14_estado.get("aberto"):
++        _guide14["abriu_no_aperto"] = True
++        return _guide14_executar("guide")
+     return None
+ def _guide14_subiu(agora=None):
+     agora = time.monotonic() if agora is None else agora
+@@ -4440,6 +4461,11 @@
+     if desceu is None or _guide14["cancelado"] or _guide14["segurou"]:
+         _guide14.update(cancelado=False, segurou=False)
+         return None
++    if _guide14.get("abriu_no_aperto"):
++        _guide14["abriu_no_aperto"] = False
++        if agora - desceu >= GUIDE14_SEGURAR_S:
++            return _guide14_executar("home")  # timer perdido: garante
++        return None  # o aperto ja abriu/fechou a Guide
+     if agora - desceu >= GUIDE14_SEGURAR_S:
+         _guide14["pendente_curto"] = None
+         return _guide14_executar("home")
+@@ -4709,9 +4735,28 @@
+     if codigo in (317, 318):
+         outro = 318 if codigo == 317 else 317
+         if outro in seg and agora - seg[outro] <= 0.4:
++            # Claude (revisao 1.4.8): L3+R3 e comando de jogo em muito
++            # jogo (Furia Espartana do God of War PC, especial de luta,
++            # faca/melee de tiro). O monitor nao segura o controle: o
++            # jogo recebe o L3+R3 E o StarkOS abria o teclado por cima
++            # (com grab). Com jogo ou app de jogo na frente, so Guia+X
++            # abre o teclado; L3+R3 vale na home, Guide e apps web.
++            if not _combo_l3r3_permitido():
++                return False
+             _teclado_universal_toggle("l3+r3")
+             return True
+     return False
++def _combo_l3r3_permitido(_frente=None, _estado=None):
++    estado = _menu_janela.get("estado") if _estado is None else _estado
++    if estado in ("menu", "home", "teclado"):
++        return True
++    try:
++        frente = _frente_externa() if _frente is None else _frente
++    except Exception:
++        return False
++    if not frente:
++        return True  # home sem nada aberto
++    return frente[0] == "app" and frente[1] in ("navegador", "youtube")
+ def isolamento(ativar):
+     # A shell pede por overlay; o grab so solta quando overlay E cursor
+     # estao desligados (fechar modal nao pode soltar o jogo com cursor on).
