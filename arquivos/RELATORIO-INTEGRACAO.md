@@ -239,4 +239,5 @@ Contra a integrada:
 - Ramo `base-1.5.1`: 330f647 + ajuste capa/fotos 4/3 a6289ee (texto em `arquivos/`, sem chave/manifest/release).
 - Recado na main: f990499 + ajuste 12077f7 + parte (a)/layout dc8c38b (só RECADOS.md).
 - Ramo base-1.5.1 parte (a)+layout: 751eb4a.
+- Ajuste anel/fotos (João 17:38): ramo d26d55f, recado 45cab07.
 - Repo local da integrada: merges bc07959/52647d0/91316af + correções de integração.
