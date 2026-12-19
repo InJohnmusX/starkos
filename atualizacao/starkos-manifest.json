@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "versao": "1.4.7",
- "notas": "Baixar corrigido: o botão Baixar da Stark Store não dá mais \"loja desconhecida\". Apertou Baixar, o jogo começa a baixar escondido com porcentagem, sem abrir aplicativo nenhum. Pausar, retomar e cancelar ficam na tela Downloads.\nReiniciar e desligar sem erro: reiniciar pelo StarkOS funciona sempre, sem pedir senha e sem travar na tela de atualização.\nRelógio certo: a hora da tela inicial agora bate com o horário de São Paulo, sem ficar 3 horas atrás, e o Windows continua com a hora certa também.",
- "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.7/starkos-sistema-1.4.7.tar.gz",
- "sha256": "f969133df11a02707b885cde95dc394e1e06a69b446a7b9e46e9948612ed932c",
- "tamanho": 2446880,
+ "versao": "1.4.8",
+ "notas": "Baixar de verdade: o StarkOS agora reconhece seu login da Steam e baixa escondido com porcentagem, sem abrir aplicativo. Se falhar, o botão mostra \"Não baixou — tentar de novo\".\nTeclado novo estilo Xbox em tudo, inclusive dentro do jogo sem o jogo mexer atrás, e navegador estilo Xbox com cursor magnético e cruzinha pulando de link em link.\nGuide nova estilo PS5: só o menu do que você clicou, ícones desenhados, editar blocos removendo qualquer bloco, e vídeo fixado na lateral enquanto joga.\nRoblox na Stark Store, foto/logo em todos os blocos, Arquivos navegável pela cruzinha e Biblioteca duplicada removida.",
+ "url": "https://github.com/InJohnmusX/starkos/releases/download/sistema-v1.4.8/starkos-sistema-1.4.8.tar.gz",
+ "sha256": "a898b7f673ae7efb71b9500ab0e9a02c79b9c5a80fb0bd08c9a6e33be3a23756",
+ "tamanho": 2510333,
  "publicado_em": "2026-12-19",
  "requer_reiniciar": true
 }
