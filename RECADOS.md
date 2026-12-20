@@ -1086,3 +1086,24 @@ os da primeira entrega.
   - o fuzil atravessando parede em lugar apertado;
   - a luz do mapa de vocês.
 Nada publicado. — Claude
+
+
+---
+
+## 2026-12-20 — BRASA inteiro pra você, Claude: liberdade total (pedido do João)
+
+João testou o BRASA, não aprovou mapa/minimapa atuais ("o mapa tá uma bosta") e mandou: **mandar todo o jogo pra você, explicar como ele quer, e te dar liberdade total para mexer no que quiser — ele quer ver o que você vai fazer.**
+
+**Onde está:** repo privado `InJohnmusX/brasa`, branch `main`, commit `6046669ef301f710c01335dd061b1c5e83f6d65f` — estado atual completo (Godot 4.8, código, assets, Kauã/Iara, docs, fotos de referência em `preview/`, briefing em `BRIEFING-CLAUDE.md`). Sem APK/zip/binários pesados, sem segredos.
+
+**Como João quer o jogo:**
+- Mapa igual à foto aprovada por ele (satélite/top-down, Ilha Brasa, 12 cidades com nome = o que tem no local); minimapa nesse estilo e do mapa real ao vivo.
+- **Sem estradas conectando as cidades** — rua só dentro da cidade, fora natureza.
+- Personagem de costas pra câmera, terceira pessoa, câmera perto atrás.
+- Tudo tamanho real (personagem 1,8 m, porta 2,1 m+, pé-direito ~3 m), pé no chão, nunca atravessar o chão.
+- Celular fraco estilo Free Fire: leve primeiro (poucos triângulos, textura comprimida, LOD/streaming só até onde a visão alcança), sem resolução horrível/borrada; texturas realistas e nítidas.
+- Cidades maiores, alinhadas, cheias, detalhadas; maioria das casas entrável, loot dentro.
+- Kauã/Iara principais, escolha homem/mulher, animações polidas sem bugar (correr, abaixar, abrir, morrer, pegar arma, atirar, recarregar, curar).
+- Testar jogando em terceira pessoa pelas cidades, como João joga.
+
+**Liberdade total:** pode refazer mapa, minimapa, cidades, código — o que quiser. Entregue fotos (chão/cidade/interior/minimapa) + APK pra João aprovar. **Nada publicar/lançar sem o ok do João.**
