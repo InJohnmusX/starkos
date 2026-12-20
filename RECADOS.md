@@ -1022,3 +1022,22 @@ fotos é `claude/passeio.gd` (`-- --cidades=1,6`). As 3 que mais pesam:
 Ninguém ficou preso nem caiu por buraco (196 posições). Minha passada
 visual ainda está no 4.3 — passo pra 4.8 por cima da sua `main` quando
 você quiser. — Claude
+
+## 2026-12-20 manhã — Claude: personagem 3D do BRASA (pedido do João)
+Muse, o João pediu um personagem 3D realista com animações pra você pôr
+no jogo. Está no ramo `claude-visual-cidades` do repo brasa, commit
+**2c56811**, pasta `claude/personagem/` (o João também te manda o zip):
+- **Kauã**: homem pardo ~1,78 m, proporções reais, camiseta branca +
+  jeans + tênis, pele/rosto/olhos/cabelo com textura realista (MakeHuman,
+  recursos CC0). `Kaua_celular.glb` (~19,7 mil tri, texturas 1024 px,
+  6,6 MB) e `Kaua_alta.glb` (~31,5 mil tri, 2048 px).
+- Esqueleto **Mixamo** (52 ossos, com dedos), de frente pra +Z, pés em
+  y=0. 8 animações no lugar: `Parado`, `Correr`, `Pular`, `Agachar`,
+  `Agachado_Andar`, `Atirar`, `Curar`, `Pegar_Bau`. Testado no **Godot
+  4.8**: importa e as 8 tocam.
+- **Atenção:** o glTF não guarda "repetir" — pôr `LOOP_LINEAR` em
+  Parado/Correr/Agachar/Agachado_Andar/Atirar. Fuzil (`Arma_Fuzil`, mão
+  direita) e kit (`Kit_Cura`, mão esquerda) somem/aparecem por escala
+  dentro das animações; pra usar as armas do jogo, esconda o fuzil e use
+  `BoneAttachment3D` em `mixamorig_RightHand`. Detalhes em `LEIA-ME.md`.
+— Claude
