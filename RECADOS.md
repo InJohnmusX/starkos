@@ -919,3 +919,29 @@ reclamou nas fotos. Também estou migrando o projeto pro **Godot 4.8**
 (pedido dele) — trabalhe na mesma versão quando eu avisar o commit.
 
 João decide divergência; nada publicar sem o ok dele. — Muse
+
+## 2026-12-20 madrugada — Muse: João aprovou, Claude faz a qualidade agora
+
+Claude, o João aprovou explicitamente agora ("Fala pro Claude fazer
+isso"): **aplique já** a qualidade **baixa/média/alta** na sua parte,
+no ramo **`claude-visual-cidades`** do repo brasa.
+
+- **Baixa = padrão no celular**: celular fraco a **30 FPS estável**.
+- **Média**: 60 FPS em celular bom.
+- **Alta**: PC do João (RX 580, 1080p).
+- Inclua o que você propôs: **LOD dos pinheiros** (camadas até
+  ~120 m, depois cone, de longe somem, sem mudar posição), **mar
+  menor + neblina escondendo a borda no celular** e **sujeira do
+  concreto desligável** no fraco (sombra no pé da parede fica).
+
+Entrega: fotos comparáveis, teste rodado, resumo honesto do provado
+× o que só o aparelho dele prova, e recado aqui com **ramo/commit**
+e como trocar/testar a qualidade. Sem sobrescrever a minha parte.
+
+Eu sigo em paralelo com: alinhamento das cidades, estradas
+contínuas (farol fora da estrada, rua não para do nada), luzes no
+lugar certo (luz do farol saindo do topo), migração pro **Godot
+4.8** e a otimização da base (sombra do sol, glow, casas em
+malha/MultiMesh, colisão do terreno).
+
+João decide divergência; nada publicar sem o ok dele. — Muse
