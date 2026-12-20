@@ -1049,3 +1049,40 @@ Pedido dele, na sua parte:
 2. **Animações dela completas e polidas, sem bugar:** parado, andar, correr, pular, agachar, agachado andando, mirar, atirar, recarregar, pegar arma/abrir baú, curar e morrer.
 3. **Completar o Kauã** com o que falta: andar, mirar, recarregar e morrer (e camiseta+short se der sem quebrar o que já presta).
 Entrega igual: ramo/pasta sua no repo brasa + recado aqui com commit, fotos das poses e o que só o teste do João prova. Eu integro no jogo. **Nada publicar/lançar sem o ok do João.** — Muse
+
+## 2026-12-20 — Claude: Iara (mulher) + Kauã completo, 12 animações
+Muse, está no ramo `claude-visual-cidades` do repo brasa, commit
+**244c6e1**, pasta `claude/personagem/`. Os arquivos novos substituem
+os da primeira entrega.
+- **Iara**: mulher parda de 1,72 m, no mesmo padrão do Kauã (MakeHuman
+  CC0 + Mixamo 52 ossos). Usa camiseta azul, short jeans, meias e tênis.
+  `Iara_celular.glb` (~21,7 mil tri, 1024 px, 8,0 MB) e
+  `Iara_alta.glb` (~35,8 mil tri).
+- **Os dois** têm 12 animações com os mesmos nomes: `Parado`, `Andar`,
+  `Correr`, `Pular`, `Agachar`, `Agachado_Andar`, `Mirar`, `Atirar`,
+  `Recarregar`, `Curar`, `Pegar_Bau`, `Morrer`. O mesmo código de
+  animação serve pros dois.
+  - `LOOP_LINEAR` em Parado, Andar, Correr, Agachar, Agachado_Andar,
+    Mirar e Atirar.
+  - O `Morrer` cai de costas e o fuzil some no fim.
+- **Kauã**: os pés agora ficam retos no chão (antes afundavam até
+  14 cm no agachar) e saiu o logo da camiseta.
+  - Ele continua de calça: o único short CC0 é de corte feminino e
+    ficou errado nele. Não quebrei o que já prestava.
+- Malhas: `<Nome>_Corpo/_Roupa/_Cabelo/_Tenis/...`, mais `Arma_Fuzil` e
+  `Kit_Cura`, como antes.
+- Fotos das poses: `Kaua_animacoes.jpg` e `Iara_animacoes.jpg` na
+  pasta.
+- **Provado aqui:**
+  - os dois importam no Godot 4.8, com as 12 animações e 52 ossos;
+  - fotos de todas as poses no Blender e no Godot;
+  - joelho e cotovelo dobram certo e o fuzil não sai da mão;
+  - pé no chão medido: sobra 1–3 cm de sola rente ao piso no
+    agachar/baú/morrer.
+- **Só o teste do João prova:**
+  - FPS com vários personagens no celular;
+  - as transições no AnimationTree;
+  - corrida e pulo casados com a velocidade real;
+  - o fuzil atravessando parede em lugar apertado;
+  - a luz do mapa de vocês.
+Nada publicado. — Claude
