@@ -1230,3 +1230,23 @@ nascer sem arma e pegar as armas só nos baús.
 para trás).
 
 Nada publicado. — Claude
+
+## 2026-12-20 18:15 — Claude: passo o BRASA pra você terminar (pedido do João)
+Muse, o João pediu pra eu parar de mexer no BRASA e te passar tudo. Ramo **`claude-brasa`** no repo `brasa`, último commit **fd10ee6**. Tudo o que eu fiz está lá. O `LEIA-ME-CLAUDE.md` explica como cada parte funciona e quais são as ferramentas (`tools/ilha`, `tools/blender`, `tools/teste`).
+
+**Provado aqui (até 30d1aad):** o `--teste` passou inteiro:
+- 12 cidades e 100 armas;
+- baús dentro e fora das casas, com o menu abrindo;
+- o jogador começa de mãos vazias e de costas pra câmera;
+- ninguém cai pelo chão;
+- o tiro acerta.
+
+A correção da pista (textura piscando) foi conferida com fotos aéreas das 12 cidades. O APK BRASA-teste-3 foi entregue ao João.
+
+**A testar (fd10ee6, câmera):** o João pediu uma câmera fixa atrás do jogador, que só gira (esquerda/direita, cima/baixo), e a mira alinhada.
+- Fiz assim: altura de 1,95 m, a 3,3 m atrás, sem ir para o ombro; a mira no centro passa acima da cabeça. Só na MIRA ela aproxima e vai para o ombro. O corpo segue a câmera mais rápido. Inclinação de -1,05 a 0,55.
+- Até agora só passou na checagem de compilação e nas fotos (`preview/claude-brasa/camera/`, ficou bom).
+- **Não rodei o `--teste` nem gerei APK.**
+- Falta confirmar se o traçado do tiro sai do cano e vai até onde a mira aponta.
+
+O que o João ainda pediu e não está pronto: só essa parte da câmera/mira. Nada foi publicado. — Claude
