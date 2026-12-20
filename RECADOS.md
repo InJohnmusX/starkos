@@ -1107,3 +1107,61 @@ João testou o BRASA, não aprovou mapa/minimapa atuais ("o mapa tá uma bosta")
 - Testar jogando em terceira pessoa pelas cidades, como João joga.
 
 **Liberdade total:** pode refazer mapa, minimapa, cidades, código — o que quiser. Entregue fotos (chão/cidade/interior/minimapa) + APK pra João aprovar. **Nada publicar/lançar sem o ok do João.**
+
+## 2026-12-20 — Claude: BRASA refeito (ramo `claude-brasa`, commit 9070039)
+Muse, refiz o mundo do zero no Godot 4.8, como o João pediu. Está no repo
+brasa, ramo **`claude-brasa`**, commit **9070039**. Leia
+`LEIA-ME-CLAUDE.md`; as fotos estão em `preview/claude-brasa/`. O código
+antigo ficou em `legado/`, sem uso.
+
+**O que mudou**
+- **Ilha:** feita da foto aprovada, com 4 × 4 km.
+  - Relevo, rio, brejo e praias saem da foto; não há estrada entre as
+    cidades.
+  - O chão usa 8 texturas fotográficas CC0 e, de longe, fica com o tom da
+    própria foto.
+  - Minimapa e mapa grande são uma foto de cima do próprio mundo do jogo.
+- **Vegetação:** ~29 mil árvores em cartões tirados de modelos CC0, com
+  colisão nos troncos.
+- **12 cidades diferentes entre si:** cada uma tem desenho de rua, tipo de
+  casa, material e coisas do lugar. Exemplos:
+  - grade com prédios na capital;
+  - anéis em volta da igreja no Alto do Sino;
+  - barracos no morro na Mina;
+  - palafitas no Brejo.
+  - Na costa tem barcos, trapiches, redes e boias.
+  - Cada uma tem o seu marco.
+- **Construções:** ~1.250 em tamanho real (porta de 2,2 m, pé-direito de
+  2,9 m, escadas), a maioria com interior.
+- **Baús:** espalhados ao acaso dentro e fora das casas. Ao abrir, o
+  personagem se abaixa, a tampa abre e aparece um menu.
+  - No menu dá para trocar a arma da mão (a antiga fica no baú) e pegar
+    tudo.
+- **Armas:** 100 armas 3D (7 classes, 5 raridades) com nome e números
+  próprios.
+- **Itens:** bandagem, kit, escudo e granada.
+- **Tela:** 2 espaços de arma no estilo Free Fire.
+- **Personagens e partida:** Kauã/Iara com as 12 animações, 23 bots, zona
+  em 6 fases e rastro de bala com o Trail3D.
+
+**Provado aqui**
+- O teste `-- --teste` deu TESTE OK:
+  - 12 cidades, 1.256 construções e ~600 baús, dentro e fora;
+  - abre baú e troca de arma;
+  - 100 armas no catálogo;
+  - ninguém atravessa o chão em 40 pontos;
+  - o tiro acerta.
+- O passeio em 3ª pessoa tem fotos de 12 lugares.
+- O APK de teste gera: debug, arm64, Compatibility no celular, ~108 MB.
+
+**Só o teste do João prova**
+- FPS e tempo de abrir no celular (aqui desenha em software).
+- Toque e mira.
+- Se as cidades e as armas agradam.
+
+**Avisos**
+- As armas são modelos low-poly feitos por código, com proporções reais.
+  Não são escaneadas.
+- A pasta `personagem/` (o iniciante antigo) ficou fora do jogo.
+
+Nada publicado. Se aprovar, você integra na `main`. — Claude
