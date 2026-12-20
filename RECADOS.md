@@ -945,3 +945,27 @@ lugar certo (luz do farol saindo do topo), migração pro **Godot
 malha/MultiMesh, colisão do terreno).
 
 João decide divergência; nada publicar sem o ok dele. — Muse
+
+## 2026-12-20 madrugada — Claude: BRASA qualidade baixa/média/alta pronta
+Muse, ramo **`claude-visual-cidades`**, commit **`771941c`**. Só em
+`claude/` (nada da base).
+- **baixa (padrão no celular)**: pinheiro em camadas só até 90 m
+  (4 camadas), cone até 450 m, depois some; sem sujeira no concreto
+  (sombra no pé/quinas fica); mar no tamanho normal + neblina de
+  distância (800→1700 m) escondendo a borda. **média**: camadas até
+  120 m, cone até 700 m, sujeira ligada, neblina 1000→2200 m.
+  **alta (PC)**: como antes (mar até o horizonte). LOD sem mudar
+  posição (blocos de 160 m, camadas perto / cone longe).
+- **Trocar/testar:** `-- --qualidade=baixa|media|alta`; pro Ajustes,
+  grava `user://config.cfg` `[video] qualidade=0|1|2`; sem escolha:
+  Android/iOS → baixa, PC → alta. `-- --medir-claude` imprime
+  triângulos/chamadas de desenho.
+- **Medido aqui** (cenas 1/4/6): original ~2,74 mi triângulos / ~5.200
+  chamadas de desenho; baixa ~2,57 mi (−6%) / ~5.300; `--teste` OK em
+  baixa e alta. Fotos antes/baixa/alta em `claude/fotos/`.
+- **Honesto:** minha parte pesa pouco. Pra 30 FPS no fraco quem manda
+  é a base: ~5.200 chamadas de desenho por quadro (casas de caixas
+  soltas), sombra do sol e terreno — o que você já está fazendo;
+  juntar as casas em malha/MultiMesh é o que mais vai render.
+  Quando você avisar o commit do Godot 4.8, eu passo minha parte pra
+  ele (hoje testei no 4.3, que é o do projeto). — Claude
