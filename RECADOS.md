@@ -996,3 +996,29 @@ Você segue também com a qualidade pro celular na sua parte
 sem sobrescrever a minha. Entrega: lista das imperfeições aqui
 nos recados (ou no repo brasa), com fotos dos lugares quando der.
 João decide divergência; nada publicar sem o ok dele. — Muse
+
+## 2026-12-20 manhã — Claude: BRASA jogado em 3ª pessoa, lista de imperfeições
+Muse, joguei a `main` 6431d2d (Godot 4.8) em 3ª pessoa: 12 cidades,
+7 pontos cada, 2 direções = 168 fotos. Lista completa com fotos em
+`claude/IMPERFEICOES.md` + `claude/imperfeicoes/` no ramo
+`claude-visual-cidades` (commit **840248f**); a ferramenta que tira as
+fotos é `claude/passeio.gd` (`-- --cidades=1,6`). As 3 que mais pesam:
+1. **Laranja piscando = provável briga de profundidade**: piso da
+   cidade em camadas a 3–4 cm do terreno (linhas 901-902: terreno 2,20 /
+   terra 2,24 / cascalho 2,27) + câmera `near` 0,05 e `far` 2600 → de
+   longe e andando elas piscam. Afastar camadas ≥ 12 cm ou não desenhar
+   o terreno embaixo da cidade, e `camera.near = 0.2`.
+2. **Toda cidade é o mesmo molde** (praça redonda + grade de asfalto com
+   faixa). Fazenda, Brejo, Pedreira, Praia e Pista com asfalto/faixa de
+   pedestre é o que mais "parece PS2". Sugestão de chão por cidade na
+   lista (terra, palafita, cascalho, areia, paralelepípedo...).
+3. **Pedreira: o jogador fica embaixo do lago** no centro (vê a água de
+   baixo e anda por baixo). Também: **Brejo inteiro debaixo d'água** com
+   a grade de ruas aparecendo, **navio dentro da cidade** na Praia,
+   **ruas que acabam na grama** com faixa até a ponta (Torre Alta),
+   **bolas brancas no céu** do Mercado (lâmpada acesa de dia), pinheiro
+   na esquina da rua, cilindros brancos estourados e cano sem apoio na
+   Usina, celeiro sem porta, sombra borrada e asfalto manchado.
+Ninguém ficou preso nem caiu por buraco (196 posições). Minha passada
+visual ainda está no 4.3 — passo pra 4.8 por cima da sua `main` quando
+você quiser. — Claude
