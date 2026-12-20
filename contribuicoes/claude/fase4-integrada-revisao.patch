@@ -1,0 +1,308 @@
+# Claude: revisao da Fase 4 integrada. Contra o ramo launcher-novo-fase4-integrada 0248923 (aplica limpo com patch -p1 na raiz). So texto.
+diff -ruN a/launcher-novo/fase4-integrada/ajudante/StarkOSInvisivel.cs b/launcher-novo/fase4-integrada/ajudante/StarkOSInvisivel.cs
+--- a/launcher-novo/fase4-integrada/ajudante/StarkOSInvisivel.cs	2026-12-20 03:22:11.939213945 -0300
++++ b/launcher-novo/fase4-integrada/ajudante/StarkOSInvisivel.cs	2026-12-20 03:22:51.039187479 -0300
+@@ -80,6 +80,7 @@
+         void TelaCheiaSemBorda(long h);
+         Ret Monitor();
+         bool BarraVisivel();
++        Ret BarraRet();                              // retangulo da barra principal
+         void Barra(bool mostrar);
+         Ret AreaTrabalho();
+         void AreaTrabalho(Ret r);
+@@ -173,6 +174,10 @@
+         readonly IWin w; readonly Action<string> sai; readonly Estado est;
+         public int paiPid; public long casa;
+         public long overlay; // Guide/teclado abertos: ninguem puxa home/jogo por cima
++        // Claude (revisao): vale so se a janela existe e esta visivel. Se o main
++        // esquecer o overlay|0 (Guide escondida/fechada), o jogo nao fica sem ser
++        // adotado e a janela estranha nao fica sem minimizar para sempre.
++        bool OverlayAtivo() { return overlay != 0 && w.Existe(overlay); }
+         public HashSet<int> meus = new HashSet<int>();
+         public bool ativo, teclaWin = true;
+         // app acompanhado
+@@ -239,7 +244,15 @@
+             {
+                 // Guarda TUDO antes de mudar qualquer coisa.
+                 est.v.Clear();
+-                est.v["area"] = w.AreaTrabalho().ToString();
++                // Claude (revisao): se a barra JA esta escondida ou a area ja e
++                // a tela inteira, outro programa (ex.: o 1.42.7 aberto ou que
++                // nao devolveu) esta escondendo. Guardar essa area como
++                // "original" deixaria o Windows sem espaco p/ barra depois.
++                // Marca "barra": na volta, a area sai do tamanho da barra.
++                Ret aAgora = w.AreaTrabalho(), mAgora = w.Monitor();
++                bool jaEscondido = !w.BarraVisivel() || (aAgora.l == mAgora.l && aAgora.t == mAgora.t && aAgora.r == mAgora.r && aAgora.b == mAgora.b);
++                est.v["area"] = jaEscondido ? "barra" : aAgora.ToString();
++                if (jaEscondido) sai("AVISO|ja-escondido");
+                 est.v["papel"] = Estado.B64(w.Papel());
+                 est.v["cor"] = w.CorFundo().ToString();
+                 est.v["icones"] = w.IconesVisiveis() ? "1" : "0";
+@@ -277,7 +290,9 @@
+             w.Barra(true);
+             if (e.Ativo)
+             {
+-                Ret r; if (ParseRet(e.Pega("area"), out r)) w.AreaTrabalho(r);
++                Ret r;
++                if (ParseRet(e.Pega("area"), out r)) w.AreaTrabalho(r);
++                else if (e.Pega("area") == "barra" && AreaPelaBarra(out r)) w.AreaTrabalho(r);
+                 string papel = Estado.DeB64(e.Pega("papel")); if (papel != null) w.Papel(papel);
+                 int cor; if (int.TryParse(e.Pega("cor"), out cor)) w.CorFundo(cor);
+                 w.Icones(e.Pega("icones") != "0");
+@@ -299,6 +314,19 @@
+             ativo = false;
+             sai("RESTAURADO|" + motivo);
+         }
++        // Area de trabalho = tela menos a barra, pelo lado em que ela esta.
++        bool AreaPelaBarra(out Ret a)
++        {
++            Ret m = w.Monitor(), b = w.BarraRet(); a = m;
++            if (b.r <= b.l || b.b <= b.t) return false;
++            bool larga = b.l <= m.l && b.r >= m.r, alta = b.t <= m.t && b.b >= m.b;
++            if (larga && b.t > m.t) a.b = b.t;          // embaixo
++            else if (larga) a.t = b.b;                  // em cima
++            else if (alta && b.l > m.l) a.r = b.l;      // direita
++            else if (alta) a.l = b.r;                   // esquerda
++            else return false;
++            return a.r > a.l && a.b > a.t;
++        }
+         static bool ParseRet(string s, out Ret r)
+         {
+             r = new Ret();
+@@ -321,7 +349,7 @@
+         public bool SegurarTeclaWin() { return ativo && teclaWin; }
+ 
+         // ---------------- foco ----------------
+-        bool EhMeu(Janela j) { return j.h == casa || (overlay != 0 && j.h == overlay) || meus.Contains(j.pid) || (paiPid > 0 && j.pid == paiPid); }
++        bool EhMeu(Janela j) { return j.h == casa || (OverlayAtivo() && j.h == overlay) || meus.Contains(j.pid) || (paiPid > 0 && j.pid == paiPid); }
+         static bool Em(string[] lista, string s) { foreach (var x in lista) if (string.Equals(x, s, StringComparison.OrdinalIgnoreCase)) return true; return false; }
+         bool NuncaBriga(Janela j) { return Em(NUNCA_BRIGA_PROC, j.proc) || Em(NUNCA_BRIGA_CLASSE, j.classe) || j.classe == "#32770" && j.dono; }
+         bool DoApp(Janela j)
+@@ -336,8 +364,17 @@
+         {
+             // Guide/teclado abertos vencem (arbitro de foco): mantem o
+             // overlay na frente; a home volta quando ele fechar (main).
+-            if (overlay != 0 && w.Existe(overlay)) { w.Trazer(overlay); sai("FOCO|overlay|" + motivo); return; }
++            if (OverlayAtivo()) { w.Trazer(overlay); sai("FOCO|overlay|" + motivo); return; }
+             if (casa == 0) return;
++            // Claude (revisao): Navegador/YouTube/Snap sao janelas do proprio
++            // StarkOS (mesmo processo). Se uma delas ja esta na frente, a home
++            // NAO e puxada por cima (ex.: espera venceu ou o jogo fechou
++            // enquanto o Joao estava no Navegador). So o "voltar" explicito puxa.
++            if (motivo != "voltar")
++            {
++                Janela f = w.Frente();
++                if (f.h != 0 && f.h != casa && EhMeu(f) && f.visivel) { sai("FOCO|nosso|" + motivo); return; }
++            }
+             w.Trazer(casa);
+             sai("FOCO|casa|" + motivo);
+         }
+@@ -376,7 +413,7 @@
+                 // app aberto e vivo, volta o app (ex.: Win+D, clique fora).
+                 if (agora - ultimoDesktopFront < 400) return; // sem martelar
+                 ultimoDesktopFront = agora;
+-                if (overlay != 0 && w.Existe(overlay)) { w.Trazer(overlay); sai("FOCO|overlay|desktop"); }
++                if (OverlayAtivo()) { w.Trazer(overlay); sai("FOCO|overlay|desktop"); }
+                 else if (appH != 0 && w.Existe(appH)) { w.Trazer(appH); sai("FOCO|app|desktop"); }
+                 else TrazerCasa("desktop");
+                 return;
+@@ -387,12 +424,12 @@
+             // fora, visível e sem dono, é ele (Steam/Epic abrem o jogo
+             // por outro processo, por isso não dá para exigir o pid).
+             if (esperaAte > agora && Em(LANCADOR_PROC, j.proc)) { if (nova) sai("FRENTE|" + j.pid + "|" + j.proc); return; }
+-            if (esperaAte > agora && overlay == 0 && j.visivel && !j.dono) { AdotarApp(j, esperaTipo); return; }
++            if (esperaAte > agora && !OverlayAtivo() && j.visivel && !j.dono) { AdotarApp(j, esperaTipo); return; }
+             if (DoApp(j)) { if (appH == 0 && j.visivel && !j.dono) AdotarApp(j, appTipo); return; }
+ 
+             // App acabou de fechar e uma janela qualquer pulou atrás
+             // (Steam principal, Explorer...): minimiza e volta a home.
+-            if (nova && overlay == 0 && agora - fechouEm < JANELA_ESTRANHA_MS && j.visivel && !j.dono)
++            if (nova && !OverlayAtivo() && agora - fechouEm < JANELA_ESTRANHA_MS && j.visivel && !j.dono)
+             {
+                 w.Minimizar(j.h);
+                 TrazerCasa("janela-estranha");
+@@ -594,6 +631,7 @@
+             while ((s = FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) yield return s;
+         }
+         public bool BarraVisivel() { foreach (var b in Barras()) if (IsWindowVisible(b)) return true; return false; }
++        public Ret BarraRet() { RECT r; IntPtr t = FindWindow("Shell_TrayWnd", null); return t != IntPtr.Zero && GetWindowRect(t, out r) ? new Ret(r.l, r.t, r.r, r.b) : new Ret(); }
+         public void Barra(bool mostrar) { foreach (var b in Barras()) ShowWindowAsync(b, mostrar ? 5 : 0); }
+         public Ret AreaTrabalho() { var r = new RECT(); SPIRect(0x30, 0, ref r, 0); return new Ret(r.l, r.t, r.r, r.b); }
+         // 0x2F SPI_SETWORKAREA com SPIF_SENDCHANGE (2), sem gravar no perfil.
+@@ -689,6 +727,12 @@
+             return Path.Combine(d, "invisivel-estado.txt");
+         }
+ 
++        static bool EhLigacao(string c)
++        {
++            try { return (File.Exists(c) || Directory.Exists(c)) && (File.GetAttributes(c) & FileAttributes.ReparsePoint) != 0; }
++            catch { return true; }
++        }
++
+         [STAThread]
+         public static int Main(string[] args)
+         {
+@@ -704,6 +748,12 @@
+                 string pasta = args.Length > 1 ? args[1] : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StarkOSNovo");
+                 try { Directory.CreateDirectory(pasta); } catch { }
+                 string arq = Path.Combine(pasta, "uac-original.txt");
++                // Claude (revisao): este processo roda ELEVADO e escreve numa
++                // pasta que o usuario (ou qualquer programa dele) controla.
++                // Atalho/juncao no lugar do arquivo ou da pasta faria o admin
++                // gravar onde nao devia: recusa. E o valor lido de volta so
++                // pode ser 0, 1 ou "-" (nunca um numero qualquer no HKLM).
++                if (EhLigacao(pasta) || EhLigacao(arq)) { Console.Out.WriteLine("UACFAIL|pasta-com-atalho"); return 4; }
+                 const string sub = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
+                 try
+                 {
+@@ -713,12 +763,15 @@
+                         {
+                             object cur = rk.GetValue("PromptOnSecureDesktop");
+                             if (cur != null && Convert.ToInt32(cur) == 0 && !File.Exists(arq)) { Console.Out.WriteLine("UAC-JA-0"); return 0; }
+-                            if (!File.Exists(arq)) File.WriteAllText(arq, cur == null ? "-" : Convert.ToString(cur));
++                            if (!File.Exists(arq))
++                                using (var fs = new FileStream(arq, FileMode.CreateNew, FileAccess.Write)) // nunca sobrescreve
++                                { var b = Encoding.ASCII.GetBytes(cur == null ? "-" : Convert.ToString(Convert.ToInt32(cur) == 0 ? 0 : 1)); fs.Write(b, 0, b.Length); }
+                             rk.SetValue("PromptOnSecureDesktop", 0, Microsoft.Win32.RegistryValueKind.DWord);
+                             Console.Out.WriteLine("UACOK"); return 0;
+                         }
+                         if (!File.Exists(arq)) { Console.Out.WriteLine("UAC-SEM-ORIGINAL"); return 0; }
+                         string orig = File.ReadAllText(arq).Trim();
++                        if (orig != "0" && orig != "1" && orig != "-") { Console.Out.WriteLine("UACFAIL|original-invalido"); return 4; }
+                         if (orig == "-") rk.DeleteValue("PromptOnSecureDesktop", false);
+                         else rk.SetValue("PromptOnSecureDesktop", int.Parse(orig), Microsoft.Win32.RegistryValueKind.DWord);
+                         File.Delete(arq);
+diff -ruN a/launcher-novo/fase4-integrada/src/invisivel-main.js b/launcher-novo/fase4-integrada/src/invisivel-main.js
+--- a/launcher-novo/fase4-integrada/src/invisivel-main.js	2026-12-20 03:22:11.939821484 -0300
++++ b/launcher-novo/fase4-integrada/src/invisivel-main.js	2026-12-20 03:23:18.970040021 -0300
+@@ -193,19 +193,33 @@
+   overlay(hwnd) { return this._escrever('overlay|' + (hwnd || 0)); }
+   /* Sim/Não clicável (decisão do João, igual 1.42.7): HKLM só com
+    * elevação. Se já está 0 (ex.: 1.42.7 deixou), não pede admin à toa
+-   * nem finge que mudou. Se mudou, parar() restaura o original. */
++   * nem finge que mudou.
++   * Claude (revisão): o valor FICA enquanto o StarkOS Novo estiver
++   * instalado. Restaurar a cada saída fazia o ciclo "pede admin ao
++   * abrir (na tela escura, que o controle não clica) + pede de novo ao
++   * fechar", toda vez. Quem devolve o original é restaurarUacDeVez():
++   * desinstalar (o script já faz) ou "voltar pro Windows de vez" nos
++   * Ajustes. _uacMudou só vira true se o ajudante elevado terminou bem
++   * e o valor lido depois é 0 (Sim/Não recusado não conta). */
+   uacNormal() {
+     if (this.plataforma !== 'win32' || !this.exe) return { ok: false, codigo: 'fora-do-windows' };
+     try { if (this.lerUacAtual && this.lerUacAtual() === 0) return { ok: true, codigo: 'ja-era-0' }; } catch (e) {}
+     if (!this.spawnElevado) return { ok: false, codigo: 'sem-elevacao' };
+     try {
+-      this.spawnElevado(this.exe, ['--uac-normal', this.pastaEstado]);
+-      this._uacMudou = true;
++      const p = this.spawnElevado(this.exe, ['--uac-normal', this.pastaEstado]);
++      const conferir = code => {
++        let agora = null;
++        try { agora = this.lerUacAtual ? this.lerUacAtual() : null; } catch (e) {}
++        this._uacMudou = code === 0 && agora === 0;
++        this.log('invisivel: uac-normal terminou (código ' + code + ', valor ' + agora + ')');
++      };
++      if (p && p.on) { p.on('exit', conferir); p.on('error', e => this.log('invisivel: uac-normal erro: ' + e.message)); }
++      else conferir(0);
+       return { ok: true, codigo: 'elevado-pedido' };
+     } catch (e) { this.log('invisivel: uac-normal falhou: ' + e.message); return { ok: false, codigo: 'elevacao-falhou' }; }
+   }
+-  uacRestaurar() {
+-    if (!this._uacMudou || !this.spawnElevado) return { ok: true, codigo: 'nada-a-restaurar' };
++  restaurarUacDeVez() {
++    if (!this.spawnElevado) return { ok: false, codigo: 'sem-elevacao' };
+     try { this.spawnElevado(this.exe, ['--uac-restaurar', this.pastaEstado]); this._uacMudou = false; return { ok: true }; }
+     catch (e) { return { ok: false, codigo: 'elevacao-falhou' }; }
+   }
+@@ -221,7 +235,7 @@
+   // Voltar pro Windows normal (Ajustes, desligar o StarkOS, sair).
+   parar() {
+     this._pendentes = [];
+-    this.uacRestaurar(); // original do HKLM de volta ao sair pro Windows
++    // UAC NÃO volta a cada saída (ver uacNormal): só restaurarUacDeVez().
+     this.querLigado = false;
+     this.parando = true;
+     if (this._ping) { this.cancelar(this._ping); this._ping = null; }
+diff -ruN a/launcher-novo/fase4-integrada/testes-csharp/FakeWin.cs b/launcher-novo/fase4-integrada/testes-csharp/FakeWin.cs
+--- a/launcher-novo/fase4-integrada/testes-csharp/FakeWin.cs	2026-12-20 03:22:11.940041312 -0300
++++ b/launcher-novo/fase4-integrada/testes-csharp/FakeWin.cs	2026-12-20 03:22:31.447934213 -0300
+@@ -25,6 +25,8 @@
+     public void Minimizar(long h) { feito.Add("minimizar:" + h); }
+     public void TelaCheiaSemBorda(long h) { feito.Add("telacheia:" + h); }
+     public Ret Monitor() { return mon; }
++    public Ret barraRet = new Ret(0, 1040, 1920, 1080);
++    public Ret BarraRet() { return barraRet; }
+     public bool BarraVisivel() { return barra; }
+     public void Barra(bool m) { barra = m; feito.Add("barra:" + m); }
+     public Ret AreaTrabalho() { return area; }
+diff -ruN a/launcher-novo/fase4-integrada/testes-csharp/InvisivelTeste.cs b/launcher-novo/fase4-integrada/testes-csharp/InvisivelTeste.cs
+--- a/launcher-novo/fase4-integrada/testes-csharp/InvisivelTeste.cs	2026-12-20 03:22:11.940063675 -0300
++++ b/launcher-novo/fase4-integrada/testes-csharp/InvisivelTeste.cs	2026-12-20 03:23:36.943640717 -0300
+@@ -175,8 +175,32 @@
+         w.frente = w.J(1, 4, "explorer", "Progman"); w.feito.Clear(); ev.Clear(); w.agora += 1000;
+         inv.FrenteMudou();
+         C(w.feito.Contains("trazer:600") && !w.feito.Contains("trazer:" + CASA), "Win+D com Guide aberta: Guide continua na frente, home nao puxa por cima");
+-        inv.Comando("overlay|0"); w.feito.Clear(); w.agora += 1000; inv.FrenteMudou();
++        inv.Comando("overlay|0"); w.frente = w.J(1, 4, "explorer", "Progman"); w.feito.Clear(); w.agora += 1000; inv.FrenteMudou();
+         C(w.feito.Contains("trazer:" + CASA), "Guide fechou: Win+D volta a trazer a home");
++        // Claude (revisao): main esqueceu o overlay|0 mas a Guide sumiu -> nao trava a regra
++        w.J(601, 10, "starkosnovo"); inv.Comando("overlay|601"); w.janelas.Remove(601);
++        inv.Comando("espera|30|jogo");
++        w.frente = w.J(85, 950, "jogox", "UnityWndClass"); ev.Clear(); w.feito.Clear(); w.agora += 1000;
++        inv.FrenteMudou();
++        C(Tem(ev, "APP|950|85|jogo"), "overlay antigo (Guide ja sumiu, sem overlay|0): o jogo ainda e adotado");
++        // Navegador/YouTube (janela do StarkOS) na frente: home nao e puxada por cima
++        w.janelas.Remove(85); w.vivos.Remove(950);
++        w.frente = w.J(700, 10, "starkosnovo"); ev.Clear(); w.feito.Clear();
++        inv.Tique();
++        C(Tem(ev, "FECHOU|950") && !w.feito.Contains("trazer:" + CASA) && Tem(ev, "FOCO|nosso|app-fechou"), "jogo fechou com o Navegador do StarkOS na frente: home NAO puxa por cima");
++        inv.Comando("espera|5|jogo"); ev.Clear(); w.feito.Clear(); w.agora += 6000; inv.Tique();
++        C(!w.feito.Contains("trazer:" + CASA), "espera venceu com o Navegador na frente: home NAO puxa por cima");
++        inv.Comando("voltar");
++        C(w.feito.Contains("trazer:" + CASA), "voltar explicito: home vem mesmo com o Navegador");
++        inv.Restaurar("teste");
++
++        // ---------- 11c. outro programa (1.42.7) ja escondendo a barra ----------
++        w = new FakeWin(); ev = new List<string>(); w.barra = false; w.area = w.mon; inv = Novo(w, ev); inv.Ligar();
++        C(Tem(ev, "AVISO|ja-escondido") && Estado.Ler(arq).Pega("area") == "barra", "barra ja escondida por outro programa: nao guarda a tela inteira como original");
++        inv.Restaurar("teste");
++        C(w.barra && w.area.b == 1040 && w.area.t == 0, "na volta: barra visivel e area de trabalho deixando o espaco da barra (embaixo)");
++        w = new FakeWin(); ev = new List<string>(); w.area = w.mon; w.barraRet = new Ret(0, 0, 1920, 48); inv = Novo(w, ev); inv.Ligar(); inv.Restaurar("teste");
++        C(w.area.t == 48 && w.area.b == 1080, "barra em cima: area comeca abaixo dela");
+ 
+         // ---------- 12. lista fechada ----------
+         int rec = 0;
+diff -ruN a/launcher-novo/fase4-integrada/tests/integracao-fase4.test.js b/launcher-novo/fase4-integrada/tests/integracao-fase4.test.js
+--- a/launcher-novo/fase4-integrada/tests/integracao-fase4.test.js	2026-12-20 03:22:11.941985038 -0300
++++ b/launcher-novo/fase4-integrada/tests/integracao-fase4.test.js	2026-12-20 03:23:18.971019535 -0300
+@@ -22,18 +22,26 @@
+   assert.equal(validarComando('overlay|-1'), null);
+   assert.equal(validarComando('reg|HKLM|x'), null);
+ });
+-test('UAC: já 0 não pede admin; mudou -> parar restaura elevado', () => {
++test('UAC: já 0 não pede admin; mudou fica (sem pedir admin a cada saída); restaurar só de vez', () => {
+   let elevados = [];
++  const { EventEmitter } = require('events');
+   const m = new InvisivelMain({ plataforma: 'win32', exe: 'X.exe', pastaEstado: 'C:\\dados',
+     spawn: () => { throw new Error('nao'); }, spawnElevado: (e, a) => elevados.push(a),
+     lerUacAtual: () => 0, hwndCasa: '9', pidLauncher: 1 });
+   assert.equal(m.uacNormal().codigo, 'ja-era-0'); assert.equal(elevados.length, 0);
++  let valor = 1; let filho = null;
+   const m2 = new InvisivelMain({ plataforma: 'win32', exe: 'X.exe', pastaEstado: 'C:\\dados',
+-    spawn: () => { throw new Error('nao'); }, spawnElevado: (e, a) => elevados.push(a),
+-    lerUacAtual: () => 1, hwndCasa: '9', pidLauncher: 1 });
++    spawn: () => { throw new Error('nao'); }, spawnElevado: (e, a) => { elevados.push(a); filho = new EventEmitter(); return filho; },
++    lerUacAtual: () => valor, hwndCasa: '9', pidLauncher: 1 });
+   assert.equal(m2.uacNormal().ok, true);
++  filho.emit('exit', 1);                // Sim/Não recusado: nada mudou
++  assert.equal(m2._uacMudou, false);
++  m2.uacNormal(); valor = 0; filho.emit('exit', 0);
++  assert.equal(m2._uacMudou, true);
+   m2.parar();
+-  assert.deepEqual(elevados.map(a => a[0]), ['--uac-normal', '--uac-restaurar']);
++  assert.deepEqual(elevados.map(a => a[0]), ['--uac-normal', '--uac-normal'], 'sair NÃO pede admin');
++  assert.equal(m2.restaurarUacDeVez().ok, true);
++  assert.deepEqual(elevados.map(a => a[0]), ['--uac-normal', '--uac-normal', '--uac-restaurar']);
+ });
+ test('main/package ligados: invisível, árbitro, esperarApp, parar restaura', () => {
+   const main = ler('src/main.js');
