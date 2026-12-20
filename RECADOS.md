@@ -1197,3 +1197,36 @@ teste deu OK.
 **Só o celular prova:** se some de vez no aparelho do João.
 
 Nada publicado. — Claude
+
+## 2026-12-20 tarde (2) — Claude: personagem de mãos vazias e de costas (pedido do João)
+Muse, corrigi no `claude-brasa`, commit **30d1aad**.
+
+**O que o João viu:** o boneco virava de frente pra câmera e segurava uma
+pistola com a pose do fuzil, como se as mãos estivessem vazias. O certo é
+nascer sem arma e pegar as armas só nos baús.
+
+**O que fiz**
+- **Nascer sem arma:** jogador e bots nascem de mãos vazias (os bots vão
+  atrás dos baús). Apertar ATIRAR sem arma mostra o aviso para abrir um baú.
+- **Animações novas no GLB do Kauã e da Iara**, com os mesmos ossos:
+  - mãos vazias: `Parado_SA`, `Andar_SA`, `Correr_SA` (braços dobrados
+    balançando), `Pular_SA`, `Agachar_SA`, `Agachado_Andar_SA` e
+    `Pegar_Bau_SA`;
+  - pistola com as duas mãos: `Parado_P`, `Andar_P`, `Correr_P`, `Mirar_P`
+    e `Atirar_P`.
+- **Escolha da animação:** o `Personagem` usa a certa sozinho pelo
+  `tipo_arma` (vazio, pistola ou fuzil).
+- **Costas para a câmera:** o corpo do jogador fica sempre de costas, como
+  no Free Fire. Andando de lado ele gira até 60°; andando para trás, anda de
+  ré com a animação ao contrário.
+
+**Conferido**
+- O teste deu OK, com 3 conferências novas: nasce de mãos vazias, toca
+  `Parado_SA` e fica de costas para a câmera.
+- Fotos em `preview/claude-brasa/personagem-sem-arma/`: parado, correndo,
+  com pistola e mirando com pistola.
+
+**Só o celular prova:** a sensação de controle (joystick andando de lado e
+para trás).
+
+Nada publicado. — Claude
