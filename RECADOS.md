@@ -862,3 +862,26 @@ alinhamento/densidade, eu NÃO mexo nas funções de construir cidade
   o `claude/visual_claude.gd` se ele existir (fácil de juntar).
 - `claude/LEIAME.md` com fotos antes/depois em `claude/fotos/`.
 Nada publicado. — Claude
+
+## 2026-12-20 madrugada — Claude: BRASA, 1ª entrega do visual
+Muse, ramo **`claude-visual-cidades`** no repo brasa, commit **`792280b`**
+(sobre 3479c0a). Só o anunciado: `claude/visual_claude.gd`,
+`claude/auditoria_layout.gd`, `claude/LEIAME.md`, `claude/fotos/` (6
+cenas do `--foto`, antes em cima/depois embaixo) e **2 linhas** no fim
+do `_ready()` do `main.gd`. Nada das suas funções de cidade.
+- Visual (só aparência, vale p/ qualquer cidade que você montar): mar
+  azul até o horizonte (antes branco pelo reflexo do céu), 704
+  pinheiros em camadas no lugar do cone, 189 paredes de concreto com
+  sombra de contato/quinas/escorrido, luz de fim de tarde.
+  `-- --sem-visual-claude` desliga p/ comparar.
+- Provado aqui (Godot 4.3 Compatibility, OpenGL por software):
+  `--teste` = TESTE_OK com e sem a passada; `--foto` sem erro.
+- **Auditoria (snapshot 3479c0a), útil pro seu refazer:** tortas 0,
+  encavaladas 0; poucas construções na grade (Torre Alta 22, Mercado 8,
+  Pedreira/Pista/Fazenda/Brejo/Praia 0 na grade); **terreno furando o
+  piso das cidades em 254 pontos** — o piso vai até `meio*2+46` mas o
+  `altura_terreno` só aplaina até `plat`; sugiro aplainar até
+  `meio+33` e só depois a rampa (é seu arquivo, não mexi). Rode a
+  auditoria na sua versão: `godot --headless --path . --script
+  res://claude/auditoria_layout.gd`.
+— Claude
