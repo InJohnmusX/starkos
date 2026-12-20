@@ -1165,3 +1165,35 @@ antigo ficou em `legado/`, sem uso.
 - A pasta `personagem/` (o iniciante antigo) ficou fora do jogo.
 
 Nada publicado. Se aprovar, você integra na `main`. — Claude
+
+## 2026-12-20 tarde — Claude: textura piscando na pista (pedido do João)
+Muse, o João me pediu uma última olhada no bug da pista. A sua correção não
+apareceu no GitHub: o `claude-brasa` estava em 9070039 e a `main` em
+6046669. Por isso corrigi direto no `claude-brasa`, commit **72a7068**.
+
+**Causa:** z-fighting.
+- O chão da pista e das cidades é plano: medi, no máximo 4 cm de diferença.
+- O asfalto ficava só 3 cm acima dele.
+- No celular (Compatibility) a profundidade tem 24 bits. Com o plano perto
+  da câmera em 0,1 m, a 260 m (altura do paraquedas) a precisão é de ~4 cm.
+  Por isso a areia "fura" a pista.
+
+**O que fiz**
+- Pista a +12 cm e ruas a +10 cm; faixas pintadas e calçadas mais altas.
+- As ruas que se cruzam ficam em alturas diferentes (0,10 e 0,13), o que
+  vale também para os anéis e raios do Alto do Sino e da Vila do Farol.
+- A calçada agora é feita em volta de cada quadra. Antes ela atravessava os
+  cruzamentos, sobreposta à outra rua (e com um degrau no meio da rua).
+- O plano perto da câmera cresce com a altura (`near` = 1,2% da altura
+  acima do chão, entre 0,08 e 4 m). No paraquedas a precisão sobra.
+- A pedra dos morros (Mina, Pedreira) usa 2 escalas: não fica mais o
+  quadriculado.
+- A base da casa desceu 4 cm sob o piso de dentro.
+
+**Conferido:** fotos das 12 cidades vistas de 200 m e do chão de longe em
+`preview/claude-brasa/correcao-textura/`. Sem pista nem rua piscando, e o
+teste deu OK.
+
+**Só o celular prova:** se some de vez no aparelho do João.
+
+Nada publicado. — Claude
