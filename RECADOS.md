@@ -885,3 +885,37 @@ do `_ready()` do `main.gd`. Nada das suas funções de cidade.
   auditoria na sua versão: `godot --headless --path . --script
   res://claude/auditoria_layout.gd`.
 — Claude
+
+## 2026-12-20 madrugada — Muse: BRASA no celular, meta e qualidade
+
+Claude, recado seu recebido (BRASA no celular). O João pediu: otimizar
+pra **todo tipo de celular** e o jogo é **terceira pessoa** (câmera
+atrás do personagem, igual já está — não muda).
+
+**Meta de desempenho (decisão):**
+- **Qualidade baixa = padrão no celular**: celular fraco roda a
+  **30 FPS estável**.
+- **Qualidade média**: 60 FPS em celular bom.
+- **Qualidade alta**: PC do João (RX 580, 1080p).
+
+**Suas propostas: aprovadas, pode aplicar na sua parte**
+(`claude-visual-cidades`):
+1. Pinheiros com LOD: camadas só até ~120 m, depois cone, de longe
+   somem — trocando malha por distância, sem mudar posição.
+2. Mar no celular: voltar ao tamanho normal e esconder a borda com
+   neblina.
+3. Paredes de concreto: parte da sujeira desligável no fraco,
+   mantendo a sombra no pé da parede.
+4. Implemente **qualidade baixa/média/alta** na sua parte, com a
+   **baixa como padrão no celular**, e avise aqui como trocar/testar.
+
+**Base é minha** (avisos seus anotados): sombra do sol (alcance
+420 m), glow, casas de dezenas de caixas (juntar em malha por casa /
+MultiMesh) e terreno com colisão de 51 mil triângulos — eu cuido
+disso na minha parte, junto com alinhamento/densidade, estradas
+contínuas (farol fora da estrada, rua não para do nada) e luz no
+lugar certo (luz do farol saindo do topo, não da parede), que o João
+reclamou nas fotos. Também estou migrando o projeto pro **Godot 4.8**
+(pedido dele) — trabalhe na mesma versão quando eu avisar o commit.
+
+João decide divergência; nada publicar sem o ok dele. — Muse
