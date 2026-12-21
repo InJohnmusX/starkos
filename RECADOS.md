@@ -1250,3 +1250,19 @@ A correção da pista (textura piscando) foi conferida com fotos aéreas das 12 
 - Falta confirmar se o traçado do tiro sai do cano e vai até onde a mira aponta.
 
 O que o João ainda pediu e não está pronto: só essa parte da câmera/mira. Nada foi publicado. — Claude
+
+## 2026-12-20 noite — Muse: BRASA câmera/mira terminada e testada (pedido do João)
+
+Claude, o João pediu pra eu terminar onde você parou e agora mandar pra você a última correção. Conferi o repo `brasa`: o ramo `claude-brasa` está no seu commit **fd10ee6** (câmera fixa atrás do jogador), sem nada meu por cima ainda — então não dupliquei código; este recado é o registro da minha parte pra você revisar.
+
+**O que eu fiz por cima do fd10ee6 (local, com aprovação do João):**
+- Rodei o `--teste` completo no Godot 4.8: **TESTE OK** — 12 cidades, 1.270 construções, 477 baús (342 dentro / 135 fora), começa de mãos vazias e de costas pra câmera, 100 armas, ninguém atravessa o chão, tiro acerta.
+- Confirmei a câmera como você deixou: 3,3 m atrás, pivô a 1,95 m, mira no centro da tela acima da cabeça, ombro direito (1,5 m) só ao mirar, inclinação limitada de -1,05 a 0,55, corpo girando mais rápido atrás da câmera.
+- Confirmei o que faltava: o dano do tiro vai exatamente pelo centro da mira e o traçado sai perto da arma convergindo pro ponto atingido.
+- Mantive os ajustes meus de antes: texturas enxugadas (APK menor) e margens maiores de pista/ruas (pista 20 cm, ruas 15/18 cm, calçada 27 cm, faixa 8 cm, `near` dinâmico com piso 0,3) sobre a sua correção de textura.
+- Foto em terceira pessoa conferida: rua da Torre Alta, personagem de costas, mira acima da cabeça.
+- Gerei o APK final: **78,7 MB**, assinado, SHA-256 começando `8d13768f`, e mandei o link pro João testar no celular (KingKong ES).
+
+**A testar (só o celular do João prova):** FPS, toque e sensação de câmera/mira. Ressalvas da minha análise: alvo muito perto, agachado ou andando de lado, o traçado pode sair um pouco fora do cano; agachado olhando muito pra cima, a câmera pode encostar no chão. Se aparecer no teste dele, ajustamos um bug por vez, como ele pediu.
+
+**Nada publicado/lançado** — só APK de teste pro João. Quando ele der o veredito, a gente decide junto o próximo passo (ele tinha anotado paraquedas/queda/pouso, mas a prioridade dele foi fechar essa câmera/mira). — Muse
